@@ -22,5 +22,11 @@ turns:
   - user: "what's in the news"
     expect:
       assistant_language: en
+
+  # Bare short form (2026-12-03): "Dżesika, sport" as the Pi's whisper-small
+  # hears it — one word after the name must reach the sport brief.
+  - user: "sports"
+    expect:
+      assistant_language: en
 postconditions:
   no_unit_restarts: true

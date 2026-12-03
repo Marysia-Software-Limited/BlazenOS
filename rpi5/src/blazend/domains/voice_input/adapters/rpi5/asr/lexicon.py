@@ -64,6 +64,14 @@ _STOPWORDS = frozenset(
         "wiesz", "jest", "słuchaj", "mamy", "chcesz", "może", "moze",
         "trzeba", "chyba", "zaraz", "wcale", "przecież", "właśnie", "całkiem",
         "dzisiaj", "wczoraj", "bardzo", "trochę", "gdzie", "kiedy", "czemu",
+        # Journal audit 2026-12-03 (paul + jessica-ts): everyday words in TV
+        # speech repaired into commands/stations — "więc"→"wieści" (matched
+        # news_brief), "jedną"→"Jedynka", "został"→"zostaw", "ich"→"cicho",
+        # "krajów"→"Kraków", "ruchami"→"Cham", "stwierdza"→"zatwierdź".
+        "więc", "jedna", "jedną", "jedynie", "jedyne", "jedyny", "został",
+        "została", "zostało", "także", "takie", "taki", "taka", "niego",
+        "ich", "krajów", "kraju", "ruchami", "stwierdza", "przyciski",
+        "postawi", "wykonany", "odbierać", "będzie", "będą", "było",
         # en counterparts
         "just", "still", "today", "tomorrow", "really", "maybe", "where",
         "which", "there",
@@ -76,6 +84,18 @@ _STOPWORDS = frozenset(
 _SAFE_TRIGGER = re.compile(r"^[^\\\[\]{}*+.]*$")
 _GROUP = re.compile(r"\(([^()]*)\)(\?)?")
 _MAX_EXPANSIONS = 40
+
+# Nothing is ever repaired INTO a phrase this short: "także"→"tak",
+# "niego"→"nie", "do niej"→"nie" (paul journal 2026-11) would answer a pending
+# "Potwierdzasz?" with words nobody said.
+_MIN_TARGET_KEY = 4
+# Multi-token repairs must hold token by token: "po pierwsze"→"program
+# pierwszy" and "co mam na sobie"→"co mam na dziś" cleared the whole-span
+# ratio on their shared words while one token was simply a different word.
+# 0.4 keeps real slips ("wyjści"→"wieści" stems to 0.6, "which"→"what" 0.44)
+# and rejects a swapped word ("sobie"/"dziś" 0.25); a 1-2 letter token is
+# never the misheard part at all ("po" is not "program").
+_TOKEN_ALIGN_RATIO = 0.4
 
 _DEFAULT_MUSIC_INDEX = "/var/lib/blazen/music-index.json"
 _DEFAULT_AUDIOBOOKS = "/var/lib/blazen/audiobooks/catalog.json"
@@ -353,6 +373,20 @@ class Lexicon:
                 # found 2026-09-11 while widening the trigger expansion).
                 if len(match.split()) > size:
                     continue
+                match_keys = [_stem_phrase(t).strip() for t in match.split()]
+                if len("".join(match_keys)) < _MIN_TARGET_KEY:
+                    continue
+                if size > 1 and len(match_keys) == size:
+                    pairs = list(zip(window_keys, match_keys, strict=True))
+                    if any(w != c and (len(w) <= 2 or difflib.SequenceMatcher(
+                            None, w, c).ratio() < _TOKEN_ALIGN_RATIO)
+                           for w, c in pairs):
+                        continue
+                    # …and at least one token must already be right: a slip
+                    # garbles a word, it does not replace every word
+                    # ("jak będzie" is not "jakie budziki").
+                    if not any(w == c for w, c in pairs):
+                        continue
                 replacements.append((start, end, window, match))
                 taken.append((start, end))
         if not replacements:

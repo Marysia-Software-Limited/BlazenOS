@@ -182,3 +182,52 @@ def test_repair_never_grows_the_window():
     assert out == "no wiesz jak jest" and not hits
     out2, hits2 = lex.correct("jakie wyjści", fuzzy_ratio=0.78)
     assert out2 == "jakie wieści" and hits2
+
+
+def test_everyday_words_are_not_repaired_into_commands():
+    """Journal audit 2026-12-03: TV speech had ordinary words rewritten into
+    command/station words ("więc"→"wieści" then matched news_brief)."""
+    from blazend.domains.voice_input.adapters.rpi5.asr.lexicon import Lexicon
+    lex = Lexicon()
+    for phrase in ("wieści", "zostaw", "cicho", "zatwierdź", "przycisz",
+                   "wykonaj", "odbieram"):
+        lex._add(1, phrase)
+    lex._add(2, "Jedynka")
+    lex._add(2, "Kraków")
+    lex._add(3, "Cham")
+    for text in ("więc to rozpływa się", "jeszcze jedną rzecz", "jedynie na liczbę",
+                 "nie został wykonany", "ich dom", "innych krajów",
+                 "tymi ruchami mam", "stwierdza fakt", "przyciski mikroswitche",
+                 "Postawi dom", "odbierać zarzuty"):
+        out, hits = lex.correct(text, fuzzy_ratio=0.78)
+        assert out == text and not hits, (text, hits)
+
+
+def test_single_token_never_repaired_into_tak_or_nie():
+    """"także"→"tak" / "niego"→"nie" would answer a pending "Potwierdzasz?"
+    with a word nobody said (paul journal 2026-11)."""
+    from blazend.domains.voice_input.adapters.rpi5.asr.lexicon import Lexicon
+    lex = Lexicon()
+    lex._add(1, "tak")
+    lex._add(1, "nie")
+    lex._add(1, "stop")
+    for text in ("no taka sprawa", "to takoż", "do niej", "nieco dalej"):
+        out, hits = lex.correct(text, fuzzy_ratio=0.6)
+        assert out == text and not hits, (text, hits)
+    # a 4-letter command target is still repairable
+    assert lex.correct("Top!", fuzzy_ratio=0.78)[0] == "stop!"
+
+
+def test_multi_token_repair_must_hold_token_by_token():
+    """"po pierwsze"→"program pierwszy", "co mam na sobie"→"co mam na dziś",
+    "jak będzie"→"jakie budziki" (paul 2026-11): the span ratio cleared on the
+    shared words while one token was a different word."""
+    from blazend.domains.voice_input.adapters.rpi5.asr.lexicon import Lexicon
+    lex = Lexicon()
+    for phrase in ("program pierwszy", "co mam na dziś", "jakie budziki",
+                   "jakie wieści"):
+        lex._add(1, phrase)
+    for text in ("po pierwsze współczuję", "co mam na sobie", "jak będzie wyglądać"):
+        out, hits = lex.correct(text, fuzzy_ratio=0.78)
+        assert out == text and not hits, (text, hits)
+    assert lex.correct("jakie wyjści", fuzzy_ratio=0.78)[0] == "jakie wieści"

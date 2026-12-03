@@ -714,7 +714,12 @@ intents:
         # spor(t|c): the locative mutates the stem — "w sporcie".
         - "\\b(wiadomo(ś|s)ci|wie(ś|s)ci|serwis|co)\\s+(w\\s+)?spor(t|c)\\w*"
         - "\\bsportowe\\s+(wiadomo(ś|s)ci|wie(ś|s)ci)\\b"
+        # Bare short form, optionally behind ONE leading word (the wake name
+        # as whisper wrote it): "Jessica, sport!" (jessica-ts 2026-12-01) —
+        # the fast-path router sees the transcript with the wake word on.
+        - "^(\\w+[,!.?]?\\s+)?sport\\w*[.!?]?$"
       en:
+        - "^(\\w+[,!.?]?\\s+)?sports?[.!?]?$"
         - "\\bsports?\\s+news\\b"
         - "\\bhow('?s| is)\\s+(the\\s+)?sport\\b"
     action: tool_call

@@ -33,6 +33,39 @@ confirm_conf: 0.62    # actionable intents below this confidence are ECHOED
                       # ("Zrozumiałam: ... Potwierdzasz?", 2026-09-08).
                       # 0.7→0.62 (2026-09-11): clean "jakie wieści" lives at
                       # 0.57-0.73 and kept hitting the ask; noise ends ≤0.5
+# Read-only spoken intents that SKIP the confirmation dialog when the
+# transcript carries the wake word (2026-12-03): answering costs no more than
+# asking "Potwierdzasz?", and on whisper-small every real command sat under
+# confirm_conf and died unconfirmed. Actions (radio, calls, reminders,
+# shutdown, …) always keep the dialog.
+confirm_skip_with_wake:
+  - what_time
+  - what_date
+  - weather_query
+  - rain_forecast
+  - sport_brief
+  - news_brief
+  - list_commands
+  - what_can_you_do
+  - list_notes
+  - list_reminders
+  - list_audiobooks
+  - memory_count
+min_final_conf_wake: 0.35  # floor for a transcript that CONTAINS the wake word
+                      # (fuzzy: "Dezika", "Dreszka" count). Real "Dżesika, jak
+                      # sport" decoded at 0.35-0.42 on the Pi and was dropped
+                      # three times running (2026-12-01/03). Capped at
+                      # min_final_conf; NLU + confirmation still guard actions.
+# Wake gate (2026-12-03): the capture window starts 2 s before the detection,
+# so a real wake's transcript contains the wake word. A transcript WITHOUT it
+# that is longer than `max_words`, and not in the owner's voice (speaker-id),
+# is TV/room speech that fooled the wake model: dropped SILENTLY
+# (error code asr.false_wake — no cue) and harvested as a wake negative.
+# Hallucination loops without the wake word ("Kraków" ×N) go the same way.
+# Short wake-less transcripts still pass ("Włącz dwójkę" with a clipped wake).
+wake_gate:
+  enabled: true
+  max_words: 4
 min_final_conf: 0.5   # main-path commands whisper is less sure of are dropped
                       # ("not understood" cue): noise decodes at 0.31-0.49,
                       # real commands 0.6+ ("Kraków x3" @0.47 started a radio)

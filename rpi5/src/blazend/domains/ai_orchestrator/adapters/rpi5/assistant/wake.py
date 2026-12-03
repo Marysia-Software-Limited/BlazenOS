@@ -51,6 +51,28 @@ def is_wake(text: str) -> bool:
     return _WAKE_RE.search(text) is not None
 
 
+def is_wake_fuzzy(text: str) -> bool:
+    """:func:`is_wake`, plus ASR manglings of the name — whisper-small wrote
+    Błazen's "Dżesika" as "Dezika" / "Dreszka" / "Dziecika" (jessica-ts,
+    2026-10..12). A token close to a canonical form (difflib ≥ 0.7 on the
+    folded text) counts. For EVIDENCE that Jessica was addressed, not for
+    stripping — :func:`strip_wake` stays exact."""
+    if is_wake(text):
+        return True
+    import difflib
+    import unicodedata
+
+    folded = "".join(
+        c for c in unicodedata.normalize("NFKD", text.lower())
+        if not unicodedata.combining(c)).replace("ł", "l")
+    return any(
+        len(tok) >= 5
+        and difflib.SequenceMatcher(None, tok, canon).ratio() >= 0.7
+        for tok in re.findall(r"\w+", folded)
+        for canon in ("dzesika", "jessica")
+    )
+
+
 def strip_wake(text: str) -> str:
     """Remove a leading name + filler so the command can be routed.
 

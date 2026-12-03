@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import difflib
 import json
 import logging
 import os
@@ -42,7 +43,9 @@ _HARVEST_DIR = (
     if os.environ.get("BLAZEN_DATA_DIR")
     else Path("/var/lib/blazen/wake-negatives")
 )
-_HARVEST_KEEP = 200  # newest clips kept; ~160 KB each → ~32 MB cap
+# 200 → 600 (2026-12-03): paul filled 200 in under four weeks, so clips were
+# evicted before the next retrain could use them.
+_HARVEST_KEEP = 600  # newest clips kept; ~160 KB each → ~96 MB cap
 
 # Rolling utterance clips: every SUCCESSFULLY transcribed post-wake window is
 # kept briefly (audio + its text in last.json) so a memory command spoken in the
@@ -60,6 +63,12 @@ _CLIPS_KEEP = 50
 # (radio speech transcribes fine; observed 2026-08-29: a 20-minute storm
 # left ONE harvested clip).
 _WAKE_LIKE = re.compile(r"(dzesik|dziesik|jessic|jessik|jesik|dzesic|czesik|gesik)")
+# Fuzzy fallback for manglings the substring list misses. jessica-ts journal
+# 2026-12-01/03: Błazen's "Dżesika, jak sport" came back from whisper-small as
+# "Dezika! Ja export!" and "Dreszka Jak sport" — real wakes with no listed
+# substring. A token this close to a canonical form counts as the wake word.
+_WAKE_CANON = ("dzesika", "jessica")
+_WAKE_FUZZY_RATIO = 0.7
 
 
 # Stock whisper hallucinations on silence/noise — YouTube-outro phrases burned
@@ -84,7 +93,10 @@ def _looks_hallucinated(text: str) -> bool:
     folded = _fold(text)
     if any(p in folded for p in _SILENCE_PHRASES):
         return True
-    toks = text.lower().split()
+    # Punctuation-stripped tokens: "Dżesika, Dżesika, Dżesika, Dżesika" is
+    # {"dżesika,", "dżesika"} when split on whitespace alone and slipped the
+    # single-word rule below (paul 2026-12-03 13:35, conf 0.48).
+    toks = re.findall(r"\w+", text.lower())
     # ONE word repeated with nothing else is a loop at any length ≥3:
     # "Kraków Kraków Kraków" (conf 0.47, silence, 2026-09-08) slipped the
     # 6-token minimum below and STARTED Radio Kraków via the short-ask gate.
@@ -104,7 +116,29 @@ def _wake_like(text: str) -> bool:
     """True if the transcript plausibly contains the wake word."""
     from audiobook_catalog.text_norm import _fold
 
-    return bool(_WAKE_LIKE.search(_fold(text)))
+    folded = _fold(text)
+    if _WAKE_LIKE.search(folded):
+        return True
+    for tok in re.findall(r"\w+", folded):
+        if len(tok) < 5:
+            continue
+        for canon in _WAKE_CANON:
+            if difflib.SequenceMatcher(None, tok, canon).ratio() >= _WAKE_FUZZY_RATIO:
+                return True
+    return False
+
+
+async def _publish_false_wake(pub: Publisher, message: str) -> None:
+    """Silent false-wake verdict: the wake model fired, but the transcript
+    shows nobody addressed Jessica. Its own code (not ``asr.no_text``) so the
+    orchestrator stays quiet — no "Nie zrozumiałam" to a TV, no repeat-to-learn."""
+    await pub.publish(
+        Envelope(
+            topic="error",
+            source="blazend-asr",
+            data={"code": "asr.false_wake", "message": message},
+        )
+    )
 
 
 def _write_wav(pcm: np.typing.ArrayLike, sample_rate: int, path: Path) -> None:
@@ -516,6 +550,19 @@ async def _real_loop(pub: Publisher) -> None:
     lex_correct = bool(_cfg.get("lexicon.correct", True))
     lex_ratio = float(_cfg.get("lexicon.fuzzy_ratio", 0.78))
     min_final_conf = float(_cfg.get("min_final_conf", 0.5))
+    # A transcript that CONTAINS the wake word is addressed to Jessica, so it
+    # earns a lower floor: jessica-ts dropped three real "Dżesika, jak sport"
+    # in a row at 0.35-0.42 (2026-12-01/03). Never above the main floor.
+    min_final_conf_wake = min(
+        min_final_conf, float(_cfg.get("min_final_conf_wake", 0.35)))
+    # Wake gate (2026-12-03): the capture window starts 2 s BEFORE the
+    # detection, so a real wake's transcript carries the wake word. Fluent
+    # speech without it is TV/room talk that fooled the wake model — paul's
+    # journal 14.11-03.12 had 182 wakes, ~6 real. Dropped SILENTLY unless
+    # short (a clipped real command) or in the owner's voice.
+    gate_cfg = _cfg.get("wake_gate", {}) or {}
+    gate_on = bool(gate_cfg.get("enabled", True))
+    gate_max_words = int(gate_cfg.get("max_words", 4))
     lexicon = get_lexicon() if lex_correct else None
     harvest = bool(load("wake-word").get("harvest_false_wakes", True))
     speaker_busy = rt / "speaker-busy"
@@ -730,6 +777,19 @@ async def _real_loop(pub: Publisher) -> None:
             continue
         result = await asyncio.to_thread(transcriber.transcribe, pcm, ring.sample_rate)
         text = result.text
+        # Judged on the RAW transcript: the lexicon repair below can itself
+        # write a wake form into ambient speech.
+        has_wake = bool(text) and _wake_like(text)
+        if text and gate_on and not has_wake and _looks_hallucinated(text):
+            # A loop WITHOUT the wake word is whisper decoding noise after a
+            # false wake ("Kraków" ×N, hotwords-seeded: 25 of paul's 30 spoken
+            # "Nie zrozumiałam" in 14.11-03.12 were this, to an empty room).
+            log.info("asr: false wake — hallucination without wake word %r",
+                     text[:60])
+            if harvest and (saved := _save_false_wake(pcm, ring.sample_rate, "notext")):
+                log.info("harvested false-wake clip %s", saved.name)
+            await _publish_false_wake(pub, "hallucination without wake word")
+            continue
         if text and _looks_hallucinated(text):
             # Same repetition-loop guard as the follow-up path (live 2026-08-31
             # 14:22: a real "włącz trójkę" came back as "Dżesika," ×8 and fell
@@ -744,13 +804,28 @@ async def _real_loop(pub: Publisher) -> None:
                 )
             )
             continue
-        if text and result.confidence < min_final_conf:
+        sp = _speaker_fields(speaker_id, pcm, speaker_thr) if text else {}
+        if (text and gate_on and not has_wake
+                and len(re.findall(r"\w+", text)) > gate_max_words
+                and sp.get("speaker_owner") is not True):
+            log.info("asr: false wake — %d words, no wake word, not the owner: %r",
+                     len(re.findall(r"\w+", text)), text[:60])
+            if harvest and (saved := _save_false_wake(pcm, ring.sample_rate, "speech")):
+                log.info("harvested speech false-wake clip %s", saved.name)
+            await _publish_false_wake(pub, "speech without wake word")
+            continue
+        if text and has_wake and min_final_conf_wake <= result.confidence < min_final_conf:
+            log.info("asr: low-conf transcript kept — wake word present (conf=%.2f)",
+                     result.confidence)
+        if text and result.confidence < (
+                min_final_conf_wake if has_wake else min_final_conf):
             # Whisper this unsure is decoding noise, not a command — observed
             # garbage sat at 0.31-0.49 while real commands score 0.6+. Acting
             # on it is how "Kraków ×3" (conf 0.47) started a radio in a silent
             # room. The orchestrator's not-understood cue asks to repeat.
             log.info("asr: final below min conf %.2f dropped %r (conf=%.2f)",
-                     min_final_conf, text[:60], result.confidence)
+                     min_final_conf_wake if has_wake else min_final_conf,
+                     text[:60], result.confidence)
             await pub.publish(
                 Envelope(
                     topic="error",
@@ -772,7 +847,6 @@ async def _real_loop(pub: Publisher) -> None:
             # Keep the utterance audio briefly claimable: "zapamiętaj, że …"
             # stores the memory as sound + text by picking this clip up.
             _save_clip(pcm, ring.sample_rate, text, clips_dir)
-            sp = _speaker_fields(speaker_id, pcm, speaker_thr)
             await pub.publish(
                 Envelope(
                     topic="asr.final",
@@ -795,7 +869,7 @@ async def _real_loop(pub: Publisher) -> None:
             # keeps the audio of a speech window with no wake-like token for
             # the next `train-wake.py --neg-dir` retrain (screened there, not
             # auto-ingested: a mis-transcribed real command stays a suspect).
-            if harvest and not _wake_like(text):
+            if harvest and not has_wake:
                 if saved := _save_false_wake(pcm, ring.sample_rate, "speech"):
                     log.info("harvested speech false-wake clip %s", saved.name)
         else:

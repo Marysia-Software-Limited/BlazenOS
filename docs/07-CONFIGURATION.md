@@ -125,6 +125,41 @@ phrases → `learning/lexicon-boost.yaml` (loaded into the lexicon's command
 tier), denied/unconfirmed/foreign clips → wake-negative candidates (usual
 screening), confirmed clips → speaker-profile refresh.
 
+## Wake gate, wake-word confidence floor, read-only confirmations (2026-12-03)
+
+Journal audit (paul 14.11–03.12: 182 wakes, ~6 real; jessica-ts: three real
+"Dżesika, jak sport" dropped in a row, every correctly heard command ending
+`unconfirmed`). The capture window starts 2 s **before** the detection, so a
+real wake's transcript contains the wake word; three `asr.yaml` keys use that:
+
+- `wake_gate.enabled` (default `true`), `wake_gate.max_words` (default `4`) —
+  a post-wake transcript **without** a wake-like token (fuzzy: "Dezika",
+  "Dreszka", "Dziecika" count) that is longer than `max_words` and not in the
+  owner's voice (`speaker_owner`, when speaker-ID is enrolled) is TV/room
+  speech that fooled the wake model. It is dropped **silently** — `error`
+  code `asr.false_wake`, no cue, no repeat-to-learn count — and harvested as
+  a `speech` wake negative. Whisper repetition loops without the wake word
+  ("Kraków" ×N) take the same path (harvested as `notext`). Short wake-less
+  transcripts still pass, so a command whose wake word whisper clipped
+  ("Włącz dwójkę") keeps working. **Voice-first note:** the silent drop only
+  affects long speech that never names Jessica; a user who is ignored repeats
+  with the wake word, which always passes the gate.
+- `min_final_conf_wake` (default `0.35`, capped at `min_final_conf`) — the
+  confidence floor for a transcript that **contains** the wake word. It is
+  published with its real (low) confidence, so the fast-path router still has
+  to match it and actions still go through the confirmation dialog.
+- `confirm_skip_with_wake` — read-only spoken intents (time, date, weather,
+  rain, sport, news, help, lists, memory count) that skip "Potwierdzasz?"
+  when the transcript carries the wake word: answering costs no more than
+  asking, and "stop" interrupts it. Actions always keep the dialog; a Tier 0
+  test pins the shipped list to read-only tools.
+
+The harvest ring keeps the newest 600 clips (was 200 — paul filled it in under
+four weeks). Lexicon repair additionally never rewrites into a phrase shorter
+than 4 letters ("także"→"tak", "niego"→"nie"), requires multi-word repairs to
+hold token by token with at least one token already right, and carries a
+longer list of everyday words that are never a misheard entity.
+
 ## ASR confidence floors + wake-less STOP (2026-09-08)
 
 Whisper's confidence separates noise from speech cleanly in practice (noise

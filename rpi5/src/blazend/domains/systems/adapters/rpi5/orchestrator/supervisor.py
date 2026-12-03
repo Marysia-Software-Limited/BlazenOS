@@ -464,6 +464,14 @@ class Orchestrator:
                 load_config("asr").get("confirm_conf", 0.7))
         except Exception:  # noqa: BLE001
             self._confirm_conf = 0.7
+        # Read-only spoken intents that skip the dialog when the transcript
+        # carries the wake word (asr.yaml confirm_skip_with_wake).
+        try:
+            self._confirm_skip = frozenset(
+                str(x) for x in
+                load_config("asr").get("confirm_skip_with_wake", []) or [])
+        except Exception:  # noqa: BLE001
+            self._confirm_skip = frozenset()
         # Processing heartbeat ("still working" tick): armed on wake, cancelled
         # by whatever answers first (reply / cue / playback / memo result).
         self._tick_wav = _make_processing_tick_wav()
@@ -1552,6 +1560,24 @@ class Orchestrator:
             return False
         lang = str(env.data.get("language", "") or "pl")
         transcript = str(env.data.get("transcript", ""))
+        if intent in self._confirm_skip:
+            # A read-only spoken answer costs no more than the question
+            # "Potwierdzasz?" itself, and "stop" interrupts it. With the wake
+            # word in the transcript the turn WAS addressed to Jessica, so
+            # just answer: on jessica-ts every correctly heard command of
+            # Błazen's (pogoda/godzina/sport, conf 0.52-0.61 on whisper-small)
+            # died as `unconfirmed` (events.jsonl 2026-09..11).
+            try:
+                from blazend.domains.ai_orchestrator.adapters.rpi5.assistant import (
+                    wake as _wake,
+                )
+
+                if _wake.is_wake_fuzzy(transcript):
+                    log.info("confirm: skipped for read-only %s (wake word "
+                             "present, conf=%.2f)", intent, float(conf))
+                    return False
+            except Exception:  # noqa: BLE001 — fall through to the dialog
+                pass
         try:  # echo the COMMAND, not "Dżesika, …" (2026-09-11 polish)
             from blazend.domains.ai_orchestrator.adapters.rpi5.assistant import wake
 

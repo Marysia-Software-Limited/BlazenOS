@@ -79,6 +79,17 @@ async def test_no_speech_silent_over_a_stream(tmp_path):
 
 
 @pytest.mark.asyncio
+async def test_false_wake_verdict_is_silent(tmp_path):
+    """asr.false_wake (2026-12-03): the transcript showed nobody addressed
+    Jessica — no cue of any kind, however often it repeats, and it never
+    chains toward the repeat-to-learn request."""
+    orch, spoken = _orch(tmp_path)
+    for _ in range(4):
+        await orch._on_envelope("asr", _err("asr.false_wake"))
+    assert spoken == []
+
+
+@pytest.mark.asyncio
 async def test_no_text_still_prompts_not_understood(tmp_path):
     # Guard the sibling cue (#50) — distinct code, distinct phrase, no cooldown.
     orch, spoken = _orch(tmp_path)

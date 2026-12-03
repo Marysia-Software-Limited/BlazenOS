@@ -135,3 +135,84 @@ def test_babble_means_unconfirmed(tmp_path):
         stub, _miss("no i wtedy pojechaliśmy nad morze")))
     assert ok and not stub.executed and not stub.spoken  # silent cancel
     assert ("unconfirmed", None) in stub.learned
+
+
+def _ask_stub(tmp_path) -> types.SimpleNamespace:
+    stub = types.SimpleNamespace(
+        _confirm_conf=0.62,
+        _confirm_skip=frozenset({"weather_query", "sport_brief", "what_time"}),
+        _confirm_pending=None,
+        _runtime_dir=tmp_path,
+        _followup_task=None,
+        _speaker_allow_any=frozenset(),
+        spoken=[],
+    )
+    stub._confirmable = lambda intent: Orchestrator._confirmable(stub, intent)
+
+    async def speak(text, lang=None):  # noqa: ANN001
+        stub.spoken.append(text)
+
+    async def arm_followup():
+        return None
+
+    stub._speak = speak
+    stub._arm_followup = arm_followup
+    return stub
+
+
+def _unsure(intent: str, transcript: str, conf: float) -> Envelope:
+    return Envelope(topic="nlu.intent", source="nlu",
+                    data={"intent": intent, "transcript": transcript,
+                          "language": "pl", "confidence": conf})
+
+
+@pytest.mark.parametrize("transcript", [
+    "Dżesika, jak pogoda?", "Jessica, jak sport?", "Dziecika, jak pogoda?",
+])
+def test_read_only_intent_with_wake_word_skips_the_dialog(tmp_path, transcript):
+    """jessica-ts events.jsonl 2026-09..11: every correctly heard command of
+    Błazen's (conf 0.52-0.61 on whisper-small) died as `unconfirmed`. A spoken
+    read-only answer addressed by name just runs."""
+    stub = _ask_stub(tmp_path)
+    deferred = asyncio.run(Orchestrator._maybe_ask_confirmation(
+        stub, _unsure("weather_query", transcript, 0.55)))
+    assert deferred is False
+    assert stub._confirm_pending is None and stub.spoken == []
+
+
+def test_read_only_intent_without_wake_word_still_asks(tmp_path):
+    """No name in the transcript = no evidence the turn was for Jessica
+    (TV "…więc pogoda…" after a false wake) — keep the dialog."""
+    stub = _ask_stub(tmp_path)
+    deferred = asyncio.run(Orchestrator._maybe_ask_confirmation(
+        stub, _unsure("weather_query", "jaka jutro pogoda", 0.55)))
+    assert deferred is True and stub._confirm_pending is not None
+
+
+def test_action_with_wake_word_still_asks(tmp_path):
+    """Actions keep the dialog whatever the transcript says."""
+    stub = _ask_stub(tmp_path)
+    deferred = asyncio.run(Orchestrator._maybe_ask_confirmation(
+        stub, _unsure("radio_play", "Dżesika, włącz trójkę", 0.55)))
+    assert deferred is True and stub.spoken
+
+
+def test_shipped_confirm_skip_list_is_read_only():
+    """The shipped list may only name spoken read-only intents — never an
+    action (mutate / media / call / memory write)."""
+    import yaml
+
+    cfg = yaml.safe_load((REPO / "configs" / "asr.yaml").read_text(encoding="utf-8"))
+    intents = {
+        i["name"]: i for i in yaml.safe_load(
+            (REPO / "configs" / "intents" / "system.yaml").read_text(encoding="utf-8")
+        )["intents"]
+    }
+    read_only_tools = {
+        "clock.time", "clock.date", "weather.query", "rain.forecast",
+        "news.sport", "news.brief", "help.commands", "context.recall",
+        "context.recall_reminders", "audiobooks.list", "context.memory_stats",
+    }
+    for name in cfg["confirm_skip_with_wake"]:
+        intent = intents[name]
+        assert intent["action"] == "say" or intent.get("tool") in read_only_tools, name

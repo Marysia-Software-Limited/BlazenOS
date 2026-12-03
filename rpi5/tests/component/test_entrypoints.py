@@ -375,6 +375,121 @@ async def test_asr_real_loop_low_confidence_dropped(monkeypatch, tmp_path):
     assert errors and errors[0].data["code"] == "asr.no_text"
 
 
+async def _run_one_wake(monkeypatch, tmp_path, text: str, confidence: float = 0.9):
+    """Drive `_real_loop` through ONE wake whose window transcribes to `text`."""
+    import blazend.domains.voice_input.adapters.rpi5.asr.engine as engine
+
+    class _Fixed(_FakeTranscriber):
+        def transcribe(self, pcm, sample_rate):  # noqa: ANN001
+            t = _FakeTranscript(text)
+            t.confidence = confidence
+            return t
+
+    monkeypatch.setattr(engine, "Transcriber", _Fixed)
+    monkeypatch.setattr(asr_main, "runtime_dir", lambda: tmp_path)
+    monkeypatch.setattr(asr_main, "_HARVEST_DIR", tmp_path / "wake-negatives")
+    monkeypatch.setattr(
+        asr_main, "_save_false_wake",
+        lambda pcm, sr, kind, root=None: None)  # noqa: ARG005
+
+    async def fake_open_ring(_path, timeout=30.0):  # noqa: ANN001
+        return _FakeRing()
+
+    async def fast_sleep(_s: float) -> None:
+        return None
+
+    monkeypatch.setattr(asr_main.asyncio, "sleep", fast_sleep)
+    connects = 0
+
+    async def fake_connect(_sock):  # noqa: ANN001
+        nonlocal connects
+        connects += 1
+        if connects == 1:
+            return _OneShotSub(
+                [Envelope(topic="wake.detected", source="wake", data={}, ts_ms=3000)])
+        raise asyncio.CancelledError
+
+    monkeypatch.setattr(asr_main, "_open_ring", fake_open_ring)
+    monkeypatch.setattr(asr_main, "_connect", fake_connect)
+    pub = FakePublisher(tmp_path / "asr.sock")
+    with pytest.raises(asyncio.CancelledError):
+        await asr_main._real_loop(pub)
+    finals = [e for e in pub.published if e.topic == "asr.final"]
+    codes = [e.data["code"] for e in pub.published if e.topic == "error"]
+    return finals, codes
+
+
+@pytest.mark.asyncio
+async def test_asr_wake_gate_drops_tv_speech_silently(monkeypatch, tmp_path):
+    """Fluent speech with NO wake word after a wake = TV/room talk that fooled
+    the wake model (paul 14.11-03.12: ~176 of 182 wakes). Silent verdict —
+    its own code, so the orchestrator speaks no cue."""
+    finals, codes = await _run_one_wake(
+        monkeypatch, tmp_path,
+        "Rosja nadal zwiększa eksport złota do Chin, które stały się rynkiem.")
+    assert not finals and codes == ["asr.false_wake"]
+
+
+@pytest.mark.asyncio
+async def test_asr_wake_gate_passes_short_wakeless_command(monkeypatch, tmp_path):
+    """A short command whose wake word whisper clipped still goes through."""
+    finals, codes = await _run_one_wake(monkeypatch, tmp_path, "Włącz dwójkę")
+    assert [f.data["text"] for f in finals] == ["Włącz dwójkę"] and not codes
+
+
+@pytest.mark.asyncio
+async def test_asr_wake_gate_passes_long_command_with_wake(monkeypatch, tmp_path):
+    finals, codes = await _run_one_wake(
+        monkeypatch, tmp_path,
+        "Dżesika, sprawdź jak można pomagać w pracy programisty")
+    assert len(finals) == 1 and not codes
+
+
+@pytest.mark.asyncio
+async def test_asr_hallucination_without_wake_is_silent(monkeypatch, tmp_path):
+    """"Kraków" ×N on noise used to speak "Nie zrozumiałam" to an empty room."""
+    finals, codes = await _run_one_wake(
+        monkeypatch, tmp_path, "Kraków Kraków Kraków Kraków Kraków", 0.47)
+    assert not finals and codes == ["asr.false_wake"]
+
+
+@pytest.mark.asyncio
+async def test_asr_hallucination_with_wake_still_asks_again(monkeypatch, tmp_path):
+    finals, codes = await _run_one_wake(
+        monkeypatch, tmp_path, "Dżesika, Dżesika, Dżesika, Dżesika", 0.48)
+    assert not finals and codes == ["asr.no_text"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("text,conf", [
+    ("Jessica, sport!", 0.40),
+    ("Dezika! Ja export!", 0.42),
+    ("Dreszka Jak sport", 0.35),
+])
+async def test_asr_low_conf_with_wake_word_is_kept(monkeypatch, tmp_path, text, conf):
+    """jessica-ts 2026-12-01/03: three real "Dżesika, jak sport" in a row were
+    dropped at 0.35-0.42. The (fuzzy) wake word earns the lower floor."""
+    finals, codes = await _run_one_wake(monkeypatch, tmp_path, text, conf)
+    assert len(finals) == 1 and not codes
+    assert finals[0].data["confidence"] == pytest.approx(conf, abs=0.01)
+
+
+@pytest.mark.asyncio
+async def test_asr_very_low_conf_with_wake_word_still_dropped(monkeypatch, tmp_path):
+    finals, codes = await _run_one_wake(monkeypatch, tmp_path, "Dżesika, stop", 0.2)
+    assert not finals and codes == ["asr.no_text"]
+
+
+def test_wake_like_fuzzy_matrix():
+    for text in ("Dżesika, stop", "Jessica, sport!", "Dezika! Ja export!",
+                 "Dreszka Jak sport", "Dziecika, jak pogoda?"):
+        assert asr_main._wake_like(text), text
+    for text in ("Dzień dobry, dziękuję", "Donald Trump poniósł porażkę",
+                 "dziesięć lat żaden kolejny konektor", "Jeszcze karp! Top!",
+                 "Rosja nadal zwiększa eksport złota do Chin"):
+        assert not asr_main._wake_like(text), text
+
+
 # ---------------------------------------------------------------------------
 # blazend.domains.ai_orchestrator.adapters.rpi5.brain.__main__
 # ---------------------------------------------------------------------------
