@@ -180,9 +180,14 @@ def real_neg_windows(af, paths: list[Path]) -> list[list[np.ndarray]]:
     per_file = []
     for p in paths:
         pcm = load_wav(p)
+        # The WHOLE clip (2026-12-20): `place()` kept only the first ~2.7 s of
+        # a 5-7 s harvest clip, discarding half of every real negative — and,
+        # for the clips harvested since the capture-window fix, possibly the
+        # very sound that fired the wake. Short clips still get the 3 s frame.
+        base = place(pcm) if len(pcm) <= 43_200 else pcm
         wins: list[np.ndarray] = []
-        for g, nz in ((1.0, 0.0), (0.85, 0.01), (1.2, 0.02)):
-            wins.extend(all_windows(af, augment(place(pcm), g, nz)))
+        for g, nz in ((1.0, 0.0), (1.15, 0.015)):
+            wins.extend(all_windows(af, augment(base, g, nz)))
         if wins:
             per_file.append(wins)
     return per_file
@@ -229,8 +234,13 @@ def main() -> int:
                     help="dir of real non-wake wavs (hard negatives); optional")
     ap.add_argument("--real-oversample", type=int, default=4,
                     help="replicate real-positive windows N× so they aren't drowned by synth")
-    ap.add_argument("--neg-oversample", type=int, default=3,
+    ap.add_argument("--neg-oversample", type=int, default=2,
                     help="replicate real-negative windows N× (the key false-positive driver)")
+    ap.add_argument("--hard-npz", type=Path, nargs="*", default=[],
+                    help="extra negative windows mined by eval-wake.py --dump-hard "
+                         "(continuous broadcast speech the current model fires on)")
+    ap.add_argument("--hard-oversample", type=int, default=3)
+    ap.add_argument("--out", type=Path, default=OUT)
     args = ap.parse_args()
 
     import torch
@@ -280,6 +290,12 @@ def main() -> int:
         print("  no real negatives (--neg-dir) — synth negatives only", flush=True)
         real_neg_tr, real_neg_va = [], np.empty((0, WIN, 96), dtype=np.float32)
 
+    for npz in args.hard_npz:
+        hw = np.load(npz)["windows"].astype(np.float32)
+        print(f"  mined negatives: {len(hw)} windows from {npz.name} "
+              f"×{args.hard_oversample}", flush=True)
+        if len(hw):
+            neg = np.concatenate([neg, *([hw] * args.hard_oversample)])
     print(f"  synth positives={len(pos)}  synth negatives={len(neg)}  "
           f"real+ ={len(real_tr)}  real- ={len(real_neg_tr)}", flush=True)
 
@@ -379,7 +395,7 @@ def main() -> int:
             print(f"  {t:.1f}   {int((pmax > t).sum())}/{len(pmax)}"
                   f"              {int((nmax > t).sum())}/{len(nmax)}", flush=True)
 
-    OUT.parent.mkdir(parents=True, exist_ok=True)
+    args.out.parent.mkdir(parents=True, exist_ok=True)
     # Stage the openWakeWord front-end ONNX next to the classifier so the Rust
     # wake unit (blazend-wake) has the full melspec→embedding→classifier chain.
     import shutil
@@ -388,13 +404,13 @@ def main() -> int:
 
     res = Path(openwakeword.__file__).parent / "resources" / "models"
     for fname in ("melspectrogram.onnx", "embedding_model.onnx"):
-        shutil.copy(res / fname, OUT.parent / fname)
+        shutil.copy(res / fname, args.out.parent / fname)
 
     net.eval()
     dummy = torch.zeros(1, 16, 96)
-    torch.onnx.export(net, dummy, str(OUT), input_names=["x"], output_names=["score"],
+    torch.onnx.export(net, dummy, str(args.out), input_names=["x"], output_names=["score"],
                       opset_version=13, dynamo=False)
-    print(f"wrote {OUT}", flush=True)
+    print(f"wrote {args.out}", flush=True)
     return 0
 
 

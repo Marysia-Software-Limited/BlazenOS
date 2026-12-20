@@ -337,6 +337,22 @@ outranks the radio.
   `train-wake.py --neg-dir`, so every false activation hardens the next wake
   model. On-device only; screen before ingesting (a distant real "dżesika"
   lands in the same branch).
+- **Judging a wake model (2026-12-20):** `scripts/eval-wake.py MODEL.onnx
+  --neg DIR_OR_WAV… --pos DIR` slides the classifier over whole recordings the
+  way `blazend-wake` streams them and reports **false fires per hour** and the
+  per-file fire rate of positives. The clip-level numbers `train-wake.py`
+  prints looked fine for a model that fired ~29×/day on TV. `--dump-hard
+  OUT.npz` (with `--hard-thr`, `--sample-every`) saves the windows a model
+  fires on from continuous speech (e.g. an offline recording of the radio
+  streams in `radio.yaml`); `train-wake.py --hard-npz OUT.npz` trains on them
+  (hard-negative mining). `train-wake.py` now uses the whole length of every
+  real negative clip, not its first 3 s.
+  Measured 2026-12-20 on paul: 2.7 h of clean stream audio from four stations
+  made **no measurable difference** on a held-out station (the current model
+  already fires only ~1.5×/h on clean broadcast speech). The live false wakes
+  are TV speech through the room and the Jabra, so the material that matters
+  is the harvest directory — clips saved since the capture-window fix hold the
+  trigger sound; retrain on those, and judge the result with this tool.
 - Runner env (rig/dev only): `PTT_OUT` (ALSA `aplay -D` output device),
   `BLAZEN_PIPER` (piper binary), `BLAZEN_BUTTON=0` to disable the GPIO button,
   `BLAZEN_BUTTON_CHIP` / `BLAZEN_BUTTON_LINE` (default `gpiochip0` line `17`).
