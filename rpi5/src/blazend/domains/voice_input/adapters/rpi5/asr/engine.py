@@ -67,7 +67,10 @@ class BackendResult:
 class WhisperBackend(Protocol):
     """Minimal seam over faster-whisper so tests can inject a fake."""
 
-    def run(self, pcm: npt.NDArray[np.float32], language: str | None) -> BackendResult: ...
+    def run(
+        self, pcm: npt.NDArray[np.float32], language: str | None, *,
+        unbiased: bool = False,
+    ) -> BackendResult: ...
 
 
 def coerce_language(detected: str) -> str:
@@ -158,13 +161,22 @@ class _FasterWhisperBackend:
         # OFF on the far-field appliance — see the initial_prompt echo note).
         self._hotwords = hotwords or None
 
-    def run(self, pcm: npt.NDArray[np.float32], language: str | None) -> BackendResult:
+    def run(
+        self, pcm: npt.NDArray[np.float32], language: str | None, *,
+        unbiased: bool = False,
+    ) -> BackendResult:
+        # ``unbiased`` (2026-12-20): a second-opinion decode WITHOUT the
+        # hotwords / prompt bias and with n-gram repeats forbidden. The bias
+        # helps real commands but writes its own words onto noise and TV
+        # speech — paul 03-20.12: 4/4 TV transcripts that "began with Dżesika"
+        # lost it here, and the "Dżesika" x9 loop is hotwords-seeded.
         segments, info = self._model.transcribe(
             pcm,
             language=language,
             beam_size=self._beam_size,
-            initial_prompt=self._initial_prompt,
-            hotwords=self._hotwords,
+            initial_prompt=None if unbiased else self._initial_prompt,
+            hotwords=None if unbiased else self._hotwords,
+            no_repeat_ngram_size=3 if unbiased else 0,
             # Each utterance is an independent short command — don't carry text
             # across (avoids faster-whisper's repeat-hallucination on noise).
             condition_on_previous_text=False,
@@ -248,17 +260,23 @@ class Transcriber:
         return self._backend
 
     def transcribe(
-        self, pcm: npt.NDArray[np.int16] | npt.NDArray[np.float32], sample_rate: int = 16_000
+        self, pcm: npt.NDArray[np.int16] | npt.NDArray[np.float32], sample_rate: int = 16_000,
+        *, unbiased: bool = False,
     ) -> Transcript:
         """Transcribe one utterance. `language_mode` `auto` lets Whisper detect
-        (then coerced Polish-first); `pl`/`en` force that language."""
+        (then coerced Polish-first); `pl`/`en` force that language. ``unbiased``
+        asks the local backend for a decode without the hotwords/prompt bias
+        (the remote server never applies one)."""
         forced = None if self.language_mode == "auto" else self.language_mode
         if self.remote_url:
             remote = self._remote(pcm, sample_rate, forced)
             if remote is not None:
                 return remote  # else fall through to local
         backend = self._ensure_backend()
-        result = backend.run(_to_float32(pcm), forced)
+        if unbiased:
+            result = backend.run(_to_float32(pcm), forced, unbiased=True)
+        else:  # positional-only call keeps two-argument test fakes working
+            result = backend.run(_to_float32(pcm), forced)
         self._last_used = time.monotonic()
         return Transcript(
             language=coerce_language(result.language),

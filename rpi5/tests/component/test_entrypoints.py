@@ -380,7 +380,9 @@ async def _run_one_wake(monkeypatch, tmp_path, text: str, confidence: float = 0.
     import blazend.domains.voice_input.adapters.rpi5.asr.engine as engine
 
     class _Fixed(_FakeTranscriber):
-        def transcribe(self, pcm, sample_rate):  # noqa: ANN001
+        # `unbiased`: the verdict's second-opinion decode (2026-12-20); this
+        # fake answers both decodes alike.
+        def transcribe(self, pcm, sample_rate, *, unbiased=False):  # noqa: ANN001, ARG002
             t = _FakeTranscript(text)
             t.confidence = confidence
             return t

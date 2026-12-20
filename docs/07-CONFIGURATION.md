@@ -97,6 +97,11 @@ training completes. The ASR stamps `speaker_sim`/`speaker_owner` on
 - `threshold` — max-cosine at/above which the voice is the owner; calibrate
   per site with `scripts/speaker-calibrate.py` (owner recordings vs the
   harvested false-wake clips as real impostors).
+- `threshold_wake` (optional, default = `threshold`, never above it) — the
+  bar for a post-wake transcript that carries the (verified) wake word. The
+  wake word is itself evidence of address, and one bar cannot serve both
+  cases: on paul the owner's real commands score 0.41–0.71 while TV p99 is
+  0.50 (site value `0.40`). Wake-less follow-ups keep the strict `threshold`.
 - `enforce` — `false` = log-only (journal shows what WOULD be dropped);
   `true` = a foreign voice gets the quiet low "plumknięcie" blip
   (`audio.yaml earcons.foreign_voice`, rate-limited) and the command is
@@ -132,6 +137,22 @@ Journal audit (paul 14.11–03.12: 182 wakes, ~6 real; jessica-ts: three real
 `unconfirmed`). The capture window starts 2 s **before** the detection, so a
 real wake's transcript contains the wake word; three `asr.yaml` keys use that:
 
+- **Capture window (2026-12-20):** the post-wake window is accumulated from
+  2 s before the detection through the end of the command. It used to be
+  re-read from the 6 s ring afterwards, which returned only the last 5 s for a
+  slow or long command — without the wake word — and gave the wake-negative
+  harvest clips that never held the trigger sound. A wake with no command
+  after it is now harvested too (`*_nocmd.wav`).
+- `wake_gate.owner_exempt` (default `true`) — `true` lets long wake-less
+  speech in the owner's voice through to the NLU; `false` drops it silently
+  like any other (use where the owner talks or dictates near the mic — paul).
+- `wake_gate.verify_wake_word` (default `true`) — the `lexicon.hotwords` bias
+  can write "Dżesika" onto TV speech and loop on a real command. A looped
+  transcript, or a long one with the wake word in a voice that is not clearly
+  the owner's, is re-decoded once without the bias; if the wake word does not
+  survive, the gate treats the transcript as wake-less. Unsure wake-less
+  speech (below `min_final_conf`) in a foreign voice is a silent false wake,
+  not a spoken "Nie zrozumiałam".
 - `wake_gate.enabled` (default `true`), `wake_gate.max_words` (default `4`) —
   a post-wake transcript **without** a wake-like token (fuzzy: "Dezika",
   "Dreszka", "Dziecika" count) that is longer than `max_words` and not in the
