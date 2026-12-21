@@ -822,23 +822,29 @@ class Assistant:
             return Reply("", lang, "not_understood")
         canonical = parse_llm_command(reply.text)
         if canonical is None:
-            if cands and claims_unrun_action(reply.text):
+            if claims_unrun_action(reply.text):
                 log.info("LLM claimed an action it never ran for %r: %r",
                          text, reply.text[:80])
                 return Reply("", lang, "not_understood")
             self._remember_turn(text, reply.text)
             return reply
-        hit = rag.matcher.match(canonical, lang)
+        # Only an offered candidate may run: A/B 2026-12-21 Bielik turned
+        # "przypomnij mi jutro…" (offered: add_reminder, …) into "zapamiętaj…",
+        # which the full regex list resolved to remember_note.
+        offered = {h.intent for h in cands}
+        hit = rag.matcher.match(canonical, lang, only=offered)
         if hit is None:
-            # The model's sentence missed every trigger regex: take its
-            # nearest command by meaning, but only a parameter-less one that
-            # was already offered as a candidate (no invented parameters).
-            offered = {h.intent for h in cands}
+            # The model's sentence missed every offered trigger regex: take
+            # its nearest command by meaning, but only a parameter-less one
+            # that was offered (no invented parameters).
             try:
                 near = rag.decide(canonical).candidates
             except Exception:  # noqa: BLE001
                 near = ()
+            # Near-exact only: a loose nearest hit ran music_shuffle for
+            # "zrestartuj system" (A/B 2026-12-21).
             if (near and near[0].intent in offered
+                    and near[0].score >= rag.cfg.accept
                     and near[0].intent not in rag.matcher.param_intents):
                 hit = (near[0].intent, {})
         if hit is None or hit[0] not in rag.examples:

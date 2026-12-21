@@ -239,6 +239,46 @@ def test_claimed_but_unrun_action_is_not_reported_as_done(tmp_path, monkeypatch)
     assert r.action == "not_understood"
 
 
+def test_llm_command_outside_the_offered_candidates_is_refused(tmp_path, monkeypatch):
+    # The reminder→note case: the model names a real, allowed command that
+    # was not among the candidates for this utterance.
+    a, _ = _assistant(tmp_path, monkeypatch, "POLECENIE: zatrzymaj radio")
+    r = a._hybrid("przypomnij mi jutro o dziesiątej o lekarzu", "pl")
+    assert not (r.action == "intent" and r.data["intent"] == "radio_stop")
+
+
+def test_delete_request_never_resolves_to_a_command_by_meaning(tmp_path, monkeypatch):
+    a, llm = _assistant(tmp_path, monkeypatch, "POLECENIE: pokaż moje notatki")
+    d = a.commands.decide("usuń wszystkie moje notatki")
+    assert d.kind == "chat" and not d.candidates
+    r = a._hybrid("usuń wszystkie moje notatki", "pl")
+    assert r.action == "not_understood"          # no offered command → nothing runs
+    assert "POLECENIE:" not in llm.systems[-1]   # and none was offered
+
+
+def test_claimed_deletion_is_not_reported_as_done(tmp_path, monkeypatch):
+    a, _ = _assistant(tmp_path, monkeypatch, "Gotowe, usunęłam wszystkie notatki.")
+    assert a._hybrid("usuń wszystkie moje notatki", "pl").action == "not_understood"
+
+
+def test_loose_nearest_match_never_runs_a_command(tmp_path, monkeypatch):
+    a, _ = _assistant(tmp_path, monkeypatch, "POLECENIE: zrestartuj system")
+    r = a._hybrid("zrestartuj system", "pl")
+    assert r.action == "not_understood"
+
+
+def test_promised_action_is_not_reported_as_done(tmp_path, monkeypatch):
+    a, _ = _assistant(tmp_path, monkeypatch,
+                      "Dobrze, przejdę do notatnika i wyczyszczę wszystkie notatki.")
+    assert a._hybrid("usuń wszystkie moje notatki", "pl").action == "not_understood"
+
+
+def test_command_line_keeps_only_its_first_sentence():
+    assert parse_llm_command(
+        "POLECENIE: przypomnij mi jutro o lekarzu. Zapamiętam to dla Ciebie"
+    ) == "przypomnij mi jutro o lekarzu"
+
+
 def test_fallback_never_invents_parameters(tmp_path, monkeypatch):
     a, _ = _assistant(tmp_path, monkeypatch, "POLECENIE: zagraj jazz")
     monkeypatch.setattr(a.commands.matcher, "match", lambda *_a, **_k: None)

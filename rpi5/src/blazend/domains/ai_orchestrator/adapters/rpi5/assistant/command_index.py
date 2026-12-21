@@ -96,10 +96,15 @@ class IntentMatcher:
         data = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
         return cls(list(data.get("intents", [])))
 
-    def match(self, text: str, language: str = "pl") -> tuple[str, dict[str, str]] | None:
+    def match(self, text: str, language: str = "pl", *,
+              only: set[str] | None = None) -> tuple[str, dict[str, str]] | None:
+        """First trigger hit in file order, like the Rust router; ``only``
+        restricts the search to those intents."""
         t = text.strip()
         order = (language, "en" if language == "pl" else "pl")
         for name, trig in self._intents:
+            if only is not None and name not in only:
+                continue
             for lang in order:
                 for rx in trig.get(lang, []):
                     m = rx.search(t)
@@ -210,6 +215,11 @@ def decide(hits: list[Hit], cfg: HybridCfg, param_intents: set[str]) -> Decision
 
 COMMAND_PREFIX = "POLECENIE:"
 
+# Delete / forget / wipe verbs (PL + EN).
+DESTRUCTIVE = re.compile(
+    r"\b(usu(ń|n)\w*|skasuj\w*|wyma(ż|z)\w*|wyczy(ść|sc)\w*|"
+    r"zapomnij\w*|delete|remove|erase|wipe|forget|clear)\b", re.IGNORECASE)
+
 
 def llm_system_prompt(persona: str, candidates: tuple[Hit, ...], examples: dict[str, list[str]]) -> str:
     """Persona + the candidate commands. The model answers either with one
@@ -237,7 +247,8 @@ def llm_system_prompt(persona: str, candidates: tuple[Hit, ...], examples: dict[
         "o pogodę, godzinę, wiadomości czy to, co gra, a jest na to polecenie — "
         f"odpowiedz WYŁĄCZNIE jedną linią: {COMMAND_PREFIX} <zdanie w formie "
         "przykładu, ale ze słowami użytkownika, np. „puść jakiś jazz” → "
-        f"{COMMAND_PREFIX} zagraj jazz>. Nigdy nie przepisuj treści z przykładów. "
+        f"{COMMAND_PREFIX} zagraj jazz>. Zacznij od tego samego czasownika co "
+        "przykład wybranego polecenia. Nigdy nie przepisuj treści z przykładów. "
         "Nie mów, że coś zrobiłaś (zapisałaś, ustawiłaś, włączyłaś) — robisz to "
         f"tylko linią {COMMAND_PREFIX}. "
         "W przeciwnym razie odpowiedz normalnie, krótko, po polsku."
@@ -250,7 +261,12 @@ def llm_system_prompt(persona: str, candidates: tuple[Hit, ...], examples: dict[
 _CLAIMED_ACTION = re.compile(
     r"\b(zapisa(ł|l)am|ustawi(ł|l)am|w(ł|l)(ą|a)czy(ł|l)am|wy(ł|l)(ą|a)czy(ł|l)am|"
     r"doda(ł|l)am|przypomn(ę|e)\b|zanotowa(ł|l)am|puszczam|w(ł|l)(ą|a)czam|"
-    r"I(?:'ve| have) (?:set|saved|added|turned)|I'll remind)", re.IGNORECASE)
+    r"usun(ę|e)(ł|l)am|skasowa(ł|l)am|wyczy(ś|s)ci(ł|l)am|wymaza(ł|l)am|"
+    # promises count too ("przejdę do notatnika i wyczyszczę…")
+    r"usun(ę|e)\b|skasuj(ę|e)\b|wyczyszcz(ę|e)\b|zapisz(ę|e)\b|ustawi(ę|e)\b|"
+    r"w(ł|l)(ą|a)cz(ę|e)\b|wy(ł|l)(ą|a)cz(ę|e)\b|dodam\b|zanotuj(ę|e)\b|zapami(ę|e)tam\b|"
+    r"I(?:'ve| have) (?:set|saved|added|turned|deleted|removed)|I'll remind)",
+    re.IGNORECASE)
 
 
 def claims_unrun_action(reply: str) -> bool:
@@ -266,7 +282,10 @@ def parse_llm_command(answer: str) -> str | None:
     m = re.match(r"^\W*polecenie\W*:\s*(.+)$", first, re.IGNORECASE)
     if not m:
         return None
-    return m.group(1).strip().strip("„”\"'").rstrip(" .!…").strip() or None
+    # First sentence only: a trailing "Zapamiętam to dla Ciebie" leaked into
+    # a reminder's text parameter (A/B 2026-12-21).
+    cmd = re.split(r"(?<=[.!?…])\s+", m.group(1).strip(), maxsplit=1)[0]
+    return cmd.strip("„”\"'").rstrip(" .!…").strip() or None
 
 
 class CommandRag:
@@ -306,4 +325,11 @@ class CommandRag:
     def decide(self, text: str) -> Decision:
         self._refresh()
         hits = self.index.search(text, self.cfg.top_k) if self.index else []
+        if DESTRUCTIVE.search(text):
+            # e5 puts "usuń moje notatki" next to "pokaż moje notatki"
+            # (A/B 2026-12-21: list_notes ran directly). Deleting is regex-only
+            # (exact triggers); by meaning, only commands whose own examples
+            # delete may be offered — the seed has none, so Jessica just talks.
+            hits = [h for h in hits if any(
+                DESTRUCTIVE.search(e) for e in self.examples.get(h.intent, []))]
         return decide(hits, self.cfg, self.matcher.param_intents)
