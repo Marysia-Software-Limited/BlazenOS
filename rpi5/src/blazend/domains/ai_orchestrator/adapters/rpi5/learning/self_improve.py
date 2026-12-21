@@ -707,6 +707,23 @@ def events_since(path: Path, since: datetime | None) -> list[dict[str, Any]]:
     return out
 
 
+def remote_events(learn: Path, offsets: dict[str, int]
+                  ) -> tuple[dict[str, list[dict[str, Any]]], dict[str, int]]:
+    """New rows of each ``learning/remote-<node>/events.jsonl`` since the
+    stored line offset (a shorter file = replaced → read from the start)."""
+    out: dict[str, list[dict[str, Any]]] = {}
+    new_offsets = dict(offsets)
+    for f in sorted(learn.glob("remote-*/events.jsonl")):
+        node = f.parent.name.removeprefix("remote-")
+        rows = _jsonl(f)
+        start = int(offsets.get(node, 0))
+        if start > len(rows):
+            start = 0
+        out[node] = rows[start:]
+        new_offsets[node] = len(rows)
+    return out, new_offsets
+
+
 def run(state: Path, cfg: NightlyCfg, deps: Deps, now: datetime, *,
         dry_run: bool = False, gpu_note: str = "",
         stop: Callable[[], bool] = _never, gpu_ok: bool = True,
@@ -717,9 +734,10 @@ def run(state: Path, cfg: NightlyCfg, deps: Deps, now: datetime, *,
     rep = Report(day=day, started=now.isoformat(timespec="seconds"), gpu=gpu_note,
                  dry_run=dry_run)
     marker = learn / "self-improve-state.json"
-    since = None
+    mstate: dict[str, Any] = {}
     if marker.is_file():
-        since = _ts(json.loads(marker.read_text(encoding="utf-8")).get("last_run"))
+        mstate = json.loads(marker.read_text(encoding="utf-8"))
+    since = _ts(mstate.get("last_run")) if mstate.get("last_run") else None
 
     # 1. transcribe
     if deps.whisper is not None:
@@ -742,10 +760,23 @@ def run(state: Path, cfg: NightlyCfg, deps: Deps, now: datetime, *,
     rep.outcomes = dict(Counter(str(e.get("outcome", "?")) for e in events))
     allowed = set((deps.seed.get("intents") or {}).keys())
     new = executed_examples(events, allowed)
+    # Other nodes' turns (jessica-ts pushes to learning/remote-<node>/,
+    # 2026-12-21) — same intents, same rules; by offset, they arrive late.
+    remote, offsets = remote_events(learn, mstate.get("remote_offsets", {}))
+    for node, rows in remote.items():
+        if rows:
+            rep.notes.append(f"{node}: {len(rows)} zdarzeń " + ", ".join(
+                f"{k}: {v}" for k, v in sorted(Counter(
+                    str(e.get("outcome", "?")) for e in rows).items())))
+        new += executed_examples(rows, allowed)
     rep.executed_examples = len(new)
 
     # 3. review
     items = review_items(events, transcripts, cfg)
+    for rows in remote.values():
+        items += [i for i in review_items(rows, [], cfg)
+                  if i.text.lower() not in {x.text.lower() for x in items}]
+    items = items[: cfg.review_limit]
     if items and deps.chat is not None:
         rep.reviews = review(items, candidates=deps.candidates, matcher=deps.matcher,
                              allowed=allowed, chat=deps.chat, stop=stop)
@@ -779,7 +810,8 @@ def run(state: Path, cfg: NightlyCfg, deps: Deps, now: datetime, *,
                 rep.wake = wr
             else:
                 rep.wake.note = "GPU niedostępne — retrening pominięty"
-        marker.write_text(json.dumps({"last_run": now.isoformat()}), encoding="utf-8")
+        marker.write_text(json.dumps({"last_run": now.isoformat(),
+                                      "remote_offsets": offsets}), encoding="utf-8")
     else:
         have = {(str(r.get("intent")), str(r.get("text", "")).strip().lower())
                 for r in _jsonl(examples_path)} | seed_texts

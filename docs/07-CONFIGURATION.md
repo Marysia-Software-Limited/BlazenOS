@@ -233,6 +233,19 @@ that started today counts; `<day>.spoken` marks it said. The
 "what did you learn last night") reads it any time, or says there is no report
 yet. `enabled: false` in the appliance default; paul enables it.
 
+`push:` — an appliance that can't be pulled from (jessica-ts: GSM stick, NAT,
+offline for days) **pushes** its learning material to the learning host instead:
+`blazend-learn-push.timer` (01:30, `Persistent=true` so an offline node pushes
+when it is back) rsyncs `<state>/learning/{events.jsonl,clips/}` to
+`<to>:<remote_dir>/` over Tailscale SSH (BatchMode — the same path the intercom
+uses; `bwlimit_kbps` caps a metered link). A failed push is logged, not a failed
+unit. paul's nightly run then learns from every `learning/remote-<node>/events.jsonl`
+(new rows by line offset, since pushed events arrive late): executed commands
+become examples and not-understood turns go to the review, under the same rules.
+`to: ""` = off (default); jessica-ts sets `to: beret@paul-ts`,
+`remote_dir: .local/share/blazen/learning/remote-jessica-ts` (the directory
+`scripts/learn-sync.py` also reads).
+
 ## Wake gate, wake-word confidence floor, read-only confirmations (2026-12-03)
 
 Journal audit (paul 14.11–03.12: 182 wakes, ~6 real; jessica-ts: three real

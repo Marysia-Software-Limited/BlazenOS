@@ -43,7 +43,7 @@ import yaml
 HOME = Path.home()
 STATE = HOME / ".local/share/blazen"
 LEARN = STATE / "learning"
-REMOTE = "beret@100.125.134.121"
+REMOTE = "beret@jessica-ts"  # Tailscale name (was its 100.x IP)
 REMOTE_LEARN = "/var/lib/blazen/learning"
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "rpi5" / "src"))

@@ -91,3 +91,14 @@ nightly:
     holdout_neg: []           # dirs of held-out non-wake speech for the gate
     negatives_per_night: 300
     negatives_cap: 3000
+
+# Push this node's learning material to the learning host (2026-12-21) —
+# blazend-learn-push.timer, 01:30 (Persistent: an offline node pushes when it's
+# back). For an appliance that can't be pulled from (jessica-ts: GSM, NAT): it
+# reaches paul over Tailscale SSH, as the intercom does. rsync, incremental:
+#   <state>/learning/{events.jsonl,clips/} → <to>:<remote_dir>/
+# The host's nightly run learns from learning/remote-<node>/events.jsonl.
+push:
+  to: ""                    # e.g. beret@paul-ts ('' = off, the default)
+  remote_dir: ""            # '' = .local/share/blazen/learning/remote-<hostname>
+  bwlimit_kbps: 0           # cap on a metered link (0 = none)

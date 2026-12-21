@@ -1,0 +1,17 @@
+[Unit]
+Description=blazen_os push learning material to the learning host (learning.yaml push)
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+@SERVICE_USER_BLOCK@
+WorkingDirectory=@PY_ROOT@
+Environment=PYTHONPATH=@PY_ROOT@
+Environment=BLAZEN_DATA_DIR=@DATA_DIR@
+Environment=BLAZEN_CONFIG_ROOT=@CONFIG_ROOT@
+EnvironmentFile=-@ENV_FILE@
+ExecStart=@VENV_BIN@/python -m blazend.domains.ai_orchestrator.adapters.rpi5.learning.push
+Nice=15
+IOSchedulingClass=idle
+TimeoutStartSec=1h
