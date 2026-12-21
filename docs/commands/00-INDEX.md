@@ -6,7 +6,7 @@ zrozumiałam”; rozmowę z LLM otwiera wyłącznie komenda `ai_query`
 („sprawdź …”). Plik generowany przez `scripts/gen-command-docs.py` —
 opisy edytuj w mapach DESC/ENGINE_COMMANDS tego skryptu.
 
-Komend: **98**.
+Komend: **101**.
 
 | Komenda | Opis |
 |---|---|
@@ -52,6 +52,9 @@ Komend: **98**.
 | [`list_languages`](list_languages.md) | Akcja: `tool_call`. |
 | [`list_notes`](list_notes.md) | Akcja: `tool_call`. |
 | [`list_reminders`](list_reminders.md) | Akcja: `tool_call`. |
+| [`listen_pause`](listen_pause.md) | Akcja: `tool_call`. |
+| [`listen_resume`](listen_resume.md) | Akcja: `tool_call`. |
+| [`listen_status`](listen_status.md) | Akcja: `tool_call`. |
 | [`media_pause`](media_pause.md) | Akcja: `media_transport`. |
 | [`media_play`](media_play.md) | Akcja: `tool_call`. |
 | [`media_resume`](media_resume.md) | Akcja: `media_transport`. |

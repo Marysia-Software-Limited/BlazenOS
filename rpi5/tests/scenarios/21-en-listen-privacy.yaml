@@ -1,0 +1,37 @@
+id: 21-en-listen-privacy
+language: en
+description: |
+  Privacy of continuous learning (learning.yaml listen, 2026-12-21): any voice
+  in the room can pause keeping what the mic hears, resume it and ask for the
+  state — no screen, no SSH. Engine: cpu.
+tags: [privacy, learning, listen, en]
+synth_voice: en_US-lessac-medium
+preconditions:
+  llm.active_engine: cpu
+turns:
+  - user: "hey Jessica"
+    expect:
+      wake_acknowledged: true
+      detected_language: en
+
+  - user: "stop recording"
+    expect:
+      assistant_intent_matches:
+        intent: listen_pause
+      assistant_says_contains: "not recording"
+      assistant_language: en
+
+  - user: "are you recording"
+    expect:
+      assistant_intent_matches:
+        intent: listen_status
+      assistant_language: en
+
+  - user: "you can record again"
+    expect:
+      assistant_intent_matches:
+        intent: listen_resume
+      assistant_says_contains: "listening"
+      assistant_language: en
+postconditions:
+  no_unit_restarts: true

@@ -39,6 +39,7 @@ allow_any_voice:
   - volume_set
   - wake_ack
   - repeat_last
+  - listen_pause            # anyone in the room may stop the recording (privacy)
 
 models:
   wespeaker_resnet34:

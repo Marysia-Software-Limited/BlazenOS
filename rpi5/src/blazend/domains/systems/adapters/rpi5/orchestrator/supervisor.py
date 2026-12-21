@@ -179,6 +179,9 @@ _FOREIGN_CUE_COOLDOWN_S = 8.0
 # her understanding and ask, instead of acting on a possible mishearing.
 # The pending action survives this long; then it silently lapses.
 _CONFIRM_TTL_S = 30.0
+# learning/clips ring (2026-12-21): every executed command now keeps its clip
+# for the nightly run, so 200 lasted days; ~220 kB each → ~450 MB.
+_LEARN_CLIPS_KEEP = 2000
 # Repeat-to-learn (2026-09-21, user request): a household voice the models fit
 # poorly (Błazen says "dżesika" differently than the trained samples) fails
 # REPEATEDLY — jessica-ts journal shows 2-4 attempts per command. After this
@@ -1217,6 +1220,11 @@ class Orchestrator:
                         reply = await task
                 else:
                     reply = self._dispatch_intent(env)
+                # Every command that ran is a training example (2026-12-21):
+                # the nightly self-improve run grows the command index and the
+                # wake positives from these — the clip is the real utterance.
+                self._learn_event("executed", str(env.data.get("transcript", "")),
+                                  env.data)
                 # Acting on a command keeps the conversation open for follow-ups.
                 self._awake_until = asyncio.get_running_loop().time() + self._wake_window_s
                 if reply is not None:
@@ -1532,7 +1540,7 @@ class Orchestrator:
                     if not dest.exists():
                         shutil.copy2(src, dest)
                     clip_path = str(dest)
-                    for stale in sorted(clips.glob("clip-*.wav"))[:-200]:
+                    for stale in sorted(clips.glob("clip-*.wav"))[:-_LEARN_CLIPS_KEEP]:
                         stale.unlink(missing_ok=True)
             event = {
                 "ts": datetime.now(UTC).isoformat(),
@@ -1541,6 +1549,7 @@ class Orchestrator:
                 "intent": data.get("intent", ""),
                 "confidence": data.get("confidence"),
                 "speaker_sim": data.get("speaker_sim"),
+                "speaker_owner": data.get("speaker_owner"),
                 "corrected": corrected,
                 "clip": clip_path,
             }

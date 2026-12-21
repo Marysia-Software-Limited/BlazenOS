@@ -130,6 +130,29 @@ phrases → `learning/lexicon-boost.yaml` (loaded into the lexicon's command
 tier), denied/unconfirmed/foreign clips → wake-negative candidates (usual
 screening), confirmed clips → speaker-profile refresh.
 
+Since 2026-12-21 every command that actually runs is also logged, as outcome
+`executed` (with `speaker_owner` and the clip), so the nightly run can learn
+from successes, not only failures. `learning/clips` keeps the newest 2000.
+
+## Continuous learning (`learning.yaml`) — 2026-12-21
+
+`listen:` drives **`blazend-listen`**, a read-only consumer of the audio ring
+that keeps every stretch of sound above `min_rms` as a segment of at most
+`max_s` (FLAC, WAV without soundfile) under `<state>/heard/YYYY-MM-DD/`, with
+one `index.jsonl` row per segment (`ts`, `file`, `dur`, `rms`, `peak`,
+`playing`). It never keeps audio while the `speaking` marker exists (Jessica's
+own voice). Day directories older than `retention_days` (30) are deleted.
+
+- `enabled` — **`false` in the appliance default**: recording the room
+  continuously is a per-site decision (paul turns it on in
+  `~/.config/blazen/learning.yaml`).
+- Voice control, any voice (privacy): `listen_pause` ("nie nagrywaj",
+  "przestań się uczyć" / "stop recording"), `listen_resume` ("możesz
+  nagrywać" / "you can record again"), `listen_status` ("czy mnie nagrywasz?"
+  / "are you recording?"). The pause is a persistent `heard/paused` marker,
+  so it survives reboots. "Przestań słuchać" is still `go_to_sleep`.
+- `min_rms` 150, `silence_s` 0.8, `min_s` 0.5, `pre_s` 0.3 — segmentation.
+
 ## Wake gate, wake-word confidence floor, read-only confirmations (2026-12-03)
 
 Journal audit (paul 14.11–03.12: 182 wakes, ~6 real; jessica-ts: three real

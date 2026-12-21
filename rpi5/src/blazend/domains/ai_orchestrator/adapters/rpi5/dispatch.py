@@ -302,6 +302,28 @@ class IntentDispatcher:
         return msg("settings.set_generic", lang, setting=key, value=value)
 
     # -- tools -------------------------------------------------------------
+    def _listen(self, tool: str, lang: str) -> DispatchResult:
+        """Pause / resume / report the always-on listening store."""
+        from blazend.config import load as _load_cfg
+        from blazend.domains.voice_input.adapters.rpi5.listen import (
+            paused,
+            set_paused,
+        )
+
+        if tool == "listen.pause":
+            set_paused(True)
+            return DispatchResult(msg("listen.paused", lang), lang, "tool",
+                                  data={"tool": tool})
+        if tool == "listen.resume":
+            set_paused(False)
+            return DispatchResult(msg("listen.resumed", lang), lang, "tool",
+                                  data={"tool": tool})
+        enabled = bool((_load_cfg("learning").get("listen", {}) or {}).get(
+            "enabled", False))
+        key = ("listen.status_off" if not enabled
+               else "listen.status_paused" if paused() else "listen.status_on")
+        return DispatchResult(msg(key, lang), lang, "tool", data={"tool": tool})
+
     def _tool(
         self, tool: str, params: dict[str, Any], lang: str, *, now: datetime | None = None
     ) -> DispatchResult:
@@ -321,6 +343,8 @@ class IntentDispatcher:
             spoken_date = f"{now:%d.%m.%Y}" if lang == "pl" else f"{now:%Y-%m-%d}"
             return DispatchResult(msg("date.today_numeric", lang, date=spoken_date),
                                   lang, "tool")
+        if tool.startswith("listen."):
+            return self._listen(tool, lang)
         if tool == "languages.list":
             return DispatchResult(msg("lang.list", lang),
                                   lang, "tool", data={"languages": list(self._supported)})

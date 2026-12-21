@@ -4,8 +4,8 @@
 
 ## Wyzwalacze (PL — runtime)
 
-- „bwłącz|puść|nastawb.bradi[ao]b?:s+P<query>[wąćęłńóśźżĄĆĘŁŃÓŚŹŻ].?”
-- „bwłącz|puść|nastawbs+P<query>trójkw|jedynkw|dwójkw|czwórkw|rmfw|nowy światw|krakóww|kulturw|357|offb.”
+- „bwłącz|puść|puszczaj?|nastawb.bradi[ao]b?:s+P<query>[wąćęłńóśźżĄĆĘŁŃÓŚŹŻ].?”
+- „bwłącz|puść|puszczaj?|nastawbs+P<query>trójkw|jedynkw|dwójkw|czwórkw|rmfw|nowy światw|krakóww|kulturw|357|offb.”
 
 ## Triggers (EN — asset, wyłączony w runtime)
 

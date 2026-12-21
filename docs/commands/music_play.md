@@ -5,7 +5,7 @@
 ## Wyzwalacze (PL — runtime)
 
 - „bzagrajbs+P<query>[wąćęłńóśźżĄĆĘŁŃÓŚŹŻ].”
-- „bpuść|włącz|graj|posłuchajwb.bmuzykwrw|kawałw|albumw|płytw|nagranwbsP<query>.”
+- „bpuść|puszczaj?|włącz|graj|posłuchajwb.bmuzykwrw|kawałw|albumw|płytw|nagranwbsP<query>.”
 - „bzagrajćs+cośb”
 
 ## Triggers (EN — asset, wyłączony w runtime)

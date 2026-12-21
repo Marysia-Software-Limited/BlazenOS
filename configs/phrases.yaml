@@ -686,6 +686,22 @@ messages:
   date.today_numeric:
     pl: "Dziś jest {date}."
     en: "Today is {date}."
+  # -- always-on listening (learning.yaml listen, 2026-12-21) ----------------
+  listen.paused:
+    pl: "Dobrze, nie nagrywam i nie uczę się z tego, co słyszę, dopóki nie powiesz: możesz nagrywać."
+    en: "OK, I'm not recording or learning from what I hear until you say: you can record."
+  listen.resumed:
+    pl: "Dobrze, znowu słucham i uczę się z tego, co słyszę."
+    en: "OK, I'm listening and learning from what I hear again."
+  listen.status_on:
+    pl: "Tak, zapisuję to, co słyszę, i uczę się z tego w nocy. Wszystko zostaje na tym komputerze. Powiedz: nie nagrywaj, a przestanę."
+    en: "Yes, I keep what I hear and learn from it at night. Everything stays on this computer. Say: stop recording, and I'll stop."
+  listen.status_paused:
+    pl: "Nie, nagrywanie jest wstrzymane. Powiedz: możesz nagrywać, a wrócę do nauki."
+    en: "No, recording is paused. Say: you can record, and I'll start learning again."
+  listen.status_off:
+    pl: "Nie, w tej instalacji nie zapisuję tego, co słyszę."
+    en: "No, this installation doesn't keep what I hear."
   error.unimplemented:
     pl: "Jeszcze tego nie potrafię."
     en: "I can't do that yet."

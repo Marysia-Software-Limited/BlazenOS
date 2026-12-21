@@ -1,0 +1,25 @@
+# /etc/blazen/learning.yaml
+#
+# Continuous learning (2026-12-21). Two halves:
+#   listen   — blazend-listen keeps every stretch of sound the mic hears as a
+#              short segment under <state>/heard/YYYY-MM-DD/ (+ index.jsonl).
+#              Nothing leaves the box; nothing is kept while Jessica speaks;
+#              "nie nagrywaj" / "możesz nagrywać" toggle a persistent pause.
+#   nightly  — scripts/self-improve.py (blazend-self-improve.timer) transcribes
+#              the day, reviews it with the LLM, grows the command index and
+#              lexicon, retrains the wake model when there is material, and
+#              writes a daily report. See docs/product/06-VOICE-LEARNING.md.
+#
+# The appliance default is OFF: recording a room continuously is the owner's
+# decision, made per site (paul: ~/.config/blazen/learning.yaml).
+version: 1
+
+listen:
+  enabled: false
+  retention_days: 30        # day directories older than this are deleted
+  min_rms: 150              # frame RMS that opens/continues a segment
+                            # (paul: quiet room 25-56, TV 400-700, voice 2000+)
+  silence_s: 0.8            # quiet that closes a segment
+  min_s: 0.5                # less loud audio than this = not kept
+  max_s: 30                 # hard cut (long TV stretches become 30 s pieces)
+  pre_s: 0.3                # lead-in kept before the first loud frame

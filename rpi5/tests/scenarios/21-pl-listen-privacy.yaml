@@ -1,0 +1,37 @@
+id: 21-pl-listen-privacy
+language: pl
+description: |
+  Prywatność nauki ciągłej (learning.yaml listen, 2026-12-21): każdy głos w
+  pokoju może wstrzymać zapisywanie tego, co słyszy mikrofon, wznowić je i
+  zapytać o stan — bez ekranu, bez SSH. Engine: cpu.
+tags: [privacy, learning, listen, pl]
+synth_voice: pl_PL-gosia-medium
+preconditions:
+  llm.active_engine: cpu
+turns:
+  - user: "hej Jessico"
+    expect:
+      wake_acknowledged: true
+      detected_language: pl
+
+  - user: "nie nagrywaj"
+    expect:
+      assistant_intent_matches:
+        intent: listen_pause
+      assistant_says_contains: "nie nagrywam"
+      assistant_language: pl
+
+  - user: "czy mnie nagrywasz"
+    expect:
+      assistant_intent_matches:
+        intent: listen_status
+      assistant_language: pl
+
+  - user: "możesz nagrywać"
+    expect:
+      assistant_intent_matches:
+        intent: listen_resume
+      assistant_says_contains: "słucham"
+      assistant_language: pl
+postconditions:
+  no_unit_restarts: true

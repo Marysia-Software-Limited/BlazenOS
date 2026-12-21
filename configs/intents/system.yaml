@@ -142,6 +142,40 @@ intents:
         - "przesta(ń|n) s(ł|l)ucha(ć|c)"
     action: orchestrator_sleep
 
+  # Always-on listening store (learning.yaml listen, 2026-12-21). Distinct
+  # from go_to_sleep ("przestań słuchać" = stop reacting): these only stop or
+  # restart KEEPING what the mic hears for the nightly learning run.
+  - name: listen_pause
+    triggers:
+      en:
+        - "^\\s*(?:(?:hey\\s+)?jessi\\w*[\\s,.?!]+)?(do not|don't) (record|learn from) (me|this|that)(\\s+please)?[\\s.?!…]*$"
+        - "^\\s*(?:(?:hey\\s+)?jessi\\w*[\\s,.?!]+)?stop recording(\\s+please)?[\\s.?!…]*$"
+      pl:
+        - "^\\s*(?:(?:hej\\s+|ok\\s+)?(?:d(ż|z)esi\\w*|jessi\\w*)[\\s,.?!]+)?nie (nagrywaj|zapisuj|ucz si(ę|e))( mnie)?(\\s+prosz(ę|e))?[\\s.?!…]*$"
+        - "^\\s*(?:(?:hej\\s+|ok\\s+)?(?:d(ż|z)esi\\w*|jessi\\w*)[\\s,.?!]+)?przesta(ń|n) (nagrywa(ć|c)|zapisywa(ć|c)|si(ę|e) uczy(ć|c))(\\s+prosz(ę|e))?[\\s.?!…]*$"
+    action: tool_call
+    tool: listen.pause
+
+  - name: listen_resume
+    triggers:
+      en:
+        - "^\\s*(?:(?:hey\\s+)?jessi\\w*[\\s,.?!]+)?you can (record|learn)( again)?(\\s+please)?[\\s.?!…]*$"
+        - "^\\s*(?:(?:hey\\s+)?jessi\\w*[\\s,.?!]+)?(start|resume) recording(\\s+please)?[\\s.?!…]*$"
+      pl:
+        - "^\\s*(?:(?:hej\\s+|ok\\s+)?(?:d(ż|z)esi\\w*|jessi\\w*)[\\s,.?!]+)?mo(ż|z)esz (znowu |ju(ż|z) )?(nagrywa(ć|c)|zapisywa(ć|c)|si(ę|e) uczy(ć|c)|uczy(ć|c) si(ę|e))(\\s+prosz(ę|e))?[\\s.?!…]*$"
+        - "^\\s*(?:(?:hej\\s+|ok\\s+)?(?:d(ż|z)esi\\w*|jessi\\w*)[\\s,.?!]+)?(w(ł|l)(ą|a)cz|wzn(ó|o)w) (nagrywanie|nauk(ę|e))(\\s+prosz(ę|e))?[\\s.?!…]*$"
+    action: tool_call
+    tool: listen.resume
+
+  - name: listen_status
+    triggers:
+      en:
+        - "^\\s*(?:(?:hey\\s+)?jessi\\w*[\\s,.?!]+)?are you (recording|learning)( me)?(\\s+please)?[\\s.?!…]*$"
+      pl:
+        - "^\\s*(?:(?:hej\\s+|ok\\s+)?(?:d(ż|z)esi\\w*|jessi\\w*)[\\s,.?!]+)?czy (mnie )?(nagrywasz|zapisujesz|s(ł|l)uchasz)(\\s+prosz(ę|e))?[\\s.?!…]*$"
+    action: tool_call
+    tool: listen.status
+
   - name: wake_up
     triggers:
       en:
