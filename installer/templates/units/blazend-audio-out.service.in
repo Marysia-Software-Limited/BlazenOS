@@ -11,4 +11,7 @@ Type=simple
 Environment=BLAZEN_RUNTIME_DIR=@RUNTIME_DIR@
 EnvironmentFile=-@AUDIO_ENV_FILE@
 ExecStart=@BIN_DIR@/blazend-audio-out $BLAZEN_AUDIO_OUT_ARGS
-Restart=no
+# A broken output stream exits 75 (cpal cannot reopen in-process); restart
+# it. The orchestrator's own stop is a clean SIGTERM, so no restart then.
+Restart=on-failure
+RestartSec=300ms
