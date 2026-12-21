@@ -472,6 +472,14 @@ class Orchestrator:
                 load_config("asr").get("confirm_skip_with_wake", []) or [])
         except Exception:  # noqa: BLE001
             self._confirm_skip = frozenset()
+        # Play-type actions that skip it when the wake word is present AND the
+        # voice is the owner's (asr.yaml confirm_skip_with_wake_owner).
+        try:
+            self._confirm_skip_owner = frozenset(
+                str(x) for x in
+                load_config("asr").get("confirm_skip_with_wake_owner", []) or [])
+        except Exception:  # noqa: BLE001
+            self._confirm_skip_owner = frozenset()
         # Processing heartbeat ("still working" tick): armed on wake, cancelled
         # by whatever answers first (reply / cue / playback / memo result).
         self._tick_wav = _make_processing_tick_wav()
@@ -1110,7 +1118,9 @@ class Orchestrator:
             # The brain is about to block on the LLM — the long wait starts NOW.
             self._start_heartbeat()
         if env.topic == "nlu.intent" and self._dispatcher is not None:
-            if self._foreign_voice_block(str(env.data.get("intent", "")), env.data):
+            if (not self._is_confirm_answer(env)
+                    and self._foreign_voice_block(str(env.data.get("intent", "")),
+                                                  env.data)):
                 self._learn_event("foreign", str(env.data.get("transcript", "")),
                                   env.data)
                 await self._notify_foreign_voice()
@@ -1548,6 +1558,20 @@ class Orchestrator:
             "music_now_playing", "music_shuffle", "voice_memo_record",
             "voice_learn", "go_to_sleep", "wake_up")
 
+    def _is_confirm_answer(self, env: Envelope) -> bool:
+        """A plain yes/no answering a pending "Potwierdzasz?" (2026-12-21).
+        It is exempt from the voice check: the command it confirms already
+        passed wake word + voice, and a one-word reply is too short for
+        speaker-ID (owner's "Potwierdzam" scored 0.39-0.41 live). A different
+        COMMAND in a foreign voice is still blocked."""
+        if self._confirm_pending is None:
+            return False
+        if str(env.data.get("intent", "")) in (
+                "wake_ack", "cancel_pending", "stop_talking"):
+            return True
+        return classify_confirmation(
+            str(env.data.get("transcript", ""))) in ("confirmed", "denied")
+
     async def _maybe_ask_confirmation(self, env: Envelope) -> bool:
         """True when the intent was NOT executed but deferred: whisper is not
         sure enough (confidence < asr.yaml confirm_conf), so Jessica repeats
@@ -1560,6 +1584,23 @@ class Orchestrator:
             return False
         lang = str(env.data.get("language", "") or "pl")
         transcript = str(env.data.get("transcript", ""))
+        if (intent in self._confirm_skip_owner
+                and env.data.get("speaker_owner") is True):
+            # Play-type actions with the wake word in the owner's voice
+            # (2026-12-21): a wrong guess costs one "stop", the question cost
+            # the whole command (20.12 "Dżesika, puść trójkę" at conf 0.59
+            # died in the confirmation dialog under TV noise).
+            try:
+                from blazend.domains.ai_orchestrator.adapters.rpi5.assistant import (
+                    wake as _wake_o,
+                )
+
+                if _wake_o.is_wake_fuzzy(transcript):
+                    log.info("confirm: skipped for %s (wake word + owner "
+                             "voice, conf=%.2f)", intent, float(conf))
+                    return False
+            except Exception:  # noqa: BLE001 — fall through to the dialog
+                pass
         if intent in self._confirm_skip:
             # A read-only spoken answer costs no more than the question
             # "Potwierdzasz?" itself, and "stop" interrupts it. With the wake

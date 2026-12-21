@@ -208,6 +208,36 @@ def test_record_resumes_from_start_pos_without_a_gap(monkeypatch):
     assert (mark + len(tail)) / SR > 5.0
 
 
+class _TvRing(_Ring):
+    """1 s loud reply (~8000) then 11 s of TV at ~600 RMS — the 20.12 19:18
+    "Potwierdzam" under a running TV."""
+
+    def __init__(self) -> None:
+        rng = np.random.default_rng(5)
+        self.data = np.concatenate([
+            rng.normal(0, 8000, SR), rng.normal(0, 600, SR * 11),
+        ]).clip(-32768, 32767).astype(np.int16)
+        self._pos = 0
+
+
+def test_peak_relative_endpoint_stops_under_tv(monkeypatch):
+    async def _no_sleep(_s: float) -> None:
+        return None
+
+    monkeypatch.setattr(asr_main.asyncio, "sleep", _no_sleep)
+    absolute = asyncio.run(_record_until_silence(
+        _TvRing(), speech_rms=120.0, max_s=12.0, silence_s=1.2, lead_in_s=5.0,
+        start_pos=0))
+    relative = asyncio.run(_record_until_silence(
+        _TvRing(), speech_rms=120.0, max_s=12.0, silence_s=1.2, lead_in_s=5.0,
+        start_pos=0, peak_ratio=0.2))
+    abs_s = sum(len(c) for c in absolute[1]) / SR
+    rel_s = sum(len(c) for c in relative[1]) / SR
+    assert absolute[0] and relative[0]
+    assert abs_s >= 11.0          # the TV never looked like silence
+    assert rel_s <= 4.0           # reply + 1.2 s of quiet-relative-to-peak
+
+
 # -- engine: unbiased decode ----------------------------------------------
 
 

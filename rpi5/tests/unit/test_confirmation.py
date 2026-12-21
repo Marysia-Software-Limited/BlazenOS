@@ -141,6 +141,7 @@ def _ask_stub(tmp_path) -> types.SimpleNamespace:
     stub = types.SimpleNamespace(
         _confirm_conf=0.62,
         _confirm_skip=frozenset({"weather_query", "sport_brief", "what_time"}),
+        _confirm_skip_owner=frozenset({"radio_play", "music_play"}),
         _confirm_pending=None,
         _runtime_dir=tmp_path,
         _followup_task=None,
@@ -216,3 +217,64 @@ def test_shipped_confirm_skip_list_is_read_only():
     for name in cfg["confirm_skip_with_wake"]:
         intent = intents[name]
         assert intent["action"] == "say" or intent.get("tool") in read_only_tools, name
+
+
+def _unsure_voice(intent: str, transcript: str, conf: float,
+                  owner: bool) -> Envelope:
+    env = _unsure(intent, transcript, conf)
+    env.data.update({"speaker_owner": owner, "speaker_sim": 0.41})
+    return env
+
+
+def test_play_with_wake_word_in_owner_voice_runs_without_asking(tmp_path):
+    """Live 2026-12-20 19:17: "Dżesika, puść trójkę." conf 0.59, owner — the
+    dialog that followed lost the command under TV noise. Play just runs."""
+    stub = _ask_stub(tmp_path)
+    deferred = asyncio.run(Orchestrator._maybe_ask_confirmation(
+        stub, _unsure_voice("radio_play", "Dżesika, puść trójkę.", 0.59, True)))
+    assert deferred is False and stub.spoken == []
+
+
+@pytest.mark.parametrize(("transcript", "owner"), [
+    ("puść trójkę", True),            # no wake word in the transcript
+    ("Dżesika, puść trójkę", False),  # not the owner's voice
+])
+def test_play_without_wake_word_or_owner_still_asks(tmp_path, transcript, owner):
+    stub = _ask_stub(tmp_path)
+    deferred = asyncio.run(Orchestrator._maybe_ask_confirmation(
+        stub, _unsure_voice("radio_play", transcript, 0.59, owner)))
+    assert deferred is True and stub.spoken
+
+
+def test_non_play_action_in_owner_voice_still_asks(tmp_path):
+    stub = _ask_stub(tmp_path)
+    deferred = asyncio.run(Orchestrator._maybe_ask_confirmation(
+        stub, _unsure_voice("add_reminder", "Dżesika, przypomnij o leku", 0.5,
+                            True)))
+    assert deferred is True and stub.spoken
+
+
+def test_shipped_owner_skip_list_is_play_only():
+    import yaml
+
+    cfg = yaml.safe_load((REPO / "configs" / "asr.yaml").read_text(encoding="utf-8"))
+    names = {i["name"] for i in yaml.safe_load(
+        (REPO / "configs" / "intents" / "system.yaml").read_text(encoding="utf-8")
+    )["intents"]}
+    skip = set(cfg["confirm_skip_with_wake_owner"])
+    assert skip <= names
+    assert all("play" in n or "resume" in n for n in skip)
+
+
+@pytest.mark.parametrize(("env", "answer"), [
+    (_miss("Potwierdzam"), True),
+    (_miss("nie"), True),
+    (_intent("wake_ack", "tak"), True),
+    (_intent("radio_play", "włącz dwójkę"), False),  # a new command: voice-checked
+    (_miss("no i wtedy pojechaliśmy"), False),
+])
+def test_confirm_answer_is_exempt_from_the_voice_check(tmp_path, env, answer):
+    stub = _pending_stub(tmp_path)
+    assert Orchestrator._is_confirm_answer(stub, env) is answer
+    stub._confirm_pending = None
+    assert Orchestrator._is_confirm_answer(stub, env) is False

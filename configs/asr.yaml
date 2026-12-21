@@ -51,6 +51,23 @@ confirm_skip_with_wake:
   - list_reminders
   - list_audiobooks
   - memory_count
+# Play-type actions that skip the dialog when the transcript carries the wake
+# word AND speaker-ID says it is the owner (2026-12-21): a wrong guess costs
+# one "stop"; the question cost the whole command — 20.12 "Dżesika, puść
+# trójkę" (conf 0.59) died in the dialog under TV noise. Calls, reminders,
+# notes, shutdown keep asking.
+confirm_skip_with_wake_owner:
+  - radio_play
+  - music_play
+  - media_play
+  - media_resume
+  - audiobook_play
+# End-of-speech relative to the loudest speech so far (2026-12-21): a tick is
+# speech only at >= ratio x peak. With the TV on the absolute floor
+# (min_capture_rms) never saw silence and a 1 s answer was recorded for 12 s.
+# Applies to wake commands and follow-ups; memo dictation stays absolute.
+# 0 = absolute only (pre-2026-12-21).
+endpoint_peak_ratio: 0.2
 min_final_conf_wake: 0.35  # floor for a transcript that CONTAINS the wake word
                       # (fuzzy: "Dezika", "Dreszka" count). Real "Dżesika, jak
                       # sport" decoded at 0.35-0.42 on the Pi and was dropped

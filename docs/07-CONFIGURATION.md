@@ -174,6 +174,18 @@ real wake's transcript contains the wake word; three `asr.yaml` keys use that:
   when the transcript carries the wake word: answering costs no more than
   asking, and "stop" interrupts it. Actions always keep the dialog; a Tier 0
   test pins the shipped list to read-only tools.
+- `confirm_skip_with_wake_owner` (2026-12-21) — play-type actions
+  (`radio_play`, `music_play`, `media_play`, `media_resume`, `audiobook_play`)
+  that skip the dialog when the transcript carries the wake word **and**
+  speaker-ID marks the owner. A wrong guess costs one "stop"; calls,
+  reminders, notes and shutdown keep asking. A plain yes/no answering a
+  pending "Potwierdzasz?" is exempt from the voice check (a one-word reply is
+  too short for speaker-ID); a different command in a foreign voice is not.
+- `endpoint_peak_ratio` (default `0.2`; `0` = absolute only) — end of speech
+  for wake commands and follow-ups is relative to the loudest speech so far:
+  a tick counts as speech only at ≥ ratio × peak. With the TV on, the absolute
+  `min_capture_rms` never saw silence and a 1 s answer was recorded for 12 s.
+  Memo dictation keeps the absolute floor.
 
 The harvest ring keeps the newest 600 clips (was 200 — paul filled it in under
 four weeks). Lexicon repair additionally never rewrites into a phrase shorter

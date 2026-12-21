@@ -262,6 +262,7 @@ async def _record_until_silence(
     silence_s: float,
     lead_in_s: float,
     start_pos: int | None = None,
+    peak_ratio: float = 0.0,
 ) -> tuple[bool, list[np.ndarray]]:
     """Record from NOW until ``silence_s`` of quiet after speech (hard cap
     ``max_s``; give up after ``lead_in_s`` with no speech). Accumulates
@@ -269,7 +270,13 @@ async def _record_until_silence(
     ``(heard_speech, chunks)``. Shared by memo dictation and the
     conversation follow-up capture (2026-08-30). ``start_pos`` resumes from
     a ring position the caller already read up to (the wake path's pre-roll),
-    so the two pieces join without a gap."""
+    so the two pieces join without a gap.
+
+    ``peak_ratio`` (2026-12-21) makes end-of-speech RELATIVE: a tick counts as
+    speech only when it reaches ``peak_ratio`` × the loudest tick so far. With
+    the TV on (room RMS 400-700) an absolute floor never saw silence — a 1 s
+    "Potwierdzam" peaking at ~8000 was recorded for the full 12 s, buried in
+    TV speech and voice-ID'd as foreign. 0 keeps the absolute behaviour."""
     sr = ring.sample_rate
     tick_s = 0.2
     chunks: list[np.ndarray] = []
@@ -278,6 +285,7 @@ async def _record_until_silence(
     quiet_s = 0.0
     total_s = 0.0
     wall_s = 0.0
+    peak = 0.0
     while True:
         await asyncio.sleep(tick_s)
         # Wall-clock bound: total_s advances only with fresh ring frames, so a
@@ -293,7 +301,8 @@ async def _record_until_silence(
             total_s += len(chunk) / sr
             arr = chunk.astype(np.float64)
             rms = float(np.sqrt((arr**2).mean())) if len(arr) else 0.0
-            if rms >= speech_rms:
+            if rms >= max(speech_rms, peak_ratio * peak):
+                peak = max(peak, rms)
                 heard = True
                 quiet_s = 0.0
             elif heard:
@@ -322,6 +331,7 @@ async def _capture_followup(
     min_conf: float = 0.6,
     speaker_id: object | None = None,
     speaker_thr: float = 0.45,
+    peak_ratio: float = 0.0,
 ) -> None:
     """Conversation-mode follow-up (2026-08-30): after Jessica speaks an LLM
     reply the orchestrator opens this window so the user can answer WITHOUT
@@ -331,7 +341,7 @@ async def _capture_followup(
     conversation, no nagging."""
     heard, chunks = await _record_until_silence(
         ring, speech_rms=speech_rms, max_s=max_s, silence_s=silence_s,
-        lead_in_s=lead_in_s)
+        lead_in_s=lead_in_s, peak_ratio=peak_ratio)
     if not heard or not chunks:
         await pub.publish(Envelope(
             topic="error", source="blazend-asr",
@@ -372,7 +382,12 @@ async def _capture_followup(
                   "message": "follow-up below confidence floor"}))
         return
     sp = _speaker_fields(speaker_id, pcm, speaker_thr)
-    if sp.get("speaker_owner") is False and not ringing:
+    # A reply to "Zrozumiałam: … Potwierdzasz?" (2026-12-21): the command it
+    # confirms already passed the wake word + voice check, and the orchestrator
+    # accepts only an exact yes/no here — a one-word answer is too short for
+    # speaker-ID (owner's "Potwierdzam" scored 0.39-0.41), so don't gate it.
+    confirming = (runtime_dir() / "confirm-pending").exists()
+    if sp.get("speaker_owner") is False and not ringing and not confirming:
         # Accidental catch (2026-09-21): the wake-less window heard a CONFIDENT
         # utterance in a voice that is not the owner's — TV/radio/side talk
         # answering nobody. Feeding it to the LLM keeps phantom conversations
@@ -695,6 +710,7 @@ async def _real_loop(pub: Publisher) -> None:
     min_rms_playing = float(_cfg.get("min_capture_rms_playing", 40.0))
     memo_cfg = _cfg.get("memo_capture", {}) or {}
     fu_cfg = _cfg.get("followup_capture", {}) or {}
+    endpoint_peak_ratio = float(_cfg.get("endpoint_peak_ratio", 0.0))
     # Post-ASR lexicon repair (asr.yaml `lexicon:`): fuzzy-match transcript
     # spans against the domain vocabulary (commands, stations, titles) so one
     # whisper slip ("Top!" for "stop!") doesn't kill the command. Commands
@@ -818,6 +834,7 @@ async def _real_loop(pub: Publisher) -> None:
                 lead_in_s=base_lead + 2.0 if hot else base_lead,
                 min_conf=max(0.0, base_conf - 0.1) if hot else base_conf,
                 speaker_id=speaker_id, speaker_thr=speaker_thr,
+                peak_ratio=endpoint_peak_ratio,
             )
             continue
         if enroll_marker.exists():
@@ -897,7 +914,8 @@ async def _real_loop(pub: Publisher) -> None:
         cmd_heard, tail = await _record_until_silence(
             ring,
             speech_rms=min_rms_playing if speaker_busy.exists() else min_rms,
-            max_s=cap_s, silence_s=1.0, lead_in_s=3.0, start_pos=mark)
+            max_s=cap_s, silence_s=1.0, lead_in_s=3.0, start_pos=mark,
+            peak_ratio=endpoint_peak_ratio)
         pcm = np.concatenate([head, *tail])
         if not cmd_heard:
             # Wake word with NO command after it: transcribing the window
