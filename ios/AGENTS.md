@@ -43,7 +43,7 @@ for anything not stated here.
 | App integration tests         | `JessicaTests/`                       |
 | Per-project docs              | `docs/`                               |
 
-Anything in `crates/`, `configs/`, `rpi5/src/blazend/`, `docs/product/`
+Anything in `configs/`, `rpi5/src/blazend/`, `docs/product/`
 belongs to the broader monorepo — do not edit from this project.
 
 ## 3. Maintenance loop ("let do maintenance")

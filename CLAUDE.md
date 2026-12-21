@@ -1,22 +1,18 @@
 # Claude Code Rules — `blazen_os`
 
 This file is the entrypoint Claude Code loads automatically for this project.
-Read [`AGENTS.md`](AGENTS.md) first for the cross-agent baseline that applies
-to every LLM harness (Claude, Codex, Junie, etc.); this file adds Claude-only
-operational notes.
+[`AGENTS.md`](AGENTS.md) is the cross-agent baseline that applies to every
+LLM harness (Claude, Codex, Junie, etc.); read it too. This file adds
+Claude-only operational notes.
 
 When `AGENTS.md` and this file disagree, prefer the **most restrictive**
 guidance unless the user explicitly overrides it. When in doubt, ask.
 
-## 1. Read These Files First (in order)
+## 1. Where to look
 
-1. `/CLAUDE.md` (this file)
-2. `/AGENTS.md` (cross-agent baseline)
-3. `/README.md` (user-facing project overview)
-4. `docs/00-INDEX.md` (documentation map)
-5. `docs/01-ARCHITECTURE.md` → `docs/11-CLAUDE-PLAYBOOK.md` (read in order
-   the first time you touch the repo; afterwards re-read only what changed)
-6. `docs/17-MOBILE-MONOREPO.md` (monorepo map — Pi 5 + Android + iOS)
+`docs/00-INDEX.md` maps the documentation; read the docs the task touches.
+`docs/17-MOBILE-MONOREPO.md` is the monorepo map (Pi 5 + Android + iOS),
+`README.md` the user-facing overview.
 
 When working inside `android/` or `ios/`, also load that surface's own
 `README.md`, `AGENTS.md`, `CLAUDE.md`, and `docs/architecture.md`.
@@ -35,11 +31,10 @@ Whenever the user says "rules changed" or you modify a doc, refresh these.
   the LLM path. Fully on-device ML across all three surfaces. SSH on
   the Pi is **on by default** (pubkey-only, no shipped credential). See
   [`docs/17-MOBILE-MONOREPO.md`](docs/17-MOBILE-MONOREPO.md).
-- **Phase:** **M0 scaffolding** — design docs, configs, scripts, and
-  test harness skeletons for the Pi 5 surface under `rpi5/`; the mobile
-  trees ship Kotlin and Swift placeholders that exercise the shared
-  Rust API contract end-to-end. No bootable Pi image and no signed
-  mobile builds yet.
+- **Phase:** see [`docs/10-ROADMAP.md`](docs/10-ROADMAP.md) for milestone
+  status (M0 done; M1 image built, QEMU boot blocked). The mobile trees
+  ship Kotlin and Swift placeholders that exercise the shared Rust API
+  contract; no signed mobile builds yet.
 - **Monorepo layout (current, 2026-06-29):** the codebase is organized
   **by capability domain** — a domain is a **portable core library at the
   repo root** plus **per-platform adapters**. The repo root holds
@@ -57,7 +52,7 @@ Whenever the user says "rules changed" or you modify a doc, refresh these.
   [`docs/19-DOMAIN-ARCHITECTURE.md`](docs/19-DOMAIN-ARCHITECTURE.md),
   [`docs/14-RUST-PYTHON-SPLIT.md`](docs/14-RUST-PYTHON-SPLIT.md) §4,
   [`docs/17-MOBILE-MONOREPO.md`](docs/17-MOBILE-MONOREPO.md).
-- **Five things that must always be true:**
+- **Things that must always be true:**
   1. The system is usable with **zero peripherals beyond a USB mic + speaker**.
      If a change forces a keyboard/monitor for daily use, reject it.
   2. ML inference runs **on-device**. No outbound calls to cloud LLMs/ASRs
@@ -131,17 +126,14 @@ VM). Surface only the failures.
 
 1. **Plan before non-trivial edits.** Anything that touches the voice pipeline,
    model selection, or VM image build must go through `EnterPlanMode` first.
-2. **Track multi-step work with `TaskCreate`/`TaskUpdate`.** Mark
-   `in_progress` before starting, `completed` immediately after — never batch.
-3. **Prefer dedicated tools** (`Read`, `Edit`, `Write`, `Glob`, `Grep`) over
-   shelling out. Use `Bash` only for `make`, `qemu`, `git`, and similar.
-4. **Use the `Explore` subagent** for repo-wide reconnaissance. Use `Plan` for
-   design work. Spawn `general-purpose` agents for parallel independent
-   investigations (e.g., simultaneously evaluating two LLM choices).
-5. **Confirm before risky actions:** flashing real SD cards, pushing branches,
+2. **Subagents** cost a fresh context each. Use them for genuinely
+   independent, sizeable tracks (a wide multi-file investigation, evaluating
+   two LLM choices in parallel); do work you can finish in a handful of tool
+   calls yourself, and don't use a subagent to re-check your own work.
+3. **Confirm before risky actions:** flashing real SD cards, pushing branches,
    force-push, `git reset --hard`, deleting `rpi5/tests/fixtures/audio/` (large
    regen cost), modifying `configs/system.yaml` defaults.
-6. **Dev rig.** Linux (`paul`) is the **primary rig for the whole
+4. **Dev rig.** Linux (`paul`) is the **primary rig for the whole
    monorepo** — Pi 5, Android, iOS sources, Rust core, all docs. `paul`
    is **native Arch Linux** (x86_64, bare metal) with an **NVIDIA RTX
    3090**; it is `192.168.50.102` on the LAN and hosts the GPU services
@@ -166,7 +158,7 @@ VM). Surface only the failures.
    **If you (Claude) are running on macOS:** drive the final iOS
    build (`xcodebuild`, signing, TestFlight). Everything else is
    already covered by paul; sync via git.
-6. **Memory hygiene.** Repo structure is derivable — do not memorize file
+5. **Memory hygiene.** Repo structure is derivable — do not memorize file
    layouts. Persist only genuinely surprising user preferences or
    non-obvious project facts.
 

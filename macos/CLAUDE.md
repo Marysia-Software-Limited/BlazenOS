@@ -19,7 +19,6 @@ adds Claude specifics. Prefer the **most restrictive** guidance when they differ
   proves the mesh end-to-end before any UI. Small, testable steps.
 - Use `EnterPlanMode` before non-trivial multi-file work (the mesh router changes,
   context sync, the app skeleton).
-- Track multi-step work with `TaskCreate`/`TaskUpdate`.
 
 ## Operational notes
 - **Testing MLX locally:** `curl` the OpenAI endpoint for a Polish reply + tokens/s

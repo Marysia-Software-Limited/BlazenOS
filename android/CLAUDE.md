@@ -35,12 +35,11 @@ When in doubt about an FFI contract, also read:
 1. **Plan before non-trivial Compose work.** UI changes that touch the
    shell, pairing, or onboarding flows go through `EnterPlanMode` —
    they're cross-platform spec territory (the iOS twin must match).
-2. **Track multi-step work with `TaskCreate`/`TaskUpdate`.**
-3. **Prefer dedicated tools** (`Read`, `Edit`, `Write`, `Glob`, `Grep`).
+2. **Prefer dedicated tools** (`Read`, `Edit`, `Write`, `Glob`, `Grep`).
    Use `Bash` only for `gradle`, `adb`, `make`.
-4. **Confirm before:** uninstalling apps on a connected device, signing
+3. **Confirm before:** uninstalling apps on a connected device, signing
    release builds, force-pushing branches, deleting `app/build/`.
-5. **Memory hygiene.** Don't memorize Gradle file paths — derive from the
+4. **Memory hygiene.** Don't memorize Gradle file paths — derive from the
    tree. Save only genuinely surprising user preferences.
 
 ## 4. Editing conventions

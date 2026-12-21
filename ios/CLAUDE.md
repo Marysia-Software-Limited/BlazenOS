@@ -35,13 +35,12 @@ When in doubt about an FFI contract, also read:
 
 1. **Plan before non-trivial SwiftUI changes.** Shell / pairing /
    onboarding are cross-platform spec territory and must mirror Android.
-2. **Track multi-step work with `TaskCreate`/`TaskUpdate`.**
-3. **Prefer dedicated tools** (`Read`, `Edit`, `Write`, `Glob`, `Grep`).
+2. **Prefer dedicated tools** (`Read`, `Edit`, `Write`, `Glob`, `Grep`).
    Use `Bash` only for `xcodebuild`, `swift`, `xcodegen`, `make`, `cargo`.
-4. **Confirm before:** uninstalling a TestFlight build from a tester,
+3. **Confirm before:** uninstalling a TestFlight build from a tester,
    publishing to App Store Connect, force-pushing branches, deleting
    `DerivedData/` for someone else.
-5. **paul vs Mac.** Most iOS work needs a Mac for Xcode + simulator.
+4. **paul vs Mac.** Most iOS work needs a Mac for Xcode + simulator.
    On paul (Linux), Claude can edit Swift sources, `project.yml`, docs,
    and the Rust core — but cannot run `xcodebuild`. Note the limitation
    in the task summary.
