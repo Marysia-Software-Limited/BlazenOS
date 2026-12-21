@@ -10,6 +10,8 @@ to the cheapest capable one and fall back gracefully:
   the above whenever it is reachable (zero local RAM, GPU-fast).
 * ``gpt-5.5``   — OpenAI, only when a key is present: open questions / web
   research (deep weather, advanced science, newest news).
+* ``claude``    — Anthropic Claude, only when a key is present (owner opt-in on
+  paul, 2026-12-21): top of the conversation chain.
 * any **mesh OpenAI peer** — a backend name that isn't one of the above but is
   advertised in ``mesh.yaml`` as an ``llm`` resource with ``kind: openai`` (e.g.
   rachel's MLX ``mlx-bielik-11b`` / ``mlx-qwen72b``). Built generically from the
@@ -45,6 +47,9 @@ if TYPE_CHECKING:
 log = logging.getLogger("blazend.domains.ai_orchestrator.model_router")
 
 _LOCAL = ("bielik-1.5b", "bielik-4.5b")
+# Cloud backends: availability is a key check (no probe), and the engine withholds
+# the private notes block from them unless `share_with_cloud` allows it.
+_CLOUD = frozenset({"gpt-5.5", "claude"})
 
 # Fallback order if llm.yaml carries no routing block.
 _DEFAULT_TASKS = {
@@ -122,6 +127,10 @@ class ModelRouter:
         self._backend_cfg: dict[str, dict[str, Any]] = routing.get("backends", {}) or {}
         self._single_local = bool(routing.get("single_local_model", True))
         self._probe_ttl = float(routing.get("ollama_probe_ttl_s", 30))
+        # Where a plain conversation reply comes from (2026-12-21): the command
+        # decision stays on the COMMAND chain; when set (e.g. ``open_qa``), a
+        # chat-only answer is re-asked on this task's chain (cloud first).
+        self.chat_task: str = str(routing.get("chat_task", "") or "")
         self._clock = clock
         # The mesh registry supplies the *where* (a network backend's URL); llm.yaml
         # keeps the *policy* (task→backend order). Lazily loaded so tests/offline
@@ -144,9 +153,18 @@ class ModelRouter:
         self._probe_cache: dict[str, tuple[float, bool]] = {}
 
     # -- backend construction (lazy, cached) -------------------------------
-    def _model_name(self, name: str) -> str:
+    def _backend_entry(self, name: str) -> dict[str, Any]:
         entry = self._backend_cfg.get(name, {}) if isinstance(self._backend_cfg, dict) else {}
-        return str(entry.get("model", "")) if isinstance(entry, dict) else ""
+        return entry if isinstance(entry, dict) else {}
+
+    def _model_name(self, name: str) -> str:
+        return str(self._backend_entry(name).get("model", ""))
+
+    def is_cloud(self, name: str) -> bool:
+        """Whether ``name`` sends the conversation off-site: a built-in cloud
+        backend, or one marked ``cloud: true`` in llm.yaml (e.g. the Pi's
+        ``paul-chat``, which paul's gateway may pass on to Claude/ChatGPT)."""
+        return name in _CLOUD or bool(self._backend_entry(name).get("cloud", False))
 
     def _mesh_resource(self, category: str, name: str) -> Any:
         """A mesh registry resource (lazy-loaded) by category + name, or None.
@@ -196,6 +214,13 @@ class ModelRouter:
                 )
 
                 inst = OpenAiClient()
+            elif name == "claude":
+                from blazend.domains.ai_orchestrator.adapters.rpi5.assistant.anthropic_llm import (  # noqa: PLC0415
+                    AnthropicLlm,
+                )
+
+                cap = self._backend_entry(name).get("max_tokens", 512)
+                inst = AnthropicLlm(max_tokens=int(cap))
             elif name in _LOCAL:
                 inst = self._local_factory(self._model_name(name))
             else:
@@ -208,7 +233,12 @@ class ModelRouter:
                         MeshOpenAiLlm,
                     )
 
-                    inst = MeshOpenAiLlm(url=res.url, model=str(res.attrs.get("model", "")))
+                    token_env = str(res.attrs.get("token_env", "") or "")
+                    inst = MeshOpenAiLlm(
+                        url=res.url,
+                        model=str(res.attrs.get("model", "")),
+                        token=os.environ.get(token_env, "") if token_env else "",
+                    )
                 else:
                     log.warning("unknown backend %r in routing config", name)
                     inst = None  # type: ignore[assignment]
@@ -223,7 +253,7 @@ class ModelRouter:
         # Local models + the cloud (a cheap key check) probe directly; networked
         # backends (paul's Ollama, any mesh OpenAI peer) do a real HTTP round-trip,
         # so their result is TTL-cached per name to keep routing free per turn.
-        if name in _LOCAL or name == "gpt-5.5":
+        if name in _LOCAL or name in _CLOUD:
             return bool(inst.available)
         checked_at, ok = self._probe_cache.get(name, (-1e9, False))
         now = self._clock()

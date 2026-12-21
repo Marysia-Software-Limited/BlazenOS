@@ -58,9 +58,22 @@ routing:
     #   command:   [mlx-bielik-11b, bielik-1.5b]
     #   recommend: [mlx-qwen72b, mlx-bielik-11b, bielik-4.5b]
     #   open_qa:   [gpt-5.5, mlx-qwen72b, bielik-4.5b]
+    #
+    # Decision 2026-12-21 (owner opt-in): paul is the higher brain for every
+    # client through its LLM gateway (`gateway:` below). A Pi client uses it as
+    # site config (default here stays on-device):
+    #   command:   [paul-command, bielik-1.5b]   # Bocian on paul, 1.5B offline
+    #   open_qa:   [paul-chat, bielik-1.5b]      # Claude → ChatGPT → Bocian
+    #   chat_task: open_qa
+    # with mesh resources paul-command/paul-chat (kind openai, token_env).
     command:   [bielik-1.5b]
     recommend: [bielik-1.5b]
     open_qa:   [bielik-1.5b]
+  # Where a plain conversation reply comes from. Empty (default): the command
+  # chain's own answer. `open_qa`: the command decision stays on `command`, but a
+  # chat-only answer is re-asked on the open_qa chain (cloud first where a site
+  # opts in); the chain stops at the backend that already answered.
+  chat_task: ""
   # Per-backend catalogue mapping + optional per-call caps. `mlx-*` are mesh peers
   # (rachel, kind: openai) — the URL + served model come from mesh.yaml; only the
   # cap lives here.
@@ -72,6 +85,21 @@ routing:
     mlx-bielik-11b: { max_tokens: 512 }
     mlx-qwen72b:    { max_tokens: 512 }
     gpt-5.5:        { max_tokens: 512 }
+    # Claude (Anthropic SDK, `cloud` extra; ANTHROPIC_API_KEY). Owner opt-in on
+    # the hub only. Model/effort: BLAZEN_CLAUDE_MODEL / BLAZEN_CLAUDE_EFFORT
+    # (default claude-opus-5-5, low).
+    claude:         { max_tokens: 512 }
+    # A backend marked `cloud: true` is treated like gpt-5.5/claude for privacy
+    # (no notes block unless embeddings.yaml share_with_cloud), e.g. on a Pi:
+    #   paul-chat:  { cloud: true }
+
+# LLM gateway (blazend-llm-gateway, the hub only — paul): OpenAI-compatible
+# /v1/chat/completions for every client. model `jessica-command` → the command
+# chain, `jessica-chat` → the open_qa chain. Requires BLAZEN_GATEWAY_TOKEN
+# (secrets.env) — fails closed without it. Site config adds the Tailscale address.
+gateway:
+  listen: [127.0.0.1]
+  port: 18100
 
 system_prompt: |
   You are Dżesika (the Polish spelling of "Jessica" — always write your name

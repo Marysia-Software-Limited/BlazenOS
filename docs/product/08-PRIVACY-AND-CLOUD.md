@@ -43,6 +43,24 @@ The cloud router checks `cloud_policy.yaml` (next section) **before
 every cloud call**. Calls are queued, never fire concurrently in the
 background.
 
+### Owner opt-in 2026-12-21: paul's gateway may use Claude and ChatGPT
+
+The owner chose paul as the higher brain for every Jessica (jessica-ts, Jessica
+on paul; later the mobile apps), with **Claude → ChatGPT → Bocian-S** for open
+conversation. Only paul holds the cloud keys; clients reach it through the
+authenticated LLM gateway over Tailscale (see `docs/07-CONFIGURATION.md`).
+
+| Sent to Claude / ChatGPT | Never sent |
+|--------------------------|------------|
+| The spoken question (transcript) of a plain conversation turn | Audio of any kind, voice-ID embeddings |
+| The conversation prompt (persona, the owner's chosen name) | Voice commands and the command decision (Bocian, on-device) |
+| The last few conversation turns | The "heard" archive and the nightly learning review |
+| Matching notes — **only** if `embeddings.yaml share_with_cloud: true` (default off) | Anything while paul or the keys are unavailable — Bocian / Bielik answer instead |
+
+Asked "skąd to wiesz", Jessica must say honestly which engine answered (the
+reply meta carries `engine`). Removing the keys from paul's `secrets.env` turns
+the cloud off for every client at once.
+
 ## `cloud_policy.yaml`
 
 ```yaml

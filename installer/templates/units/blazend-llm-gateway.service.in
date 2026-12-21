@@ -1,0 +1,29 @@
+# paul's LLM gateway (2026-12-21): the higher brain for every Jessica client
+# (jessica-ts over Tailscale; later the mobile apps). NOT enabled by install.sh —
+# only the hub enables it, after setting BLAZEN_GATEWAY_TOKEN in secrets.env:
+#   systemctl --user enable --now blazend-llm-gateway
+# Fails closed without the token. Listen addresses/port: llm.yaml `gateway:`.
+[Unit]
+Description=blazen_os LLM gateway (OpenAI-compatible, for all Jessica clients)
+After=network-online.target tailscaled.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+@SERVICE_USER_BLOCK@
+WorkingDirectory=@PY_ROOT@
+Environment=PYTHONPATH=@PY_ROOT@
+Environment=BLAZEN_RUNTIME_DIR=@RUNTIME_DIR@
+Environment=BLAZEN_DATA_DIR=@DATA_DIR@
+Environment=BLAZEN_MODELS_DIR=@MODELS_DIR@
+Environment=BLAZEN_CONFIG_ROOT=@CONFIG_ROOT@
+Environment=BLAZEN_MESH=@MESH_FILE@
+EnvironmentFile=-@ENV_FILE@
+EnvironmentFile=-@SECRETS_FILE@
+ExecStart=@VENV_BIN@/python -m blazend.domains.ai_orchestrator.adapters.rpi5.gateway
+# The Tailscale address may come up after boot: binding it fails until then.
+Restart=on-failure
+RestartSec=10
+
+[Install]
+WantedBy=default.target

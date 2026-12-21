@@ -57,6 +57,11 @@ Whenever the user says "rules changed" or you modify a doc, refresh these.
      If a change forces a keyboard/monitor for daily use, reject it.
   2. ML inference runs **on-device**. No outbound calls to cloud LLMs/ASRs
      during normal operation. (Telemetry off by default; opt-in only.)
+     **Owner opt-in (2026-12-21):** paul's LLM gateway may answer *plain
+     conversation* with Claude → ChatGPT before Bocian, for every client;
+     commands, ASR, wake, TTS and nightly learning stay on-device, with an
+     on-device fallback everywhere. See
+     [`docs/product/08-PRIVACY-AND-CLOUD.md`](docs/product/08-PRIVACY-AND-CLOUD.md).
   3. SSH is **on by default** — pubkey-only, fail-closed (no key/password
      ships; the operator provisions a key). It complements the voice path;
      it is not the daily-use surface. See

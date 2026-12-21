@@ -52,7 +52,7 @@ log = logging.getLogger("blazend.domains.ai_orchestrator.adapters.rpi5.assistant
 # Router backend names that leave the LAN. The memory context is withheld from
 # these unless embeddings.yaml `notes_context.share_with_cloud: true` — Bieliks
 # and mesh peers (mlx-*) are the user's own machines and always get it.
-_CLOUD_ENGINES = frozenset({"gpt-5.5", "openai", "gemini"})
+_CLOUD_ENGINES = frozenset({"gpt-5.5", "openai", "gemini", "claude"})
 
 _PL_HINT = re.compile(r"[ąćęłńóśźż]|\b(jest|czy|co|jak|mi|że|nie|tak|godzina|przypomnij|zapamiętaj|wiadomości)\b", re.IGNORECASE)
 _EN_HINT = re.compile(r"\b(the|what|is|remind|remember|news|please|time|tomorrow|at)\b", re.IGNORECASE)
@@ -826,6 +826,7 @@ class Assistant:
                 log.info("LLM claimed an action it never ran for %r: %r",
                          text, reply.text[:80])
                 return Reply("", lang, "not_understood")
+            reply = self._chat_upgrade(text, lang, reply, hist)
             self._remember_turn(text, reply.text)
             return reply
         # Only an offered candidate may run: A/B 2026-12-21 Bielik turned
@@ -1260,6 +1261,58 @@ class Assistant:
             lang, "chat", {"needs_key": True},
         )
 
+    def _is_cloud(self, name: str) -> bool:
+        """Engine names that send the turn off-site (the notes block is
+        withheld from them unless `share_with_cloud`)."""
+        if name in _CLOUD_ENGINES:
+            return True
+        is_cloud = getattr(self.router, "is_cloud", None)
+        return bool(is_cloud(name)) if callable(is_cloud) else False
+
+    def _chat_upgrade(self, text: str, lang: str, decided: Reply,
+                      hist: dict[str, list[tuple[str, str]]]) -> Reply:
+        """Owner opt-in 2026-12-21: the command decision stays on the COMMAND
+        chain (Bocian), but a plain conversation answer is re-asked on
+        `routing.chat_task` (paul: Claude → ChatGPT → Bocian). The chain stops at
+        the backend that already answered — its reply is reused, not recomputed.
+        Any failure keeps the decided reply."""
+        from blazend.domains.ai_orchestrator.adapters.rpi5.assistant.command_index import (
+            claims_unrun_action,
+            llm_system_prompt,
+        )
+
+        task_name = getattr(self.router, "chat_task", "") if self.router is not None else ""
+        if not task_name:
+            return decided
+        try:
+            task = Task(task_name)
+        except ValueError:
+            log.warning("unknown routing.chat_task %r — ignored", task_name)
+            return decided
+        decided_by = decided.data.get("engine")
+        system = llm_system_prompt(self.persona, (), {})
+        name = self.memory.get_profile("name")
+        if name:
+            system += msg("prompts.chat.user_name", lang, name=name)
+        system_local = system + self._notes_context(text, lang)
+        system_cloud = system_local if self._notes_share_with_cloud else system
+        for engine, backend in self.router.route(task):  # type: ignore[union-attr]
+            if engine == decided_by:
+                break
+            sys_for = system_cloud if self._is_cloud(engine) else system_local
+            try:
+                answer = backend.chat(text, system=sys_for, **hist).strip()
+            except (LlmError, OpenAiError) as e:
+                log.warning("chat via %s failed (%s) — trying next", engine, e)
+                continue
+            if not answer or claims_unrun_action(answer):
+                log.info("chat via %s unusable — trying next", engine)
+                continue
+            log.info("chat answered by %s (decided by %s)", engine, decided_by)
+            return Reply(answer, lang, "chat", {
+                "engine": engine, "task": task.value, "decided_by": decided_by})
+        return decided
+
     def _route_chat(
         self,
         text: str,
@@ -1277,7 +1330,7 @@ class Assistant:
         Cloud engines get ``system_cloud`` (the memory block withheld unless
         `share_with_cloud`); everything on-device/LAN gets ``system``."""
         for name, backend in self.router.route(task):  # type: ignore[union-attr]
-            sys_for = system_cloud if name in _CLOUD_ENGINES else system
+            sys_for = system_cloud if self._is_cloud(name) else system
             try:
                 if on_sentence is not None:
                     return self._chat_stream_backend(

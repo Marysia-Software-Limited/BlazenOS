@@ -40,10 +40,20 @@ class MeshOpenAiLlm:
     ``{url}/v1/models``.
     """
 
-    def __init__(self, url: str, *, model: str = "", timeout: float = 120.0) -> None:
+    def __init__(
+        self, url: str, *, model: str = "", timeout: float = 120.0, token: str = ""
+    ) -> None:
         self.url = url.rstrip("/")
         self.model = model
         self.timeout = timeout
+        # Bearer token for an authenticated peer (paul's LLM gateway, 2026-12-21).
+        self.token = token
+
+    def _headers(self, extra: dict[str, str] | None = None) -> dict[str, str]:
+        headers = dict(extra or {})
+        if self.token:
+            headers["Authorization"] = f"Bearer {self.token}"
+        return headers
 
     @property
     def available(self) -> bool:
@@ -51,7 +61,8 @@ class MeshOpenAiLlm:
         if not self.url:
             return False
         try:
-            with urllib.request.urlopen(f"{self.url}/v1/models", timeout=3) as resp:
+            probe = urllib.request.Request(f"{self.url}/v1/models", headers=self._headers())
+            with urllib.request.urlopen(probe, timeout=3) as resp:
                 return bool(getattr(resp, "status", 200) == 200)
         except (urllib.error.URLError, OSError):
             return False
@@ -92,7 +103,7 @@ class MeshOpenAiLlm:
         return urllib.request.Request(
             f"{self.url}/v1/chat/completions",
             data=body,
-            headers={"Content-Type": "application/json"},
+            headers=self._headers({"Content-Type": "application/json"}),
         )
 
     def chat(

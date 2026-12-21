@@ -35,6 +35,12 @@ runtime = [
   # absent in the test-fast venv (the driver degrades to a no-op without it).
   "spidev>=3.6",
 ]
+cloud = [
+  # The hub's (paul's) top conversation backend — Claude via the official SDK
+  # (owner opt-in 2026-12-21). Lazy-imported in assistant/anthropic_llm.py;
+  # never installed on the Pi image or in the test-fast venv.
+  "anthropic>=2.0",
+]
 wake-training = [
   # Build-time only: `scripts/train-wake.py` trains the Jessica wake model
   # (openWakeWord features + a Piper-synthesised dataset). Not a runtime dep —
@@ -87,6 +93,10 @@ ignore_missing_imports = true
 
 # llama-cpp-python (the `runtime` extra) ships partial stubs and is imported
 # lazily in blazend.assistant.localllm. Same treatment as faster-whisper.
+[[tool.mypy.overrides]]
+module = ["anthropic.*"]
+ignore_missing_imports = true
+
 [[tool.mypy.overrides]]
 module = ["llama_cpp.*"]
 ignore_missing_imports = true

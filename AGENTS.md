@@ -17,6 +17,11 @@ tool-specific operational notes; when they disagree with this file, the
 2. **On-device ML.** No internet round-trip during ASR, intent routing, LLM
    reasoning, or TTS. Optional online tools (e.g., a weather plugin) are
    gated behind explicit user consent and run as separate processes.
+   **Owner opt-in (2026-12-21):** paul's LLM gateway may answer *plain
+   conversation* with Claude → ChatGPT before Bocian, for every client.
+   Voice commands, ASR, wake, TTS and the nightly learning stay on-device,
+   and every client keeps a working on-device fallback (CPU path is the
+   contract). See `docs/product/08-PRIVACY-AND-CLOUD.md`.
 3. **SSH is on by default** — pubkey-only and fail-closed (no key or
    password ships; the operator provisions a key). It complements the voice
    path for advanced admin (e.g., changing Wi-Fi SSID, recovering the image)

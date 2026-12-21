@@ -551,6 +551,45 @@ the task policy to its own mesh-resolved Ollama (`_NODE_LOCAL_TASKS` in
 `linux/agent/src/jessica_linux/node.py`) — every node reasons on its own
 hardware, none forks the appliance config.
 
+### paul as the higher brain — Claude → ChatGPT → Bocian (2026-12-21)
+
+**Owner opt-in 2026-12-21**, a deliberate exception to the node-local rule: paul
+is the LLM backend for every Jessica client, and open conversation may use the
+cloud. The split:
+
+| What | Where it is answered |
+|------|----------------------|
+| Voice commands (regex, by meaning, or the LLM's `POLECENIE:` decision) | **Bocian-S on paul** (on-device); Bielik 1.5B on a Pi when paul is unreachable |
+| A plain conversation reply | **Claude → ChatGPT → Bocian-S** (first that answers) |
+| Nightly learning (review of everything heard) | **local only** (`Task.COMMAND`, never a cloud backend) |
+
+Keys: `secrets.env` `ANTHROPIC_API_KEY` (Claude), `OPENAI_API_KEY` (ChatGPT) —
+on paul only. Missing keys simply drop those backends from the chain.
+
+- **`llm.yaml routing.chat_task`** (default `""`): with `open_qa`, the hybrid
+  path keeps the command decision on the `command` chain, and re-asks a
+  chat-only answer on the `open_qa` chain with the conversation prompt (persona,
+  user name, history; notes only per `embeddings.yaml share_with_cloud`). The
+  chain stops at the backend that already answered, so its reply is reused; a
+  cloud reply that claims an unrun action is dropped.
+- **`claude` backend** (`assistant/anthropic_llm.py`): official `anthropic` SDK
+  (the `cloud` extra, hub only), model `claude-opus-5-5` at effort `low`
+  (`BLAZEN_CLAUDE_MODEL` / `BLAZEN_CLAUDE_EFFORT`), server-side fallback on a
+  refusal; any error or refusal moves on to the next backend.
+- **`cloud: true`** on a `routing.backends` entry marks a mesh backend as
+  off-site for the notes privacy gate (e.g. a Pi's `paul-chat`).
+- **LLM gateway** (`blazend-llm-gateway`, the hub only — enable it by hand):
+  OpenAI-compatible `GET /v1/models` and `POST /v1/chat/completions`; model
+  `jessica-command` → the `command` chain, `jessica-chat` → the `open_qa` chain.
+  `llm.yaml gateway: {listen: [...], port: 18100}` (paul adds its Tailscale
+  address). Requires `Authorization: Bearer $BLAZEN_GATEWAY_TOKEN` and refuses
+  to start without the token. Logs client, model, backend, latency — never text.
+- **A client of the gateway** (jessica-ts): mesh resources `paul-command` /
+  `paul-chat` (`kind: openai`, `url: http://paul-ts:18100`,
+  `model: jessica-command` / `jessica-chat`, `token_env: BLAZEN_GATEWAY_TOKEN`),
+  tasks `command: [paul-command, bielik-1.5b]`, `open_qa: [paul-chat,
+  bielik-1.5b]`, `chat_task: open_qa`, and `paul-chat: {cloud: true}`.
+
 ## Internet info — weather + news
 
 Two explicit, user-initiated web lookups (Polish-first):
