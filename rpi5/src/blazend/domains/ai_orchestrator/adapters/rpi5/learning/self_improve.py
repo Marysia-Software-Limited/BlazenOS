@@ -56,6 +56,12 @@ from blazend.domains.ai_orchestrator.adapters.rpi5.assistant.wake import (
     is_wake_fuzzy,
     strip_wake,
 )
+from blazend.domains.ai_orchestrator.adapters.rpi5.learning.wake_retrain import (
+    WakeCfg,
+    WakeReport,
+    harvest,
+    retrain,
+)
 
 log = logging.getLogger(__name__)
 
@@ -552,6 +558,7 @@ class Report:
     index_size: int = 0
     notes: list[str] = field(default_factory=list)
     dry_run: bool = False
+    wake: WakeReport | None = None
 
     def summary_pl(self) -> str:
         """One spoken sentence for the morning (phase 5)."""
@@ -571,6 +578,7 @@ class Report:
             "reviews": Counter(r.verdict for r in self.reviews),
             "added": self.added, "lexicon_added": self.lexicon_added,
             "index_size": self.index_size, "notes": self.notes,
+            "wake": vars(self.wake) if self.wake else None,
             "summary": self.summary_pl(),
         }
 
@@ -601,6 +609,16 @@ class Report:
             lines.append("- brak nowych przykładów")
         lines += [f"- leksykon: +{self.lexicon_added}",
                   f"- indeks poleceń: {self.index_size} przykładów"]
+        if self.wake is not None:
+            w = self.wake
+            lines += ["", "## Słowo „Dżesika” (wake)",
+                      f"- nowe pozytywy: {w.new_positives} (+{w.new_holdout} odłożone), "
+                      f"nowe negatywy: {w.new_negatives}",
+                      f"- retrening: {'tak' if w.trained else 'nie'}"
+                      + (f"; obecny {w.current} vs kandydat {w.candidate}" if w.trained else "")
+                      + (" → WDROŻONY" if w.deployed else "")]
+            if w.note:
+                lines.append(f"- {w.note}")
         if self.notes:
             lines += ["", "## Uwagi"] + [f"- {n}" for n in self.notes]
         lines += ["", f"_{self.summary_pl()}_", ""]
@@ -629,6 +647,7 @@ class Deps:
     chat: ChatFn | None
     whisper: Transcriber | None
     voice: Voice | None
+    wake: WakeCfg | None = None
 
 
 def events_since(path: Path, since: datetime | None) -> list[dict[str, Any]]:
@@ -645,7 +664,8 @@ def events_since(path: Path, since: datetime | None) -> list[dict[str, Any]]:
 
 def run(state: Path, cfg: NightlyCfg, deps: Deps, now: datetime, *,
         dry_run: bool = False, gpu_note: str = "",
-        stop: Callable[[], bool] = _never) -> Report:
+        stop: Callable[[], bool] = _never, gpu_ok: bool = True,
+        enough_time: Callable[[], bool] = lambda: True) -> Report:
     learn = state / "learning"
     heard = state / "heard"
     day = (now - timedelta(hours=12)).date().isoformat()  # 02:00 run → yesterday
@@ -664,11 +684,13 @@ def run(state: Path, cfg: NightlyCfg, deps: Deps, now: datetime, *,
     else:
         rep.notes.append("transkrypcja pominięta (GPU zajęte albo whisper niedostępny)")
     transcripts = []
+    seg_rows: list[tuple[Path, dict[str, Any]]] = []
     for d in sorted(heard.glob("*/transcripts.jsonl")) if heard.is_dir() else []:
         for r in _jsonl(d):
             t = _ts(r.get("ts"))
             if since is None or (t is not None and t > since):
                 transcripts.append(r)
+                seg_rows.append((d.parent / str(r.get("file")), r))
 
     # 2. executed commands
     events = events_since(learn / "events.jsonl", since)
@@ -702,6 +724,16 @@ def run(state: Path, cfg: NightlyCfg, deps: Deps, now: datetime, *,
                                            examples_path, deps.embedder)
         else:
             rep.index_size = len(load_examples(deps.seed, examples_path))
+        if deps.wake is not None and deps.wake.enabled:
+            rep.wake = harvest(seg_rows, read_audio, deps.wake, cfg.owner_sim,
+                               cfg.whisper_min_logprob)
+            if gpu_ok:
+                wr = retrain(deps.wake, day, enough_time=enough_time)
+                wr.new_positives, wr.new_holdout, wr.new_negatives = (
+                    rep.wake.new_positives, rep.wake.new_holdout, rep.wake.new_negatives)
+                rep.wake = wr
+            else:
+                rep.wake.note = "GPU niedostępne — retrening pominięty"
         marker.write_text(json.dumps({"last_run": now.isoformat()}), encoding="utf-8")
     else:
         have = {(str(r.get("intent")), str(r.get("text", "")).strip().lower())

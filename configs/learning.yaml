@@ -66,3 +66,22 @@ nightly:
   examples_per_intent: 60   # learned examples kept per intent (newest)
   review_limit: 200         # LLM reviews per run
   lexicon_cap: 200
+  # Wake word from the heard material (dev rig only: needs the repo's
+  # scripts/train-wake.py + .venv-train). Owner "Dżesika, …" openings become
+  # positives (every 5th held out, never trained), speech that never names
+  # Jessica becomes negatives. A retrain needs min_new_positives new ones and
+  # >= 1 h of window left; the candidate replaces `model` only if, at
+  # `threshold` on held-out data, it fires no more per hour AND misses no more
+  # positives, and is better on one (old model kept as .bak-<day>, only
+  # blazend-wake restarts).
+  wake:
+    enabled: false
+    repo: ""                  # repo checkout with .venv-train ('' = off)
+    samples: ~/wake-samples   # dzesika/, negatives/, live-positives/ + auto-*/
+    model: ""                 # the live classifier, e.g. <models>/wake/jessica.onnx
+    threshold: 0.8            # match the live BLAZEN_WAKE_THRESHOLD
+    min_new_positives: 10
+    min_holdout_positives: 5
+    holdout_neg: []           # dirs of held-out non-wake speech for the gate
+    negatives_per_night: 300
+    negatives_cap: 3000

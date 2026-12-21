@@ -161,9 +161,11 @@ a daily report):
   examples; every night is versioned and can be rolled back; a report lands in
   `learning/reports/`. Details: [`../07-CONFIGURATION.md`](../07-CONFIGURATION.md)
   (Continuous learning).
+- **Sharpens her name** — owner "Dżesika, …" clips and TV speech from the day
+  feed a wake-word retrain; the new model goes live only if it beats the old
+  one on held-out recordings (fewer false wakes, no more misses).
 - The LLM's weights are **not** trained (drift, baked-in mistakes); it improves
-  through examples and memory. Wake-word retraining from the heard material is
-  the next step.
+  through examples and memory.
 
 ## Quick reference (PL)
 

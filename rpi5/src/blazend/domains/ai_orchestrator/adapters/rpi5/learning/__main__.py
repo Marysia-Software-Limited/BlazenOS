@@ -33,6 +33,7 @@ from blazend.domains.ai_orchestrator.adapters.rpi5.learning.self_improve import 
     run,
     write_report,
 )
+from blazend.domains.ai_orchestrator.adapters.rpi5.learning.wake_retrain import WakeCfg
 
 log = logging.getLogger("blazend.self_improve")
 
@@ -177,8 +178,14 @@ def main(argv: list[str] | None = None) -> int:
         def stop() -> bool:
             return not args.force and not cfg.in_window(datetime.now())
 
-        rep = run(state, cfg, _deps(state, whisper), now, dry_run=args.dry_run,
-                  gpu_note=gpu_note, stop=stop)
+        def enough_time() -> bool:  # a retrain needs ~1 h of the window
+            t = datetime.now()
+            return args.force or (cfg.in_window(t) and t.hour < cfg.window_end_h - 1)
+
+        deps = _deps(state, whisper)
+        deps.wake = WakeCfg.from_config(load("learning").get("nightly.wake", {}))
+        rep = run(state, cfg, deps, now, dry_run=args.dry_run, gpu_note=gpu_note,
+                  stop=stop, gpu_ok=whisper is not None, enough_time=enough_time)
     finally:
         if proc is not None:
             proc.terminate()

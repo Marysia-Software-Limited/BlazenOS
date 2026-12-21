@@ -207,6 +207,21 @@ learns nothing (transcripts are still cached), `--no-gpu` skips the GPU steps.
 `enabled` is `false` in the appliance default; paul enables it with
 `whisper.url: http://127.0.0.1:8091` and its `.venv-whisper` server command.
 
+`nightly.wake:` (dev rig only — it runs the repo's `scripts/train-wake.py` /
+`eval-wake.py` from `repo/.venv-train`) harvests wake material from the
+transcripts: an owner-voiced segment that **starts** with the name gives its
+first 1.5 s as a positive (`<samples>/auto-positives/`, every 5th to
+`auto-holdout/`, never trained on); speech that never names Jessica, cut to
+12 s, becomes a negative (`auto-negatives/`, `negatives_per_night`, oldest
+dropped past `negatives_cap`). With `min_new_positives` new positives, ≥ 1 h
+of window left and the GPU free, a candidate is trained on curated + auto
+material and scored against the live `model` on `holdout_neg` (fires/h) and
+the held-out positives (`auto-holdout/` + `live-positives/`, at least
+`min_holdout_positives`) at `threshold`. It replaces the model only when it is
+no worse on both and better on one; the old one stays as
+`jessica.onnx.bak-<day>` and only `blazend-wake` restarts. The report lists
+both scores.
+
 ## Wake gate, wake-word confidence floor, read-only confirmations (2026-12-03)
 
 Journal audit (paul 14.11–03.12: 182 wakes, ~6 real; jessica-ts: three real
