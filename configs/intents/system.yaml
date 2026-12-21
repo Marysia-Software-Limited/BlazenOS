@@ -179,13 +179,14 @@ intents:
 
   # What the nightly self-improve run learned (learning.yaml nightly,
   # 2026-12-21): the newest report's one-sentence summary. The same sentence
-  # is offered once after the first command of the morning.
+  # is offered once after the first command of the morning. (a|e): whisper
+  # often writes the masculine "nauczyłeś" (paul 2026-12-21 14:45).
   - name: learning_summary
     triggers:
       pl:
-        - "\\b(czego|co)( nowego)? (si(ę|e) )?(dzi(ś|s) |w nocy |ostatnio |dzisiaj )?nauczy(ł|l)a(ś|s)( si(ę|e))?\\b"
+        - "\\b(czego|co)( nowego)? (si(ę|e) )?(dzi(ś|s) |w nocy |ostatnio |dzisiaj )?nauczy(ł|l)(a|e)(ś|s)( si(ę|e))?\\b"
         - "\\bjak (ci )?(posz(ł|l)a|min(ę|e)(ł|l)a) (nocna |twoja )?nauka\\b"
-        - "\\bnauczy(ł|l)a(ś|s) si(ę|e) czego(ś|s)\\b"
+        - "\\bnauczy(ł|l)(a|e)(ś|s) si(ę|e) czego(ś|s)\\b"
       en:
         - "\\bwhat (did|have) you learn(ed|t)?( last night| today| overnight)?\\b"
     action: tool_call

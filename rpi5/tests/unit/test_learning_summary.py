@@ -58,6 +58,7 @@ def test_stale_or_dry_run_report_is_not_news(tmp_path):
     ("Dżesika, czego się dziś nauczyłaś?", "pl"),
     ("co nowego się nauczyłaś w nocy", "pl"),
     ("nauczyłaś się czegoś?", "pl"),
+    ("Dżesika? Czego się nauczyłeś?", "pl"),  # whisper's masculine form (live 21.12)
     ("jak ci poszła nauka", "pl"),
     ("what did you learn last night", "en"),
 ])
