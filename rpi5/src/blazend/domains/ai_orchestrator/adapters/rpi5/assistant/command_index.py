@@ -214,8 +214,15 @@ COMMAND_PREFIX = "POLECENIE:"
 def llm_system_prompt(persona: str, candidates: tuple[Hit, ...], examples: dict[str, list[str]]) -> str:
     """Persona + the candidate commands. The model answers either with one
     line ``POLECENIE: <command sentence>`` or with a normal spoken reply."""
-    talk = ("\n\nRozmawiasz naturalnie, jak domownik. Nie przedstawiaj się i "
-            "nie mów, że jesteś asystentką.")
+    # Live-test 2026-12-21 (Bielik 11B): it invented a forecast instead of
+    # running rain_forecast, copied an example's query ("coś spokojnego") into
+    # "puść jakiś jazz", and answered "jak się czujesz" with "jako sztuczna
+    # inteligencja nie mam uczuć" — each line below targets one of those.
+    talk = ("\n\nRozmawiasz naturalnie, ciepło, jak domownik. Nie przedstawiaj "
+            "się, nie mów, że jesteś asystentką ani sztuczną inteligencją — na "
+            "pytania o samopoczucie odpowiadaj jak osoba. Nie znasz bieżącej "
+            "pogody, godziny, daty, wiadomości ani tego, co teraz gra — nigdy "
+            "ich nie zgaduj.")
     if not candidates:
         return persona + talk + " Odpowiadaj krótko, po polsku."
     lines = []
@@ -224,22 +231,42 @@ def llm_system_prompt(persona: str, candidates: tuple[Hit, ...], examples: dict[
         lines.append("- " + "; ".join(f"„{e}”" for e in ex[:3]))
     return (
         persona + talk
-        + " Możesz też wykonywać polecenia. Pasujące polecenia (przykładowe "
-        "zdania):\n" + "\n".join(lines)
-        + f"\n\nJeśli użytkownik chce, żebyś wykonała jedno z nich, odpowiedz "
-        f"WYŁĄCZNIE jedną linią: {COMMAND_PREFIX} <polecenie w formie "
-        "przykładowego zdania, z konkretami z wypowiedzi użytkownika>. "
+        + " Możesz wykonywać polecenia. Pasujące polecenia (zdania pokazują "
+        "tylko formę):\n" + "\n".join(lines)
+        + f"\n\nJeśli użytkownik chce, żebyś wykonała jedno z nich — albo pyta "
+        "o pogodę, godzinę, wiadomości czy to, co gra, a jest na to polecenie — "
+        f"odpowiedz WYŁĄCZNIE jedną linią: {COMMAND_PREFIX} <zdanie w formie "
+        "przykładu, ale ze słowami użytkownika, np. „puść jakiś jazz” → "
+        f"{COMMAND_PREFIX} zagraj jazz>. Nigdy nie przepisuj treści z przykładów. "
+        "Nie mów, że coś zrobiłaś (zapisałaś, ustawiłaś, włączyłaś) — robisz to "
+        f"tylko linią {COMMAND_PREFIX}. "
         "W przeciwnym razie odpowiedz normalnie, krótko, po polsku."
     )
 
 
+# A chat reply that claims an action it never ran ("Zapisałam przypomnienie")
+# — live-test 2026-12-21. For a blind user a false "done" is worse than "I
+# didn't get that", so such replies become not_understood.
+_CLAIMED_ACTION = re.compile(
+    r"\b(zapisa(ł|l)am|ustawi(ł|l)am|w(ł|l)(ą|a)czy(ł|l)am|wy(ł|l)(ą|a)czy(ł|l)am|"
+    r"doda(ł|l)am|przypomn(ę|e)\b|zanotowa(ł|l)am|puszczam|w(ł|l)(ą|a)czam|"
+    r"I(?:'ve| have) (?:set|saved|added|turned)|I'll remind)", re.IGNORECASE)
+
+
+def claims_unrun_action(reply: str) -> bool:
+    """True when a conversational reply says it did something it can't have."""
+    return bool(_CLAIMED_ACTION.search(reply))
+
+
 def parse_llm_command(answer: str) -> str | None:
     """The canonical command sentence, or None for a conversational reply."""
-    first = answer.strip().splitlines()[0] if answer.strip() else ""
+    # Chat-template tokens leak into Ollama output ("co teraz gra<|im_id|>").
+    clean = re.sub(r"<\|[^|>]*\|>", " ", answer).strip()
+    first = clean.splitlines()[0] if clean else ""
     m = re.match(r"^\W*polecenie\W*:\s*(.+)$", first, re.IGNORECASE)
     if not m:
         return None
-    return m.group(1).strip().strip("„”\"'").strip() or None
+    return m.group(1).strip().strip("„”\"'").rstrip(" .!…").strip() or None
 
 
 class CommandRag:

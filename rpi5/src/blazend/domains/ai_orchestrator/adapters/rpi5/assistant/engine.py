@@ -785,6 +785,7 @@ class Assistant:
         winner) or go to the LLM as candidates — it names one (resolved by
         the regex matcher, so parameters come out right) or just talks."""
         from blazend.domains.ai_orchestrator.adapters.rpi5.assistant.command_index import (
+            claims_unrun_action,
             llm_system_prompt,
             parse_llm_command,
         )
@@ -821,9 +822,25 @@ class Assistant:
             return Reply("", lang, "not_understood")
         canonical = parse_llm_command(reply.text)
         if canonical is None:
+            if cands and claims_unrun_action(reply.text):
+                log.info("LLM claimed an action it never ran for %r: %r",
+                         text, reply.text[:80])
+                return Reply("", lang, "not_understood")
             self._remember_turn(text, reply.text)
             return reply
         hit = rag.matcher.match(canonical, lang)
+        if hit is None:
+            # The model's sentence missed every trigger regex: take its
+            # nearest command by meaning, but only a parameter-less one that
+            # was already offered as a candidate (no invented parameters).
+            offered = {h.intent for h in cands}
+            try:
+                near = rag.decide(canonical).candidates
+            except Exception:  # noqa: BLE001
+                near = ()
+            if (near and near[0].intent in offered
+                    and near[0].intent not in rag.matcher.param_intents):
+                hit = (near[0].intent, {})
         if hit is None or hit[0] not in rag.examples:
             log.info("LLM command %r for %r matched no allowed intent",
                      canonical, text)

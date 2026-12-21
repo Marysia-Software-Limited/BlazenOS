@@ -142,6 +142,7 @@ def test_matcher_extracts_params_like_the_rust_router():
     ("Polecenie: „puść radio Kraków”.", "puść radio Kraków”."),
     ("Jasne, chętnie porozmawiam.", None),
     ("", None),
+    ("POLECENIE: co teraz gra<|im_id|>", "co teraz gra"),
 ])
 def test_parse_llm_command(answer, command):
     got = parse_llm_command(answer)
@@ -149,6 +150,19 @@ def test_parse_llm_command(answer, command):
         assert got is None
     else:
         assert got is not None and got.startswith(command[:10])
+        assert "<|" not in got
+
+
+def test_parse_strips_template_tokens_and_trailing_punctuation():
+    assert parse_llm_command("POLECENIE: co teraz gra<|im_id|>") == "co teraz gra"
+    assert parse_llm_command("POLECENIE: zrób głośniej.") == "zrób głośniej"
+
+
+def test_system_prompt_forbids_guessing_live_data_and_copying_examples():
+    p = llm_system_prompt("PERSONA", (Hit("rain_forecast", 0.9, "czy będzie padać"),),
+                          {"rain_forecast": ["czy będzie padać"]})
+    assert "nigdy ich nie zgaduj" in p and "Nigdy nie przepisuj" in p
+    assert "sztuczną inteligencją" in llm_system_prompt("PERSONA", (), {})
 
 
 def test_system_prompt_lists_candidates_and_forbids_self_introduction():
@@ -207,6 +221,29 @@ def test_conversation_instead_of_not_understood(tmp_path, monkeypatch):
     r = a.route("Dżesika, opowiedz mi coś ciekawego o gwiazdach", now=NOW)
     assert r.action == "chat" and r.text == "Gwiazdy są bardzo daleko."
     assert "Nie przedstawiaj się" in llm.systems[0]
+
+
+def test_unmatched_llm_sentence_falls_back_to_nearest_offered_command(
+        tmp_path, monkeypatch):
+    a, _ = _assistant(tmp_path, monkeypatch, "POLECENIE: zrób głośniej")
+    monkeypatch.setattr(a.commands.matcher, "match", lambda *_a, **_k: None)
+    r = a.route("Dżesika, zrób trochę głośniej bo nic nie słychać", now=NOW)
+    assert r.action == "intent" and r.data["intent"] == "volume_up"
+    assert r.data["params"] == {}
+
+
+def test_claimed_but_unrun_action_is_not_reported_as_done(tmp_path, monkeypatch):
+    a, _ = _assistant(tmp_path, monkeypatch,
+                      "Oczywiście! Zapisałam przypomnienie o lekarzu na jutro.")
+    r = a._hybrid("przypomnij mi jutro o dziesiątej o lekarzu", "pl")
+    assert r.action == "not_understood"
+
+
+def test_fallback_never_invents_parameters(tmp_path, monkeypatch):
+    a, _ = _assistant(tmp_path, monkeypatch, "POLECENIE: zagraj jazz")
+    monkeypatch.setattr(a.commands.matcher, "match", lambda *_a, **_k: None)
+    r = a.route("Dżesika, puść jakiś jazz", now=NOW)
+    assert not (r.action == "intent" and r.data.get("intent") == "music_play")
 
 
 def test_llm_command_outside_the_allow_list_is_refused(tmp_path, monkeypatch):
