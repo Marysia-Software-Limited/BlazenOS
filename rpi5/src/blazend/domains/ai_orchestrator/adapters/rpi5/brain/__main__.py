@@ -193,6 +193,26 @@ async def serve(
                 # its cue (closed command list, 2026-09-08) — publish it too.
                 # negative_reaction is silent by design, yet the orchestrator
                 # must see it to close the conversation and write the label.
+                if reply.action == "intent":
+                    # A command chosen by meaning (vector index / LLM) — hand
+                    # it to the orchestrator exactly like a fast-path match,
+                    # so confirmation, speaker policy and the learning log
+                    # all apply (2026-12-21).
+                    data = {
+                        "intent": reply.data.get("intent", ""),
+                        "params": reply.data.get("params", {}) or {},
+                        "language": reply.language,
+                        "transcript": text,
+                        "route": reply.data.get("route", ""),
+                    }
+                    for k in ("confidence", "speaker_sim", "speaker_owner"):
+                        if env.data.get(k) is not None:
+                            data[k] = env.data[k]
+                    log.info("intent by %s: %s %s", data["route"], data["intent"],
+                             data["params"])
+                    await pub.publish(Envelope(topic="nlu.intent",
+                                               source="blazend-brain", data=data))
+                    continue
                 if reply.text or reply.action in ("not_understood",
                                                   "negative_reaction"):
                     log.info("reply (%s/%s): %s", reply.language, reply.action, reply.text)
@@ -250,6 +270,7 @@ async def run(mock: bool) -> None:
     # this the live brain silently ran lexical-only recall — saved notes never
     # reached the LLM prompts.
     wiring = notes_context_wiring()
+    commands = _command_rag(wiring.embedder)
     await serve(Assistant(
         always_awake=not require_wake, wake_window_s=window_s,
         history_turns=history_turns, router=router,
@@ -258,7 +279,46 @@ async def run(mock: bool) -> None:
         notes_rel_margin=wiring.rel_margin, notes_max_chars=wiring.max_chars,
         notes_include_voice=wiring.include_voice,
         notes_share_with_cloud=wiring.share_with_cloud,
+        commands=commands,
     ))
+
+
+def _command_rag(embedder: object | None) -> object | None:
+    """learning.yaml `commands:` (2026-12-21): the command vector index for
+    hybrid recognition, or None (closed command list, as before)."""
+    from blazend.domains.ai_orchestrator.adapters.rpi5.assistant.command_index import (
+        CommandRag,
+        HybridCfg,
+    )
+
+    try:
+        cfg = HybridCfg.from_config(load("learning").get("commands", {}) or {})
+    except Exception:  # noqa: BLE001 — unreadable config: closed list
+        return None
+    if not cfg.enabled:
+        return None
+    try:
+        if embedder is None:
+            from blazend.domains.context.adapters.rpi5.embeddings import Embedder
+
+            embedder = Embedder()
+        import os
+
+        data = os.environ.get("BLAZEN_DATA_DIR")
+        state = Path(data).parent if data else Path("/var/lib/blazen")
+        rag = CommandRag(
+            base=state / "command-index",
+            seed=load("command-examples").data,
+            learned=state / "learning" / "command-examples.jsonl",
+            intents=list(load("intents/system").get("intents", []) or []),
+            embedder=embedder,  # type: ignore[arg-type]
+            cfg=cfg)
+    except Exception as e:  # noqa: BLE001 — never block the brain on this
+        log.warning("command index unavailable (%s) — closed command list", e)
+        return None
+    log.info("command index: %d examples, %d intents",
+             len(rag.index.texts) if rag.index else 0, len(rag.examples))
+    return rag
 
 
 def main() -> None:

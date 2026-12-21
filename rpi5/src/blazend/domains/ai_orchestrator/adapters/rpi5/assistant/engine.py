@@ -391,6 +391,7 @@ class Assistant:
         notes_max_chars: int = 1200,
         notes_include_voice: bool = True,
         notes_share_with_cloud: bool = False,
+        commands: Any = None,
     ):
         self.memory = memory or MemoryStore()
         self.gemini = gemini or GeminiClient()
@@ -445,6 +446,11 @@ class Assistant:
         # "sprawdź" with no query asks "Co mam sprawdzić?" and arms this
         # one-shot window: the NEXT utterance routes to the LLM prefix-free.
         self._ai_query_until: datetime | None = None
+        # Hybrid command recognition (2026-12-21): a CommandRag (index +
+        # regex matcher + policy) consulted when the closed command list
+        # misses — instead of "not understood", Jessica runs the command the
+        # utterance means or simply talks. None = the closed list as before.
+        self.commands = commands
         # Book/music recommendation RAG (semantic + ontology). Injected in tests;
         # built lazily otherwise (loads the semantic index only on first use).
         self._recommender = recommender
@@ -616,6 +622,8 @@ class Assistant:
             return False  # goes silent instantly — never promise "Chwileczkę"
         if _AI_QUERY.match(text) is not None:
             return True
+        if self.commands is not None:
+            return True  # hybrid: a miss may go to the LLM
         return bool(self._chat_history) or (
             self._ai_query_until is not None
             and datetime.now() <= self._ai_query_until)
@@ -764,10 +772,66 @@ class Assistant:
             self._ai_query_until = None
             return self._chat(text, lang, task=self._task_for(text),
                               on_sentence=on_sentence, on_token=on_token)
+        if self.commands is not None:
+            return self._hybrid(text, lang)
         # Not a known command, not a conversation: say so (the orchestrator
         # rate-limits the cue) instead of guessing. This utterance is a
         # learning-loop candidate, not a chat prompt.
         return Reply("", lang, "not_understood")
+
+    def _hybrid(self, text: str, lang: str) -> Reply:
+        """Commands are part of the conversation (2026-12-21): the nearest
+        commands by meaning either run directly (clear, parameter-less
+        winner) or go to the LLM as candidates — it names one (resolved by
+        the regex matcher, so parameters come out right) or just talks."""
+        from blazend.domains.ai_orchestrator.adapters.rpi5.assistant.command_index import (
+            llm_system_prompt,
+            parse_llm_command,
+        )
+
+        rag = self.commands
+        try:
+            d = rag.decide(text)
+        except Exception as e:  # noqa: BLE001 — embedder failure: just talk
+            log.warning("command index failed (%s) — chat only", e)
+            d = None
+        if d is not None and d.kind == "direct":
+            log.info("command by meaning: %s (%.3f) for %r", d.intent, d.score, text)
+            return Reply("", lang, "intent", {
+                "intent": d.intent, "params": {}, "route": "rag",
+                "score": round(d.score, 3)})
+        cands = d.candidates if d is not None else ()
+        system = llm_system_prompt(self.persona, cands, rag.examples)
+        name = self.memory.get_profile("name")
+        if name:
+            system += msg("prompts.chat.user_name", lang, name=name)
+        system += self._notes_context(text, lang)
+        hist = {"history": list(self._chat_history)} if self._chat_history else {}
+        reply = None
+        if self.router is not None:
+            reply = self._route_chat(text, system, system, lang, Task.COMMAND,
+                                     None, None, hist=hist)
+        elif self.llm is not None and self.llm.available:
+            try:
+                reply = Reply(self.llm.chat(text, system=system, **hist),
+                              lang, "chat", {"engine": "local"})
+            except LlmError as e:
+                log.warning("local model failed (%s)", e)
+        if reply is None or not reply.text:
+            return Reply("", lang, "not_understood")
+        canonical = parse_llm_command(reply.text)
+        if canonical is None:
+            self._remember_turn(text, reply.text)
+            return reply
+        hit = rag.matcher.match(canonical, lang)
+        if hit is None or hit[0] not in rag.examples:
+            log.info("LLM command %r for %r matched no allowed intent",
+                     canonical, text)
+            return Reply("", lang, "not_understood")
+        log.info("command via LLM: %s %s (%r ← %r)", hit[0], hit[1], canonical, text)
+        return Reply("", lang, "intent", {
+            "intent": hit[0], "params": hit[1], "route": "llm",
+            "canonical": canonical})
 
     def _task_for(self, text: str) -> Task:
         """Pick the routing task for a freeform utterance. Open knowledge

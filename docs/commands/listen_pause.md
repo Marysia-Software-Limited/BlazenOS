@@ -6,6 +6,7 @@
 
 - „s?:?:hejs+??:dżesiw|jessiw[s,.?!]+nie nagrywaj mnie?s+proszę?[s.?!…]”
 - „s?:?:hejs+??:dżesiw|jessiw[s,.?!]+przestań nagrywać|zapisywać|się uczyćs+proszę?[s.?!…]”
+- „s?:?:hejs+??:dżesiw|jessiw[s,.?!]+wyłącz|zatrzymaj nagrywanies+proszę?[s.?!…]”
 
 ## Triggers (EN — asset, wyłączony w runtime)
 

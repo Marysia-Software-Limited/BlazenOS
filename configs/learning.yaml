@@ -23,3 +23,19 @@ listen:
   min_s: 0.5                # less loud audio than this = not kept
   max_s: 30                 # hard cut (long TV stretches become 30 s pieces)
   pre_s: 0.3                # lead-in kept before the first loud frame
+
+# Commands as vectors (hybrid recognition, 2026-12-21). When the regex fast
+# path misses, the brain compares the utterance (e5 embeddings) with the
+# example sentences in command-examples.yaml + learned ones
+# (<state>/learning/command-examples.jsonl, grown nightly). A clear winner
+# without parameters runs directly; otherwise the LLM gets the candidates and
+# either names a command (resolved by the regex triggers, so parameters come
+# out right) or simply answers — Jessica talks instead of "Nie zrozumiałam".
+# OFF in the appliance default: on the Pi's 1.5B model the LLM step is too
+# slow and too unreliable; paul turns it on.
+commands:
+  enabled: false
+  accept: 0.92              # best example cosine to run directly...
+  margin: 0.03              # ...and its lead over the next intent
+  consider: 0.83            # candidates below this are not offered to the LLM
+  top_k: 5

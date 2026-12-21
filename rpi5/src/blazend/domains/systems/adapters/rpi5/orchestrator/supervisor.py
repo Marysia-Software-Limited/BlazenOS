@@ -1550,6 +1550,8 @@ class Orchestrator:
                 "confidence": data.get("confidence"),
                 "speaker_sim": data.get("speaker_sim"),
                 "speaker_owner": data.get("speaker_owner"),
+                # regex fast path ("") vs by meaning ("rag") vs LLM ("llm")
+                "route": data.get("route", ""),
                 "corrected": corrected,
                 "clip": clip_path,
             }

@@ -153,6 +153,7 @@ intents:
       pl:
         - "^\\s*(?:(?:hej\\s+|ok\\s+)?(?:d(ż|z)esi\\w*|jessi\\w*)[\\s,.?!]+)?nie (nagrywaj|zapisuj|ucz si(ę|e))( mnie)?(\\s+prosz(ę|e))?[\\s.?!…]*$"
         - "^\\s*(?:(?:hej\\s+|ok\\s+)?(?:d(ż|z)esi\\w*|jessi\\w*)[\\s,.?!]+)?przesta(ń|n) (nagrywa(ć|c)|zapisywa(ć|c)|si(ę|e) uczy(ć|c))(\\s+prosz(ę|e))?[\\s.?!…]*$"
+        - "^\\s*(?:(?:hej\\s+|ok\\s+)?(?:d(ż|z)esi\\w*|jessi\\w*)[\\s,.?!]+)?(wy(ł|l)(ą|a)cz|zatrzymaj) (nagrywanie|nauk(ę|e))(\\s+prosz(ę|e))?[\\s.?!…]*$"
     action: tool_call
     tool: listen.pause
 

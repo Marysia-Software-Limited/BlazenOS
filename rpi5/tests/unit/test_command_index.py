@@ -1,0 +1,230 @@
+"""Tier 0 — commands as vectors + hybrid recognition (2026-12-21): the index,
+the direct/LLM/chat policy, the Python mirror of the Rust regex router and
+the engine path (a miss becomes a command or a conversation, never just
+"not understood")."""
+
+from __future__ import annotations
+
+import json
+from datetime import datetime
+from pathlib import Path
+
+import numpy as np
+import pytest
+import yaml
+
+from blazend.domains.ai_orchestrator.adapters.rpi5.assistant.command_index import (
+    CommandIndex,
+    CommandRag,
+    Hit,
+    HybridCfg,
+    IntentMatcher,
+    decide,
+    llm_system_prompt,
+    load_examples,
+    parse_llm_command,
+)
+
+REPO = Path(__file__).resolve().parents[3]
+INTENTS = yaml.safe_load((REPO / "configs" / "intents" / "system.yaml").read_text(
+    encoding="utf-8"))["intents"]
+SEED = yaml.safe_load((REPO / "configs" / "command-examples.yaml").read_text(
+    encoding="utf-8"))
+
+
+class _BowEmbedder:
+    """Deterministic bag-of-words stand-in for e5 (hashing trick)."""
+
+    def embed(self, texts, *, kind="passage"):  # noqa: ANN001, ARG002
+        out = []
+        for t in texts:
+            v = np.zeros(256)
+            for w in t.lower().replace(",", " ").split():
+                v[hash(w) % 256] += 1.0
+            v[255] += 0.1  # never all-zero
+            out.append(v.tolist())
+        return out
+
+
+CFG = HybridCfg(enabled=True, accept=0.9, margin=0.05, consider=0.3, top_k=5)
+
+
+# -- seed asset ----------------------------------------------------------------
+
+
+def test_seed_names_only_existing_intents():
+    names = {i["name"] for i in INTENTS}
+    assert set(SEED["intents"]) <= names
+
+
+def test_seed_never_reaches_system_or_destructive_intents():
+    banned = {"reboot", "shutdown", "enable_ssh", "disable_ssh", "cloud_kill_switch",
+              "cloud_re_enable", "call_peer", "call_accept", "call_reject",
+              "apply_change", "cancel_change", "switch_voice", "memory_delete_last",
+              "reminder_delete"}
+    assert not banned & set(SEED["intents"])
+    assert not any(n.startswith(("fabric_", "facebook_", "email_", "gemini_"))
+                   for n in SEED["intents"])
+
+
+def test_seed_keeps_pl_and_en_examples():
+    for name, langs in SEED["intents"].items():
+        assert langs.get("pl") and langs.get("en"), name
+
+
+def test_regex_examples_route_to_their_own_intent_or_are_paraphrases():
+    """Every seed sentence the regexes DO match must map to its own intent —
+    a sentence matched elsewhere would teach the index a wrong label."""
+    m = IntentMatcher(INTENTS)
+    wrong = []
+    for name, langs in SEED["intents"].items():
+        for lang, sentences in langs.items():
+            for s in sentences:
+                hit = m.match(s, lang)
+                if hit is not None and hit[0] != name:
+                    wrong.append((s, name, hit[0]))
+    assert wrong == []
+
+
+# -- index + policy -----------------------------------------------------------
+
+
+def test_learned_examples_join_only_allowed_intents(tmp_path):
+    learned = tmp_path / "l.jsonl"
+    learned.write_text("\n".join(json.dumps(r, ensure_ascii=False) for r in [
+        {"intent": "radio_play", "text": "weź puść tę trójkę"},
+        {"intent": "reboot", "text": "zrestartuj się"},  # never by meaning
+    ]), encoding="utf-8")
+    pairs = load_examples(SEED, learned)
+    assert ("radio_play", "weź puść tę trójkę") in pairs
+    assert all(i != "reboot" for i, _ in pairs)
+
+
+def test_search_returns_best_example_per_intent(tmp_path):
+    idx = CommandIndex.build([("what_time", "która godzina"),
+                              ("what_time", "ile jest godzin"),
+                              ("news_brief", "jakie wieści")], _BowEmbedder())
+    idx.save(tmp_path / "ci")
+    idx = CommandIndex.load(tmp_path / "ci", _BowEmbedder())
+    hits = idx.search("która godzina", 5)
+    assert [h.intent for h in hits] == ["what_time", "news_brief"]
+    assert hits[0].example == "która godzina" and hits[0].score > 0.99
+
+
+def test_decide_direct_llm_chat():
+    params = {"radio_play"}
+    clear = [Hit("what_time", 0.97, "x"), Hit("what_date", 0.80, "y")]
+    close = [Hit("what_time", 0.95, "x"), Hit("what_date", 0.93, "y")]
+    with_params = [Hit("radio_play", 0.99, "x"), Hit("radio_stop", 0.5, "y")]
+    far = [Hit("what_time", 0.2, "x")]
+    assert decide(clear, CFG, params).kind == "direct"
+    assert decide(close, CFG, params).kind == "llm"         # no clear winner
+    assert decide(with_params, CFG, params).kind == "llm"   # needs its parameters
+    assert decide(far, CFG, params).kind == "chat"
+    assert decide([], CFG, params).kind == "chat"
+
+
+def test_param_intents_come_from_named_groups():
+    m = IntentMatcher(INTENTS)
+    assert {"radio_play", "volume_set", "weather_query"} <= m.param_intents
+    assert "what_time" not in m.param_intents
+
+
+def test_matcher_extracts_params_like_the_rust_router():
+    m = IntentMatcher(INTENTS)
+    assert m.match("ustaw głośność na 40 procent") == ("volume_set", {"value": "40"})
+    name, params = m.match("włącz trójkę")  # type: ignore[misc]
+    assert name == "radio_play" and params.get("query", "").lower().startswith("tr")
+
+
+@pytest.mark.parametrize(("answer", "command"), [
+    ("POLECENIE: włącz trójkę", "włącz trójkę"),
+    ("Polecenie: „puść radio Kraków”.", "puść radio Kraków”."),
+    ("Jasne, chętnie porozmawiam.", None),
+    ("", None),
+])
+def test_parse_llm_command(answer, command):
+    got = parse_llm_command(answer)
+    if command is None:
+        assert got is None
+    else:
+        assert got is not None and got.startswith(command[:10])
+
+
+def test_system_prompt_lists_candidates_and_forbids_self_introduction():
+    p = llm_system_prompt("PERSONA", (Hit("radio_play", 0.9, "włącz trójkę"),),
+                          {"radio_play": ["włącz trójkę", "puść radio"]})
+    assert "„włącz trójkę”" in p and "POLECENIE:" in p
+    assert "Nie przedstawiaj się" in p
+    assert "POLECENIE:" not in llm_system_prompt("PERSONA", (), {})
+
+
+# -- engine: hybrid path ------------------------------------------------------
+
+
+class _Llm:
+    available = True
+
+    def __init__(self, answer: str) -> None:
+        self.answer = answer
+        self.systems: list[str] = []
+
+    def chat(self, user, *, system=None, history=None):  # noqa: ANN001, ARG002
+        self.systems.append(system or "")
+        return self.answer
+
+
+def _assistant(tmp_path, monkeypatch, answer: str):
+    monkeypatch.setenv("BLAZEN_CONFIG_ROOT", str(REPO / "configs"))
+    from blazend.domains.ai_orchestrator.adapters.rpi5.assistant.engine import Assistant
+    from blazend.domains.ai_orchestrator.adapters.rpi5.assistant.gemini import (
+        GeminiClient,
+    )
+    from blazend.domains.context.adapters.rpi5.memory import MemoryStore
+
+    rag = CommandRag(base=tmp_path / "ci", seed=SEED, learned=None, intents=INTENTS,
+                     embedder=_BowEmbedder(), cfg=CFG)
+    llm = _Llm(answer)
+    a = Assistant(memory=MemoryStore(tmp_path / "m.json"),
+                  gemini=GeminiClient(api_key=""), llm=llm, commands=rag)
+    a.awake = True
+    return a, llm
+
+
+NOW = datetime(2026, 12, 21, 12, 0)
+
+
+def test_llm_named_command_becomes_an_intent_with_params(tmp_path, monkeypatch):
+    a, llm = _assistant(tmp_path, monkeypatch, "POLECENIE: włącz trójkę")
+    r = a.route("Dżesika, weź tę trójkę puszczaj no", now=NOW)
+    assert r.action == "intent"
+    assert r.data["intent"] == "radio_play" and r.data["route"] == "llm"
+    assert r.data["params"]
+
+
+def test_conversation_instead_of_not_understood(tmp_path, monkeypatch):
+    a, llm = _assistant(tmp_path, monkeypatch, "Gwiazdy są bardzo daleko.")
+    r = a.route("Dżesika, opowiedz mi coś ciekawego o gwiazdach", now=NOW)
+    assert r.action == "chat" and r.text == "Gwiazdy są bardzo daleko."
+    assert "Nie przedstawiaj się" in llm.systems[0]
+
+
+def test_llm_command_outside_the_allow_list_is_refused(tmp_path, monkeypatch):
+    a, _ = _assistant(tmp_path, monkeypatch, "POLECENIE: zrestartuj się")
+    r = a.route("Dżesika, zrób sobie restart", now=NOW)
+    assert r.action == "not_understood"
+
+
+def test_without_commands_the_closed_list_is_unchanged(tmp_path, monkeypatch):
+    monkeypatch.setenv("BLAZEN_CONFIG_ROOT", str(REPO / "configs"))
+    from blazend.domains.ai_orchestrator.adapters.rpi5.assistant.engine import Assistant
+    from blazend.domains.ai_orchestrator.adapters.rpi5.assistant.gemini import (
+        GeminiClient,
+    )
+    from blazend.domains.context.adapters.rpi5.memory import MemoryStore
+
+    a = Assistant(memory=MemoryStore(tmp_path / "m.json"),
+                  gemini=GeminiClient(api_key=""), llm=_Llm("hej"))
+    a.awake = True
+    assert a.route("Dżesika, opowiedz mi coś o gwiazdach", now=NOW).action == \
+        "not_understood"

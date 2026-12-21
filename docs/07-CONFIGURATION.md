@@ -153,6 +153,29 @@ own voice). Day directories older than `retention_days` (30) are deleted.
   so it survives reboots. "Przestań słuchać" is still `go_to_sleep`.
 - `min_rms` 150, `silence_s` 0.8, `min_s` 0.5, `pre_s` 0.3 — segmentation.
 
+`commands:` turns on **hybrid command recognition** in the brain. The regex
+fast path (`blazend-nlu`) still goes first. On a miss, the utterance is
+embedded (e5, `embeddings.yaml`) and compared with the example sentences in
+`configs/command-examples.yaml` plus learned ones
+(`<state>/learning/command-examples.jsonl`); the index lives at
+`<state>/command-index.{npy,json}` and is reloaded when the nightly run
+rebuilds it.
+
+- A best match ≥ `accept` (0.92) that leads the next intent by `margin`
+  (0.03) and has **no parameters** runs directly (`route: rag`).
+- Otherwise the LLM gets the persona, the candidates ≥ `consider` (0.83) and
+  the rule "answer `POLECENIE: <command sentence>` or just talk". A named
+  command is resolved by the regex triggers (so parameters such as the
+  station come out right) and runs as `route: llm`; anything else is a normal
+  conversational reply — no more bare "Nie zrozumiałam". The LLM is told not
+  to introduce itself.
+- Only intents listed in `command-examples.yaml` are reachable this way; reboot,
+  shutdown, SSH, cloud, calls and fabric stay exact-phrase only (a Tier 0 test
+  pins this). Chosen commands go to the orchestrator as ordinary
+  `nlu.intent`, so confirmation, the speaker policy and the learning log apply.
+- `enabled` is `false` in the appliance default (Bielik 1.5B on the Pi is too
+  slow and unreliable for the LLM step); paul enables it.
+
 ## Wake gate, wake-word confidence floor, read-only confirmations (2026-12-03)
 
 Journal audit (paul 14.11–03.12: 182 wakes, ~6 real; jessica-ts: three real

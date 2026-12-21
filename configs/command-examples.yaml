@@ -1,0 +1,147 @@
+# /etc/blazen/command-examples.yaml
+#
+# Seed example sentences for the command vector index (2026-12-21,
+# learning.yaml `commands:`). When the regex fast path misses, the brain embeds
+# the utterance (e5-small) and compares it with these sentences + every real
+# utterance that worked (grown nightly by scripts/self-improve.py into
+# <state>/learning/command-examples.jsonl). A clear nearest intent runs
+# directly; an unclear one goes to the LLM together with the candidates, and
+# the LLM either names the command or just talks.
+#
+# ONLY intents listed here are reachable by meaning. Destructive or system
+# intents (reboot, shutdown, ssh, cloud, fabric, calls) are deliberately NOT
+# listed — they stay exact-phrase only. Sentences should sound like real
+# speech, including phrasings the regex triggers do NOT cover; Polish leads,
+# English is kept as an asset (PL+EN parity).
+version: 1
+
+intents:
+  stop_talking:
+    pl: ["przestań mówić", "dobra, już wystarczy", "bądź cicho", "nie gadaj już", "możesz już skończyć"]
+    en: ["stop talking", "hush"]
+  repeat_last:
+    pl: ["co powiedziałaś", "nie dosłyszałem, powtórz", "możesz to powiedzieć jeszcze raz", "nie zrozumiałem, jeszcze raz"]
+    en: ["say that again", "what did you say"]
+  volume_up:
+    pl: ["podkręć trochę", "zrób głośniej", "nic nie słyszę, głośniej", "daj głośniej", "za cicho"]
+    en: ["turn it up", "louder please"]
+  volume_down:
+    pl: ["ścisz trochę", "za głośno", "przycisz", "zrób ciszej", "trochę ciszej proszę"]
+    en: ["turn it down", "too loud"]
+  volume_set:
+    pl: ["ustaw głośność na 50", "głośność 30 procent", "daj głośność na 70"]
+    en: ["make it forty percent loud"]
+  what_time:
+    pl: ["która jest godzina", "ile jest teraz godzin", "jaka jest godzina", "powiesz mi, która godzina", "która tam godzina"]
+    en: ["what time is it", "tell me the time"]
+  what_date:
+    pl: ["jaki dziś jest dzień", "którego dzisiaj mamy", "jaka jest dzisiaj data", "jaki mamy dzień tygodnia"]
+    en: ["what's the date today", "what day is it"]
+  go_to_sleep:
+    pl: ["idź spać", "przestań słuchać", "odpocznij sobie", "nie słuchaj mnie teraz"]
+    en: ["go to sleep", "stop listening"]
+  wake_up:
+    pl: ["obudź się", "wstawaj", "możesz już słuchać"]
+    en: ["wake up", "start listening"]
+  listen_pause:
+    pl: ["nie nagrywaj", "przestań się uczyć", "nie zapisuj tego", "nie ucz się z tego", "wyłącz nagrywanie"]
+    en: ["stop recording", "don't record this"]
+  listen_resume:
+    pl: ["możesz nagrywać", "możesz znowu się uczyć", "włącz nagrywanie"]
+    en: ["you can record again", "resume recording"]
+  listen_status:
+    pl: ["czy mnie nagrywasz", "czy wszystko zapisujesz", "czy ty mnie słuchasz cały czas"]
+    en: ["are you recording", "are you recording me"]
+  list_commands:
+    pl: ["jakie znasz komendy", "jakie są polecenia", "co mogę ci powiedzieć"]
+    en: ["what commands do you know"]
+  what_can_you_do:
+    pl: ["co potrafisz", "w czym możesz mi pomóc", "co umiesz robić", "do czego się przydajesz"]
+    en: ["what can you do", "how can you help me"]
+  weather_query:
+    pl: ["jaka pogoda w Krakowie", "jaka będzie pogoda jutro w Krakowie", "czy jest zimno na dworze w Krakowie", "ile stopni jest w Krakowie"]
+    en: ["what's the weather in Kraków"]
+  rain_forecast:
+    pl: ["czy będzie padać w Krakowie", "czy wziąć parasol w Krakowie", "czy jutro pada w Krakowie"]
+    en: ["will it rain in Kraków"]
+  sport_brief:
+    pl: ["jak sport", "co w sporcie", "jakie są wyniki meczów", "jak zagrała Wisła"]
+    en: ["how's the sport", "sports news"]
+  news_brief:
+    pl: ["jakie wieści", "co słychać w świecie", "co nowego w wiadomościach", "przeczytaj wiadomości", "co się dzieje w kraju"]
+    en: ["what's the news", "read me the news"]
+  list_notes:
+    pl: ["co pamiętasz", "jakie mam notatki", "przeczytaj moje notatki", "co sobie zapisałem"]
+    en: ["what do you remember", "read my notes"]
+  list_reminders:
+    pl: ["jakie mam przypomnienia", "co mam dziś zaplanowane", "jakie mam alarmy", "o czym masz mi przypomnieć"]
+    en: ["what reminders do I have"]
+  set_name:
+    pl: ["mam na imię Paweł", "nazywam się Anna", "mów do mnie Błazen"]
+    en: ["my name is Paul"]
+  voice_memo_record:
+    pl: ["nagraj notatkę głosową", "chcę coś nagrać", "zapisz nagranie", "nagraj mnie"]
+    en: ["record a voice note"]
+  memory_count:
+    pl: ["ile mam notatek", "ile masz moich nagrań"]
+    en: ["how many notes do I have"]
+  remember_note:
+    pl: ["zapamiętaj że klucze są w szufladzie", "zapisz, że jutro przychodzi hydraulik", "zapamiętaj kod do bramy 4729"]
+    en: ["remember that the keys are in the drawer"]
+  add_reminder:
+    pl: ["przypomnij mi o lekach o ósmej", "nastaw budzik na siódmą", "przypomnij mi jutro o dentyście"]
+    en: ["remind me to take my pills at eight"]
+  list_audiobooks:
+    pl: ["jakie masz książki", "jakie są audiobooki", "co mogę posłuchać do czytania", "lista książek"]
+    en: ["what books do you have"]
+  audiobook_play:
+    pl: ["przeczytaj mi książkę Metro 2033", "włącz audiobooka Lalka", "chcę posłuchać książki Lalka", "puść książkę Solaris"]
+    en: ["read me the book Solaris"]
+  chapter_next:
+    pl: ["następny rozdział", "przejdź do kolejnego rozdziału", "dalej rozdział"]
+    en: ["next chapter"]
+  chapter_prev:
+    pl: ["poprzedni rozdział", "wróć do poprzedniego rozdziału"]
+    en: ["previous chapter"]
+  media_pause:
+    pl: ["pauza", "wstrzymaj", "zrób pauzę"]
+    en: ["pause"]
+  media_resume:
+    pl: ["kontynuuj", "graj dalej", "czytaj dalej", "wznów odtwarzanie"]
+    en: ["resume", "keep playing"]
+  music_prev:
+    pl: ["poprzedni utwór", "cofnij piosenkę", "wróć do poprzedniej piosenki"]
+    en: ["previous song"]
+  music_next:
+    pl: ["następny utwór", "puść coś innego", "zmień piosenkę", "pomiń to"]
+    en: ["next song", "skip this"]
+  music_shuffle:
+    pl: ["przetasuj", "graj losowo", "pomieszaj kolejność"]
+    en: ["shuffle"]
+  music_now_playing:
+    pl: ["co teraz gra", "co to za piosenka", "jaki to utwór", "kto to śpiewa"]
+    en: ["what's playing", "what song is this"]
+  music_play:
+    pl: ["zagraj coś spokojnego", "zagraj Chopina", "puść jakąś muzykę", "zagraj coś do tańca"]
+    en: ["play some music", "play Chopin"]
+  radio_play:
+    pl: ["włącz trójkę", "puść radio", "włącz radio Kraków", "nastaw jakieś radio", "puść RMF", "chcę posłuchać radia"]
+    en: ["put on radio three", "turn on the radio"]
+  radio_stop:
+    pl: ["wyłącz radio", "zatrzymaj muzykę", "przestań grać", "zgaś radio", "wyłącz to granie"]
+    en: ["stop the radio", "turn off the music"]
+  memory_search:
+    pl: ["co zapisałem o lekarzu", "co zanotowałem na temat samochodu"]
+    en: ["what did I note about the doctor"]
+  library_search:
+    pl: ["poszukaj książki o morzu", "wyszukaj coś o kosmosie"]
+    en: ["search for something about the sea"]
+  voice_memo_play:
+    pl: ["odtwórz moje nagrania", "odtwórz nagrania głosowe"]
+    en: ["play my voice notes"]
+  privacy_what_do_you_know:
+    pl: ["co o mnie wiesz", "co wiesz na mój temat"]
+    en: ["what do you know about me"]
+  voice_learn:
+    pl: ["naucz się mojego głosu", "chcę, żebyś rozpoznawała mój głos"]
+    en: ["learn my voice"]

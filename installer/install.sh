@@ -244,7 +244,7 @@ if [ "$MODE" = desktop ]; then
 fi
 run "${SYSCTL[@]}" enable blazend.target blazend-env.service \
   blazend-audio-in blazend-wake blazend-asr blazend-nlu blazend-brain \
-  blazend-tts blazend-health blazend-orchestrator blazend-fabric \
+  blazend-tts blazend-health blazend-orchestrator blazend-fabric blazend-listen \
   blazend-fabric-snapshot.service blazend-pull-catalog.timer
 
 log "installed. Start with: ${SYSCTL[*]} start blazend.target"

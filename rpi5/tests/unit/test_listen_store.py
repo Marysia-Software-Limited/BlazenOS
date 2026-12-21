@@ -104,6 +104,7 @@ def _route(text: str, lang: str = "pl") -> str | None:
     ("nie nagrywaj", "pl", "listen_pause"),
     ("Dżesika, nie nagrywaj.", "pl", "listen_pause"),
     ("przestań się uczyć", "pl", "listen_pause"),
+    ("wyłącz nagrywanie", "pl", "listen_pause"),  # not radio_stop ("nagrywanie" ∋ "gra")
     ("możesz znowu nagrywać", "pl", "listen_resume"),
     ("czy mnie nagrywasz?", "pl", "listen_status"),
     ("przestań słuchać", "pl", "go_to_sleep"),  # unchanged: stop reacting
