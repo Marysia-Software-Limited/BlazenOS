@@ -164,6 +164,10 @@ a daily report):
 - **Sharpens her name** — owner "Dżesika, …" clips and TV speech from the day
   feed a wake-word retrain; the new model goes live only if it beats the old
   one on held-out recordings (fewer false wakes, no more misses).
+- **Tells you** — after your first command of the morning she says in one
+  sentence what she learned overnight ("W nocy przybyły mi trzy nowe
+  sformułowania poleceń…"); "czego się nauczyłaś?" asks for it any time, "stop"
+  cuts it. The full report is `learning/reports/<day>.md`.
 - The LLM's weights are **not** trained (drift, baked-in mistakes); it improves
   through examples and memory.
 

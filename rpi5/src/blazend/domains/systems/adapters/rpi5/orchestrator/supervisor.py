@@ -502,6 +502,7 @@ class Orchestrator:
         # user's speech is captured anyway, and a "stop" in it still acts.
         self._followup_until = 0.0
         self._followup_task: asyncio.Task[None] | None = None
+        self._morning_task: asyncio.Task[None] | None = None  # phase 5 summary
         self._ambient_rms: float | None = None  # secondary-mic room level
         try:
             self._followup_enabled = bool(
@@ -695,6 +696,50 @@ class Orchestrator:
         if self._hb_task is not None and not self._hb_task.done():
             self._hb_task.cancel()
         self._hb_task = None
+
+    def _maybe_morning_summary(self) -> None:
+        """Schedule last night's one-sentence learning summary when it is due
+        (learning.yaml nightly.morning_summary). Not at the wake itself — that
+        would talk over the command — but once the command's own reply is over.
+        """
+        if self._morning_task is not None and not self._morning_task.done():
+            return
+        try:
+            from blazend.config import load
+            from blazend.domains.ai_orchestrator.adapters.rpi5.learning import reports
+
+            cfg = load("learning").get("nightly.morning_summary", {}) or {}
+            if not cfg.get("enabled", False):
+                return
+            rep = reports.morning_due(datetime.now(), int(cfg.get("after_hour", 8)),
+                                      _state_root())
+        except Exception as exc:  # noqa: BLE001 — a summary must never break a command
+            log.warning("morning summary check failed: %s", exc)
+            return
+        if rep is not None:
+            self._morning_task = asyncio.create_task(self._speak_morning_summary(rep))
+
+    async def _speak_morning_summary(self, rep: dict[str, Any]) -> None:
+        """Wait (≤ 60 s) for 3 s of quiet after the command, then speak the
+        summary. Playback or a dialog means the user is busy — try again after
+        the next command (the report stays unspoken)."""
+        from blazend.domains.ai_orchestrator.adapters.rpi5.learning import reports
+
+        quiet = 0
+        for _ in range(120):
+            await asyncio.sleep(0.5)
+            if self._radio.playing or self._dialog_active():
+                return
+            busy = (self._runtime_dir / "speaking").exists() or self._processing
+            quiet = 0 if busy else quiet + 1
+            if quiet >= 6:
+                break
+        else:
+            return
+        reports.mark_spoken(str(rep["day"]), _state_root())
+        lang = self._default_lang
+        log.info("morning learning summary (%s)", rep["day"])
+        await self._speak(reports.summary(rep, lang), lang)
 
     @property
     def _processing(self) -> bool:
@@ -1256,6 +1301,9 @@ class Orchestrator:
                         # received back as an incoming brain.reply, so play/stop the
                         # stream (or raise audio-out for a spoken reply) here.
                         await self._act_on_reply(reply.data)
+                        # Phase 5 (2026-12-21): after the first command of the
+                        # morning, say what was learned last night (once).
+                        self._maybe_morning_summary()
                     patch["last_command"] = {
                         "intent": env.data.get("intent"),
                         "result": reply.data.get("action"),

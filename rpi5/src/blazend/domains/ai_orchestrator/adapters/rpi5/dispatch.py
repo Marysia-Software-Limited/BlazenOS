@@ -345,6 +345,19 @@ class IntentDispatcher:
                                   lang, "tool")
         if tool.startswith("listen."):
             return self._listen(tool, lang)
+        if tool == "learning.summary":
+            # "Czego się nauczyłaś?" (2026-12-21, phase 5): the newest nightly
+            # report's one-sentence summary; asking also counts as hearing it,
+            # so the morning summary doesn't repeat it.
+            from blazend.domains.ai_orchestrator.adapters.rpi5.learning import reports
+
+            rep = reports.latest()
+            if rep is None:
+                return DispatchResult(msg("learning.no_report", lang), lang, "tool",
+                                      data={"tool": tool})
+            reports.mark_spoken(str(rep["day"]))
+            return DispatchResult(reports.summary(rep, lang), lang, "tool",
+                                  data={"tool": tool, "day": rep["day"]})
         if tool == "languages.list":
             return DispatchResult(msg("lang.list", lang),
                                   lang, "tool", data={"languages": list(self._supported)})

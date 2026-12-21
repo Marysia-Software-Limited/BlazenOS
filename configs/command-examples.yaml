@@ -52,6 +52,9 @@ intents:
   listen_status:
     pl: ["czy mnie nagrywasz", "czy wszystko zapisujesz", "czy ty mnie słuchasz cały czas"]
     en: ["are you recording", "are you recording me"]
+  learning_summary:
+    pl: ["czego się nauczyłaś", "pochwal się, czego się nauczyłaś", "jak ci poszła nocna nauka"]
+    en: ["what did you learn last night", "what's new since last night"]
   list_commands:
     pl: ["jakie znasz komendy", "jakie są polecenia", "co mogę ci powiedzieć"]
     en: ["what commands do you know"]

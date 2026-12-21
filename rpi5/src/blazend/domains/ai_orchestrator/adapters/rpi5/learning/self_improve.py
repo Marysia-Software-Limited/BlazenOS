@@ -544,6 +544,26 @@ def rebuild_index(base: Path, seed: dict[str, Any], learned: Path, embedder: Emb
 # -- step 5: report ---------------------------------------------------------------
 
 
+def _pl_few(n: int) -> bool:
+    """2-4, 22-24 … (but not 12-14): "dwa nowe sformułowania"."""
+    return n % 10 in (2, 3, 4) and n % 100 not in (12, 13, 14)
+
+
+def _pl_neuter(n: int) -> str:
+    """Cardinal in words for a neuter noun ("jedno", "dwa", "pięć")."""
+    from blazend.domains.ai_orchestrator.adapters.rpi5.assistant.plnum import cardinal
+
+    if n == 1:
+        return "jedno"
+    return cardinal(n) if n < 60 else str(n)
+
+
+def _pl_noun(n: int) -> str:
+    if n == 1:
+        return "nowe sformułowanie"
+    return "nowe sformułowania" if _pl_few(n) else "nowych sformułowań"
+
+
 @dataclass
 class Report:
     day: str
@@ -561,13 +581,37 @@ class Report:
     wake: WakeReport | None = None
 
     def summary_pl(self) -> str:
-        """One spoken sentence for the morning (phase 5)."""
+        """One spoken sentence for the morning (phase 5), numbers in words."""
+        n = sum(self.added.values())
+        acc = sum(1 for r in self.reviews if r.verdict == "accepted")
+        wake = self.wake is not None and self.wake.deployed
+        if n == 0:
+            text = "W nocy przejrzałam wczorajszy dzień, ale nie nauczyłam się nic nowego."
+        else:
+            verb = "przybyły" if _pl_few(n) else "przybyło"
+            text = f"W nocy {verb} mi {_pl_neuter(n)} {_pl_noun(n)} poleceń"
+            if acc == n:
+                text += " — z tego, czego wczoraj nie zrozumiałam."
+            elif acc:
+                text += f", w tym {_pl_neuter(acc)} z tych, których wczoraj nie zrozumiałam."
+            else:
+                text += "."
+        if wake:
+            text += " Lepiej też rozpoznaję swoje imię."
+        return text
+
+    def summary_en(self) -> str:
         n = sum(self.added.values())
         acc = sum(1 for r in self.reviews if r.verdict == "accepted")
         if n == 0:
-            return "W nocy przejrzałam wczorajszy dzień, ale nie nauczyłam się nic nowego."
-        return (f"W nocy nauczyłam się {n} nowych sformułowań poleceń"
-                + (f", w tym {acc} z tych, których wczoraj nie zrozumiałam." if acc else "."))
+            text = "Last night I went over yesterday, but I didn't learn anything new."
+        else:
+            text = (f"Last night I learned {n} new way{'s' if n != 1 else ''} to phrase "
+                    "commands" + (f", {acc} of them from things I didn't understand "
+                                  "yesterday." if acc else "."))
+        if self.wake is not None and self.wake.deployed:
+            text += " I also recognise my name better."
+        return text
 
     def to_json(self) -> dict[str, Any]:
         return {
@@ -580,6 +624,7 @@ class Report:
             "index_size": self.index_size, "notes": self.notes,
             "wake": vars(self.wake) if self.wake else None,
             "summary": self.summary_pl(),
+            "summary_en": self.summary_en(),
         }
 
     def to_markdown(self) -> str:

@@ -702,6 +702,10 @@ messages:
   listen.status_off:
     pl: "Nie, w tej instalacji nie zapisuję tego, co słyszę."
     en: "No, this installation doesn't keep what I hear."
+  # -- nightly learning summary (learning.yaml nightly, 2026-12-21) ---------
+  learning.no_report:
+    pl: "Jeszcze nie mam raportu z nocnej nauki. Uczę się w nocy, od drugiej."
+    en: "I don't have a report from my night learning yet. I learn at night, from two o'clock."
   error.unimplemented:
     pl: "Jeszcze tego nie potrafię."
     en: "I can't do that yet."

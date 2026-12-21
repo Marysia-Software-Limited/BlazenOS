@@ -222,6 +222,17 @@ no worse on both and better on one; the old one stays as
 `jessica.onnx.bak-<day>` and only `blazend-wake` restarts. The report lists
 both scores.
 
+`nightly.morning_summary:` (phase 5) — the report's one-sentence summary
+(`summary` / `summary_en` in `reports/<day>.json`, numbers spelled out with
+Polish agreement) is spoken **once**, after the reply to the first command of
+the day past `after_hour` (8) — not at the wake itself, which would talk over
+the command. It waits for 3 s of quiet, never speaks over playback or a guided
+dialog (it then stays due for the next command), and only a report from a run
+that started today counts; `<day>.spoken` marks it said. The
+`learning_summary` intent ("czego się nauczyłaś?", "jak ci poszła nauka" /
+"what did you learn last night") reads it any time, or says there is no report
+yet. `enabled: false` in the appliance default; paul enables it.
+
 ## Wake gate, wake-word confidence floor, read-only confirmations (2026-12-03)
 
 Journal audit (paul 14.11–03.12: 182 wakes, ~6 real; jessica-ts: three real

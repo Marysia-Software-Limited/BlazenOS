@@ -6,7 +6,7 @@ zrozumiałam”; rozmowę z LLM otwiera wyłącznie komenda `ai_query`
 („sprawdź …”). Plik generowany przez `scripts/gen-command-docs.py` —
 opisy edytuj w mapach DESC/ENGINE_COMMANDS tego skryptu.
 
-Komend: **101**.
+Komend: **102**.
 
 | Komenda | Opis |
 |---|---|
@@ -46,6 +46,7 @@ Komend: **101**.
 | [`gemini_ask`](gemini_ask.md) | Akcja: `tool_call`. |
 | [`gemini_deep_research`](gemini_deep_research.md) | Akcja: `tool_call`. |
 | [`go_to_sleep`](go_to_sleep.md) | Usypia nasłuch komend (wake word nadal działa). |
+| [`learning_summary`](learning_summary.md) | Akcja: `tool_call`. |
 | [`library_search`](library_search.md) | Akcja: `tool_call`. |
 | [`list_audiobooks`](list_audiobooks.md) | Akcja: `tool_call`. |
 | [`list_commands`](list_commands.md) | Akcja: `tool_call`. |

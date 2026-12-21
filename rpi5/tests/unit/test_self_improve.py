@@ -256,7 +256,8 @@ def test_a_night_learns_reviews_rebuilds_and_reports(tmp_path):
     assert idx is not None and "daj coś z jazzu" in idx.texts
     md = write_report(state / "learning", rep)
     assert "music_play: +1" in md.read_text(encoding="utf-8")
-    assert "nauczyłam się 2 nowych" in rep.summary_pl()
+    assert rep.summary_pl().startswith("W nocy przybyły mi dwa nowe sformułowania poleceń")
+    assert "2 new ways" in rep.summary_en()
 
     again = run(state, CFG, _deps(reply), now + timedelta(days=1))
     assert again.transcribe.segments == 0 and again.added == {}  # nothing new

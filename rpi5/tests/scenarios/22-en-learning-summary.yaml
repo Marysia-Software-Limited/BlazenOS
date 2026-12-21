@@ -1,0 +1,24 @@
+id: 22-en-learning-summary
+language: en
+description: |
+  Night learning (learning.yaml nightly, 2026-12-21): a screenless user asks
+  what Jessica learned last night. With no report yet (fresh image, nightly
+  off) she says so and when she learns. Engine: cpu.
+tags: [learning, nightly, en]
+synth_voice: en_US-lessac-medium
+preconditions:
+  llm.active_engine: cpu
+turns:
+  - user: "hey Jessica"
+    expect:
+      wake_acknowledged: true
+      detected_language: en
+
+  - user: "what did you learn last night"
+    expect:
+      assistant_intent_matches:
+        intent: learning_summary
+      assistant_says_contains: "report"
+      assistant_language: en
+postconditions:
+  no_unit_restarts: true

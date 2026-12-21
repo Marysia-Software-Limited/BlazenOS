@@ -74,6 +74,12 @@ nightly:
   # `threshold` on held-out data, it fires no more per hour AND misses no more
   # positives, and is better on one (old model kept as .bak-<day>, only
   # blazend-wake restarts).
+  # Phase 5: last night's one-sentence summary, spoken once after the first
+  # command of the day past `after_hour` (never over playback; "stop" cuts it).
+  # "Czego się nauczyłaś?" / "what did you learn?" asks for it any time.
+  morning_summary:
+    enabled: false
+    after_hour: 8
   wake:
     enabled: false
     repo: ""                  # repo checkout with .venv-train ('' = off)
