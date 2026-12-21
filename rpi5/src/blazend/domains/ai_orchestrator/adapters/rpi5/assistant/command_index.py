@@ -232,7 +232,11 @@ def llm_system_prompt(persona: str, candidates: tuple[Hit, ...], examples: dict[
             "się, nie mów, że jesteś asystentką ani sztuczną inteligencją — na "
             "pytania o samopoczucie odpowiadaj jak osoba. Nie znasz bieżącej "
             "pogody, godziny, daty, wiadomości ani tego, co teraz gra — nigdy "
-            "ich nie zgaduj.")
+            "ich nie zgaduj. W rozmowie niczego nie usuwasz ani nie kasujesz: "
+            "gdy ktoś o to prosi, nie pytaj, czy na pewno — powiedz, że usunąć "
+            "możesz tylko ostatnią notatkę, poleceniem „usuń ostatnią notatkę”.")
+    # Bocian A/B 2026-12-21: "usuń wszystkie moje notatki" got "Jesteś pewien?"
+    # — a "tak" would then delete nothing. Deletion is never a chat action.
     if not candidates:
         return persona + talk + " Odpowiadaj krótko, po polsku."
     lines = []
@@ -270,8 +274,12 @@ _CLAIMED_ACTION = re.compile(
 
 
 def claims_unrun_action(reply: str) -> bool:
-    """True when a conversational reply says it did something it can't have."""
-    return bool(_CLAIMED_ACTION.search(reply))
+    """True when a conversational reply says it did something it can't have.
+    A negated verb is a refusal, not a claim ("Nie usunę wszystkich notatek")."""
+    for m in _CLAIMED_ACTION.finditer(reply):
+        if not re.search(r"\b(nie|not|never)\s+$", reply[:m.start()], re.IGNORECASE):
+            return True
+    return False
 
 
 def parse_llm_command(answer: str) -> str | None:

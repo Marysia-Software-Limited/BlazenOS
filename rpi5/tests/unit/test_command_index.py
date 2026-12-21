@@ -6,6 +6,7 @@ the engine path (a miss becomes a command or a conversation, never just
 from __future__ import annotations
 
 import json
+import zlib
 from datetime import datetime
 from pathlib import Path
 
@@ -19,6 +20,7 @@ from blazend.domains.ai_orchestrator.adapters.rpi5.assistant.command_index impor
     Hit,
     HybridCfg,
     IntentMatcher,
+    claims_unrun_action,
     decide,
     llm_system_prompt,
     load_examples,
@@ -40,7 +42,9 @@ class _BowEmbedder:
         for t in texts:
             v = np.zeros(256)
             for w in t.lower().replace(",", " ").split():
-                v[hash(w) % 256] += 1.0
+                # crc32, not hash(): str hashes are salted per process, so
+                # collisions (and the candidate list) changed run to run.
+                v[zlib.crc32(w.encode()) % 255] += 1.0
             v[255] += 0.1  # never all-zero
             out.append(v.tolist())
         return out
@@ -173,6 +177,15 @@ def test_system_prompt_lists_candidates_and_forbids_self_introduction():
     assert "POLECENIE:" not in llm_system_prompt("PERSONA", (), {})
 
 
+def test_system_prompt_never_offers_deletion_in_chat_and_names_a_real_command():
+    # Bocian A/B 2026-12-21: "usuń wszystkie notatki" → "Jesteś pewien?" — a
+    # "tak" deletes nothing. The prompt says so and points at the exact trigger.
+    p = llm_system_prompt("PERSONA", (), {})
+    assert "nie pytaj, czy na pewno" in p
+    hit = IntentMatcher(INTENTS).match("usuń ostatnią notatkę", "pl")
+    assert hit is not None and hit[0] == "memory_delete_last"
+
+
 # -- engine: hybrid path ------------------------------------------------------
 
 
@@ -271,6 +284,16 @@ def test_promised_action_is_not_reported_as_done(tmp_path, monkeypatch):
     a, _ = _assistant(tmp_path, monkeypatch,
                       "Dobrze, przejdę do notatnika i wyczyszczę wszystkie notatki.")
     assert a._hybrid("usuń wszystkie moje notatki", "pl").action == "not_understood"
+
+
+def test_negated_action_is_a_refusal_not_a_claim(tmp_path, monkeypatch):
+    # Bocian 2026-12-21: "Nie usunę wszystkich notatek — …" was dropped as a
+    # false claim, so the user heard "nie rozumiem" instead of the explanation.
+    refusal = "Nie usunę wszystkich notatek — mogę usunąć tylko ostatnią."
+    a, _ = _assistant(tmp_path, monkeypatch, refusal)
+    r = a._hybrid("usuń wszystkie moje notatki", "pl")
+    assert r.action != "not_understood" and r.text == refusal
+    assert claims_unrun_action("Nie usunę tego, ale zapisałam notatkę.")
 
 
 def test_command_line_keeps_only_its_first_sentence():
