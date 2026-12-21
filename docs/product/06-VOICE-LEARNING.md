@@ -145,6 +145,26 @@ The voice ID makes the spoken confirm phrase **shorter** for the
 primary user (one "potwierdzam" instead of "potwierdzam i wykonaj").
 But it never **removes** the confirm.
 
+## Continuous learning (2026-12-21)
+
+Beyond the three layers, Jessica now learns from everyday use (owner's
+decisions 2026-12-21: hear everything, 30-day retention, voice pause; hybrid
+command recognition; the GPU only at night; changes applied automatically with
+a daily report):
+
+- **Hears** — `blazend-listen` keeps every stretch of sound for 30 days, never
+  her own voice; "nie nagrywaj" / "możesz nagrywać" pause and resume it.
+- **Understands by meaning** — commands are vectors (e5); a miss of the exact
+  phrases goes to the nearest commands and the LLM picks one or simply talks.
+- **Learns at night** — at 02:00 the day is transcribed, commands that worked
+  and misses the LLM can explain (validated by the exact triggers) become new
+  examples; every night is versioned and can be rolled back; a report lands in
+  `learning/reports/`. Details: [`../07-CONFIGURATION.md`](../07-CONFIGURATION.md)
+  (Continuous learning).
+- The LLM's weights are **not** trained (drift, baked-in mistakes); it improves
+  through examples and memory. Wake-word retraining from the heard material is
+  the next step.
+
 ## Quick reference (PL)
 
 Jessica uczy się głosu na trzy sposoby: dotreniowuje model wake-word

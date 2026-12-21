@@ -176,6 +176,37 @@ rebuilds it.
 - `enabled` is `false` in the appliance default (Bielik 1.5B on the Pi is too
   slow and unreliable for the LLM step); paul enables it.
 
+`nightly:` drives **`blazend-self-improve.timer`** (02:00, oneshot
+`python -m blazend.domains.ai_orchestrator.adapters.rpi5.learning`). Each
+step is best-effort and the run writes `learning/reports/<day>.md` + `.json`:
+
+1. **Transcribe** new `heard/` segments with the whisper at `whisper.url`
+   (`scripts/whisper_server.py`; when it is down and `whisper.server_cmd` is
+   set, the run starts it and stops it afterwards) and score each with the
+   owner speaker-ID → `heard/<day>/transcripts.jsonl`. Skipped when other
+   processes hold more than `gpu_guard_mib` of VRAM (a game).
+2. **Executed commands** (`events.jsonl` outcome `executed`) become examples
+   of their intent unless a `negative_reaction` / `not_understood` / `denied`
+   / `repeat_after_prompt` follows within 30 s.
+3. **Review** — every `not_understood` turn and every owner-voiced heard
+   segment that names Jessica with no event within 20 s goes to the LLM
+   (`llm.yaml` `command` task) with the five nearest commands. Its answer
+   counts only when its command sentence passes the **real regex triggers**
+   to that intent, parameters included.
+4. **Apply** — `learning/command-examples.jsonl` (newest
+   `examples_per_intent` per intent) + the lexicon boost; the command index
+   is rebuilt and the brain hot-reloads it. The files are first copied to
+   `learning/versions/<day>/`; `… learning --rollback <day>` restores them.
+
+Never learned: deleting/forgetting phrases (`DESTRUCTIVE`, also ignored when
+loading), ≤ 3-word phrases with a pronoun ("wyłącz to" — the meaning depends on
+what is playing), intents outside `command-examples.yaml`. The run starts only
+inside `window` and stops transcribing/reviewing when it closes (the rest waits
+for the next night); `--force` ignores `enabled` and the window, `--dry-run`
+learns nothing (transcripts are still cached), `--no-gpu` skips the GPU steps.
+`enabled` is `false` in the appliance default; paul enables it with
+`whisper.url: http://127.0.0.1:8091` and its `.venv-whisper` server command.
+
 ## Wake gate, wake-word confidence floor, read-only confirmations (2026-12-03)
 
 Journal audit (paul 14.11–03.12: 182 wakes, ~6 real; jessica-ts: three real

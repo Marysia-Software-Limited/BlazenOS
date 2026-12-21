@@ -245,7 +245,8 @@ fi
 run "${SYSCTL[@]}" enable blazend.target blazend-env.service \
   blazend-audio-in blazend-wake blazend-asr blazend-nlu blazend-brain \
   blazend-tts blazend-health blazend-orchestrator blazend-fabric blazend-listen \
-  blazend-fabric-snapshot.service blazend-pull-catalog.timer
+  blazend-fabric-snapshot.service blazend-pull-catalog.timer \
+  blazend-self-improve.timer
 
 log "installed. Start with: ${SYSCTL[*]} start blazend.target"
 log "then say: dżesika … (Jabra preferred; plugging one in + restart re-detects)"

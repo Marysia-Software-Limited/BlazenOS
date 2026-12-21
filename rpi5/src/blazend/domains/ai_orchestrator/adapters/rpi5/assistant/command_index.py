@@ -132,7 +132,10 @@ def load_examples(seed: dict[str, Any], learned: Path | None = None) -> list[tup
                 row = json.loads(line)
             except ValueError:
                 continue
-            if row.get("intent") in allowed and row.get("text"):
+            # A learned deleting phrase would let the meaning path delete —
+            # never loaded, whatever wrote it (nightly run, hand edit).
+            if row.get("intent") in allowed and row.get("text") \
+                    and not DESTRUCTIVE.search(str(row["text"])):
                 pairs.append((str(row["intent"]), str(row["text"])))
     seen: set[tuple[str, str]] = set()
     out = []

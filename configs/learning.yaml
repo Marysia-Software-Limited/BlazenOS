@@ -5,7 +5,7 @@
 #              short segment under <state>/heard/YYYY-MM-DD/ (+ index.jsonl).
 #              Nothing leaves the box; nothing is kept while Jessica speaks;
 #              "nie nagrywaj" / "możesz nagrywać" toggle a persistent pause.
-#   nightly  — scripts/self-improve.py (blazend-self-improve.timer) transcribes
+#   nightly  — the self-improve run (blazend-self-improve.timer) transcribes
 #              the day, reviews it with the LLM, grows the command index and
 #              lexicon, retrains the wake model when there is material, and
 #              writes a daily report. See docs/product/06-VOICE-LEARNING.md.
@@ -39,3 +39,30 @@ commands:
   margin: 0.03              # ...and its lead over the next intent
   consider: 0.83            # candidates below this are not offered to the LLM
   top_k: 5
+
+# Nightly self-improvement (2026-12-21) — blazend-self-improve.timer, 02:00:
+#   python -m blazend.domains.ai_orchestrator.adapters.rpi5.learning
+# 1) transcribes new heard/ segments with the big whisper + owner-voice score,
+# 2) takes every executed command (no bad reaction within 30 s) as an example,
+# 3) asks the LLM about every not-understood turn and every owner "Dżesika, …"
+#    that got no reaction; an answer counts only if its command sentence passes
+#    the real regex triggers to that intent (parameters included),
+# 4) grows learning/command-examples.jsonl + the lexicon boost, rebuilds the
+#    command index (snapshot first: learning/versions/<day>/, `--rollback DAY`),
+# 5) writes learning/reports/<day>.md + .json.
+# Never learned: deleting/forgetting phrases, short "wyłącz to"-style phrases
+# (their meaning depends on what's playing), intents outside command-examples.
+# OFF in the appliance default (no GPU, no listening); paul enables it.
+nightly:
+  enabled: false
+  window: "02:00-07:00"     # outside it the run exits (unless --force)
+  gpu_guard_mib: 2048       # foreign VRAM above this (a game) → skip GPU steps
+  whisper:
+    url: ""                 # whisper_server.py endpoint ('' = no transcription)
+    server_cmd: ""          # started for the run when url is down, stopped after
+    min_logprob: -1.0       # less certain transcripts are not reviewed
+  max_segments: 4000        # per run; the rest waits for the next night
+  owner_sim: 0.45           # speaker-ID similarity that counts as the owner
+  examples_per_intent: 60   # learned examples kept per intent (newest)
+  review_limit: 200         # LLM reviews per run
+  lexicon_cap: 200

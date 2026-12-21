@@ -1,0 +1,19 @@
+[Unit]
+Description=blazen_os nightly self-improvement (learning.yaml nightly)
+After=blazend-brain.service
+
+[Service]
+Type=oneshot
+@SERVICE_USER_BLOCK@
+WorkingDirectory=@PY_ROOT@
+Environment=PYTHONPATH=@PY_ROOT@
+Environment=BLAZEN_RUNTIME_DIR=@RUNTIME_DIR@
+Environment=BLAZEN_DATA_DIR=@DATA_DIR@
+Environment=BLAZEN_MODELS_DIR=@MODELS_DIR@
+Environment=BLAZEN_CONFIG_ROOT=@CONFIG_ROOT@
+Environment=BLAZEN_MESH=@MESH_FILE@
+EnvironmentFile=-@ENV_FILE@
+ExecStart=@VENV_BIN@/python -m blazend.domains.ai_orchestrator.adapters.rpi5.learning
+Nice=15
+IOSchedulingClass=idle
+TimeoutStartSec=5h
