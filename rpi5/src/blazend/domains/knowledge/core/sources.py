@@ -105,7 +105,8 @@ def iter_files(src: Source, *, now: float | None = None) -> Iterator[tuple[Path,
                 rel = rel_dir / fn
                 if is_forbidden(rel) or _excluded(rel.parts, rel.as_posix(), src.exclude):
                     continue
-                if src.include and not any(fnmatch.fnmatch(fn, p) for p in src.include):
+                if src.include and not any(fnmatch.fnmatch(fn.lower(), p.lower())
+                                           for p in src.include):
                     continue
                 path = d / fn
                 if not kind_of(path):

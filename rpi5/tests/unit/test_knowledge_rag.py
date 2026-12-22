@@ -15,6 +15,7 @@ from typing import Any
 
 import numpy as np
 import pytest
+import yaml
 
 from blazend.domains.ai_orchestrator.adapters.rpi5.gateway.server import Gateway, make_handler
 from blazend.domains.ai_orchestrator.core.model_router import ModelRouter
@@ -447,3 +448,12 @@ def test_system_snapshot_never_copies_jessicas_learning_reports(tmp_path, monkey
     system_state.collect(out, report_dirs=[learn, other])
     text = "".join(p.read_text() for p in out.glob("*.md"))
     assert "wakacje" not in text and "backup OK" in text
+
+
+def test_nas_default_indexes_documents_only(tmp_path):
+    cfg = yaml.safe_load((REPO / "configs" / "rag.yaml").read_text(encoding="utf-8"))
+    nas_cfg = dict(cfg["sources"]["nas"], paths=[str(tmp_path)], enabled=True)
+    for name in ["SKAN.PDF", "umowa.docx", "notes.txt", "main.c", "build.log", "a.odt"]:
+        (tmp_path / name).write_bytes(b"x")
+    nas = next(s for s in load_sources({"sources": {"nas": nas_cfg}}) if s.name == "nas")
+    assert sorted(p.name for _r, p in iter_files(nas)) == ["SKAN.PDF", "a.odt", "umowa.docx"]

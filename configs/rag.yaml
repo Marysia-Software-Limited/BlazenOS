@@ -78,6 +78,10 @@ sources:
     private: true
     refresh: nightly
     max_kb: 2048
+    # Documents only (owner, 2026-12-22): /data is mostly archives, source
+    # trees and logs (~951k text files); PDF + office files are what to ask
+    # about. Matched case-insensitively.
+    include: ["*.pdf", "*.docx", "*.odt", "*.ods", "*.odp", "*.pptx", "*.xlsx"]
   system:
     enabled: false
     paths: [~/.local/share/blazen/rag/system]
