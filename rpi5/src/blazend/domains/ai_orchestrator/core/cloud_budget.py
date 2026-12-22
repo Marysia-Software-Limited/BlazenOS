@@ -7,7 +7,9 @@ asks :meth:`CloudBudget.allows`:
 
 * month-to-date spend may not exceed ``daily_avg_usd × day-of-month + headroom_usd``
   (an *average*: quiet days leave room for busy ones), and never ``monthly_usd``;
-* daytime calls keep ``night_reserve_usd`` aside for the nightly review.
+* daytime calls keep ``night_reserve_usd`` aside for the nightly review;
+* the owner's IDEs (``ide``, gateway model ``paul-rag``) also stay under their own
+  ``ide_daily_usd`` per day, so coding can't eat Jessica's conversation money.
 
 Over the allowance, Claude is simply skipped — the chain falls to ChatGPT and
 the local models, and the night report says the budget ran out.
@@ -33,6 +35,7 @@ BATCH_FACTOR = 0.5
 
 DAY = "day"
 NIGHT = "night"
+IDE = "ide"
 
 
 def default_ledger_path() -> Path:
@@ -59,6 +62,7 @@ class CloudBudget:
     daily_avg_usd: float = 2.0
     headroom_usd: float = 2.0
     night_reserve_usd: float = 0.6
+    ide_daily_usd: float = 1.0
     prices: Mapping[str, Mapping[str, float]] | None = None
     clock: Callable[[], datetime] = datetime.now
 
@@ -76,6 +80,7 @@ class CloudBudget:
             daily_avg_usd=float(b.get("daily_avg_usd", 2.0)),
             headroom_usd=float(b.get("headroom_usd", 2.0)),
             night_reserve_usd=float(b.get("night_reserve_usd", 0.6)),
+            ide_daily_usd=float(b.get("ide_daily_usd", 1.0)),
             prices=b.get("prices") or None,
         )
 
@@ -133,9 +138,10 @@ class CloudBudget:
         now = self.clock()
         return self.spent_since(now.replace(day=1, hour=0, minute=0, second=0, microsecond=0))
 
-    def today_spent(self) -> float:
+    def today_spent(self, purpose: str | None = None) -> float:
         now = self.clock()
-        return self.spent_since(now.replace(hour=0, minute=0, second=0, microsecond=0))
+        return self.spent_since(now.replace(hour=0, minute=0, second=0, microsecond=0),
+                                purpose=purpose)
 
     def cap_to_date(self) -> float:
         """What may have been spent by the end of today this month."""
@@ -144,12 +150,14 @@ class CloudBudget:
     def left(self, purpose: str = DAY) -> float:
         """Dollars still allowed for ``purpose`` right now."""
         free = self.cap_to_date() - self.month_spent()
-        if purpose == DAY:
+        if purpose != NIGHT:
             free -= self.night_reserve_usd
+        if purpose == IDE:
+            free = min(free, self.ide_daily_usd - self.today_spent(IDE))
         return max(0.0, free)
 
     def allows(self, purpose: str = DAY, estimate_usd: float = 0.0) -> bool:
         return self.left(purpose) > estimate_usd
 
 
-__all__ = ["DAY", "NIGHT", "CloudBudget", "default_ledger_path"]
+__all__ = ["DAY", "IDE", "NIGHT", "CloudBudget", "default_ledger_path"]

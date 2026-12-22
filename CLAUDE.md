@@ -65,7 +65,11 @@ Whenever the user says "rules changed" or you modify a doc, refresh these.
      along with a cloud question, and the nightly learning ends with ONE Claude
      batch over the day's history of what was said *to* Jessica (the digest of
      everything heard is made locally, without quotes); every Claude call is
-     metered against the owner's budget (`llm.yaml budget`, $200/month). See
+     metered against the owner's budget (`llm.yaml budget`, $200/month). The
+     gateway also serves the owner's IDEs (model `paul-rag`, MCP
+     `search_knowledge` — shareable passages only — and a tokenless Ollama port
+     that keeps private sources on paul), under its own daily cap
+     (`budget.ide_daily_usd`). See
      [`docs/product/08-PRIVACY-AND-CLOUD.md`](docs/product/08-PRIVACY-AND-CLOUD.md)
      and [`docs/22-KNOWLEDGE-RAG.md`](docs/22-KNOWLEDGE-RAG.md).
   3. SSH is **on by default** — pubkey-only, fail-closed (no key/password

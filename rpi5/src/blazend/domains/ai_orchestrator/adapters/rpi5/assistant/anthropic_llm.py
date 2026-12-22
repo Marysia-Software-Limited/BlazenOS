@@ -86,13 +86,9 @@ class AnthropicLlm:
         msgs.append({"role": "user", "content": user})
         return msgs
 
-    def chat(
-        self,
-        user: str,
-        *,
-        system: str | None = None,
-        history: Sequence[tuple[str, str]] | None = None,
-    ) -> str:
+    def _kwargs(
+        self, user: str, system: str | None, history: Sequence[tuple[str, str]] | None
+    ) -> dict[str, Any]:
         if not self.available:
             raise AnthropicError("ANTHROPIC_API_KEY is not set or the Claude budget is used up")
         kwargs: dict[str, Any] = {
@@ -105,18 +101,31 @@ class AnthropicLlm:
         }
         if system:
             kwargs["system"] = system
+        return kwargs
+
+    def _record(self, resp: Any) -> None:
+        if self.budget is not None and getattr(resp, "usage", None) is not None:
+            try:
+                self.budget.record(self.purpose, str(getattr(resp, "model", "") or self.model),
+                                   resp.usage, who="ide" if self.purpose == "ide" else "chat")
+            except OSError:
+                pass  # a ledger write failure must not cost the answer
+
+    def chat(
+        self,
+        user: str,
+        *,
+        system: str | None = None,
+        history: Sequence[tuple[str, str]] | None = None,
+    ) -> str:
+        kwargs = self._kwargs(user, system, history)
         try:
             resp = self._sdk().beta.messages.create(**kwargs)
         except AnthropicError:
             raise
         except Exception as exc:  # noqa: BLE001 — any SDK/API error → next backend
             raise AnthropicError(f"claude call failed: {type(exc).__name__}: {exc}") from exc
-        if self.budget is not None and getattr(resp, "usage", None) is not None:
-            try:
-                self.budget.record(self.purpose, str(getattr(resp, "model", "") or self.model),
-                                   resp.usage, who="chat")
-            except OSError:
-                pass  # a ledger write failure must not cost the answer
+        self._record(resp)
         if getattr(resp, "stop_reason", None) == "refusal":
             raise AnthropicError("claude declined the request")
         text = "".join(
@@ -138,6 +147,29 @@ class AnthropicLlm:
         """One chunk: a spoken reply is short, and the engine's sentence slicer
         still splits it for TTS."""
         yield self.chat(user, system=system, history=history)
+
+    def stream_text(
+        self,
+        user: str,
+        *,
+        system: str | None = None,
+        history: Sequence[tuple[str, str]] | None = None,
+    ) -> Iterator[str]:
+        """Token-streamed answer for the IDE (long code replies start at once).
+        Fails with :class:`AnthropicError` before the first piece, so the caller
+        can still move on to the next backend; the spend is recorded at the end."""
+        kwargs = self._kwargs(user, system, history)
+        try:
+            with self._sdk().beta.messages.stream(**kwargs) as stream:
+                yield from stream.text_stream
+                final = stream.get_final_message()
+        except AnthropicError:
+            raise
+        except Exception as exc:  # noqa: BLE001
+            raise AnthropicError(f"claude stream failed: {type(exc).__name__}: {exc}") from exc
+        self._record(final)
+        if getattr(final, "stop_reason", None) == "refusal":
+            raise AnthropicError("claude declined the request")
 
 
 __all__ = ["AnthropicError", "AnthropicLlm"]

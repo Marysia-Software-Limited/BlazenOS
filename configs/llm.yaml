@@ -69,6 +69,11 @@ routing:
     command:   [bielik-1.5b]
     recommend: [bielik-1.5b]
     open_qa:   [bielik-1.5b]
+    # The owner's IDEs (gateway model `paul-rag`, the hub only). paul runs e.g.
+    #   code: [claude-ide, gpt-5.5, rachel-bielik-11b, bocian-s]
+    # with the backend `claude-ide: { kind: claude, max_tokens: 8192,
+    # effort: medium, purpose: ide }` (own daily cap: budget.ide_daily_usd).
+    code:      [bielik-1.5b]
   # Where a plain conversation reply comes from. Empty (default): the command
   # chain's own answer. `open_qa`: the command decision stays on `command`, but a
   # chat-only answer is re-asked on the open_qa chain (cloud first where a site
@@ -89,6 +94,8 @@ routing:
     # the hub only. Model/effort: BLAZEN_CLAUDE_MODEL / BLAZEN_CLAUDE_EFFORT
     # (default claude-opus-5-5, low).
     claude:         { max_tokens: 512 }
+    # Any entry with `kind: claude` is another Claude backend with its own
+    # max_tokens / effort / purpose (budget bucket: day | ide), e.g. claude-ide.
     # A backend marked `cloud: true` is treated like gpt-5.5/claude for privacy
     # (no notes block unless embeddings.yaml share_with_cloud), e.g. on a Pi:
     #   paul-chat:  { cloud: true }
@@ -97,9 +104,17 @@ routing:
 # /v1/chat/completions for every client. model `jessica-command` → the command
 # chain, `jessica-chat` → the open_qa chain. Requires BLAZEN_GATEWAY_TOKEN
 # (secrets.env) — fails closed without it. Site config adds the Tailscale address.
+# `paul-rag` → the code chain with RAG passages (IDEs; streams when asked), and
+# POST /mcp is an MCP server (tool `search_knowledge`, shareable sources only).
+# `ollama`: the same models over the Ollama protocol for IDE clients that send
+# no key — tokenless, so private sources only for `private_from` callers.
 gateway:
   listen: [127.0.0.1]
   port: 18100
+  ollama:
+    enabled: false
+    port: 11500
+    private_from: [127.0.0.1, "::1"]
 
 system_prompt: |
   You are Dżesika (the Polish spelling of "Jessica" — always write your name

@@ -627,6 +627,21 @@ Full design: [`22-KNOWLEDGE-RAG.md`](22-KNOWLEDGE-RAG.md).
 - **Gateway**: `POST /v1/rag/search {query, top_k?, sources?,
   include_private?}` (Bearer token); `jessica-chat` answers carry
   `x_sources`.
+- **IDEs (2026-12-22)** — see [`22-KNOWLEDGE-RAG.md`](22-KNOWLEDGE-RAG.md) §4.1:
+  - gateway model `paul-rag` → `routing.tasks.code` (repo default
+    `[bielik-1.5b]`; paul `[claude-ide, gpt-5.5, rachel-bielik-11b, bocian-s]`),
+    streamed (`stream: true` → SSE), message parts accepted, body up to 4 MB;
+  - any `routing.backends.<name>` with `kind: claude` is a Claude backend with
+    its own `max_tokens`, `effort`, `purpose` (`day` | `ide`), e.g.
+    `claude-ide: {kind: claude, max_tokens: 8192, effort: medium, purpose: ide}`;
+  - `budget.ide_daily_usd` (default `1.0`): the `ide` purpose's daily cap, inside
+    the monthly allowance and the night reserve;
+  - `POST /mcp` — MCP server (Streamable HTTP, JSON responses, Bearer token),
+    tools `search_knowledge` (shareable sources only) and `knowledge_status`;
+  - `gateway.ollama: {enabled: false, port: 11500, private_from: [127.0.0.1,
+    "::1"]}` — the Ollama protocol (`/api/tags|show|chat|generate|version`) on
+    the `listen` addresses, **tokenless**; private sources only for
+    `private_from` callers.
 - **Brain**: chat turns are appended to
   `<state>/learning/conversations/<day>.jsonl` (the day's history for the
   nightly review; indexed into the private `jessica` source).

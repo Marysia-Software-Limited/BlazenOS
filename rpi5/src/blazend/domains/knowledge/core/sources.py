@@ -24,6 +24,8 @@ from blazend.domains.knowledge.core.secrets import is_forbidden, root_forbidden
 DEFAULT_EXCLUDES = (
     ".git", ".hg", ".svn", "target", "node_modules", ".venv*", "venv*", "__pycache__",
     "site-packages", "dist-packages", "*.dist-info", "*.egg-info",
+    ".pio", ".pio-core", "third_party", "third-party", "CMakeFiles", "cmake-build-*",
+    "_deps",
     ".mypy_cache", ".ruff_cache", ".pytest_cache", ".tox", "dist", "build", ".gradle",
     ".idea", ".next", ".dart_tool", "Pods", "DerivedData", "models", "vm-images",
     "*.min.js", "*.map", "*.lock", "package-lock.json", "pnpm-lock.yaml", "Cargo.lock",

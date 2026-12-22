@@ -5,6 +5,18 @@ the ``model`` names the task chain, the messages become (system, history, user),
 and the first backend of the chain that answers wins. :func:`make_handler`
 wraps it in a stdlib HTTP handler with bearer-token auth (the gateway spends the
 owner's API money, so it fails closed without a token).
+
+The owner's IDEs (2026-12-22) reach paul's knowledge base three ways:
+
+* ``paul-rag`` — an OpenAI-compatible model (JetBrains AI Assistant, any
+  OpenAI client): code questions answered on the ``code`` chain with RAG
+  passages, streamed when asked;
+* ``POST /mcp`` — an MCP server (Streamable HTTP, JSON responses) whose
+  ``search_knowledge`` tool serves agents in JetBrains Air / Claude Code. Its
+  results land in a cloud agent's context, so it never returns private sources;
+* :func:`make_ollama_handler` — the Ollama protocol on its own port, tokenless
+  (Ollama clients send no key). A caller outside ``private_from`` (loopback by
+  default) never gets private sources.
 """
 
 from __future__ import annotations
@@ -14,7 +26,9 @@ import json
 import logging
 import threading
 import time
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
+from dataclasses import dataclass, field
+from datetime import UTC, datetime
 from http.server import BaseHTTPRequestHandler
 from typing import Any
 
@@ -28,8 +42,23 @@ log = logging.getLogger("blazend.gateway")
 MODELS: dict[str, Task] = {
     "jessica-command": Task.COMMAND,
     "jessica-chat": Task.OPEN_QA,
+    "paul-rag": Task.CODE,
 }
-MAX_BODY = 256 * 1024
+# IDEs send whole files with a question.
+MAX_BODY = 4 * 1024 * 1024
+# The question an IDE asks sits at the end of a message that starts with files.
+RETRIEVAL_TAIL_CHARS = 1500
+CODE_TOP_K = 8
+CODE_MAX_CHARS = 8000
+CODE_HEADER = (
+    "\n\nPassages from the owner's own code, docs and notes on paul (the knowledge "
+    "base). Use them when they are relevant and name the file paths you rely on; "
+    "say so when they don't cover the question.\n"
+)
+MCP_PROTOCOLS = ("2025-11-25", "2025-06-18", "2025-03-26")
+MCP_TOP_K_MAX = 20
+MCP_PASSAGE_CHARS = 1500
+OLLAMA_VERSION = "0.13.0"
 
 
 class GatewayError(Exception):
@@ -38,6 +67,21 @@ class GatewayError(Exception):
     def __init__(self, status: int, message: str) -> None:
         super().__init__(message)
         self.status = status
+
+
+def content_text(content: Any) -> str:
+    """A message ``content``: a string, or OpenAI's list of parts (text kept)."""
+    if isinstance(content, str):
+        return content
+    if isinstance(content, list):
+        parts = []
+        for p in content:
+            if isinstance(p, dict) and p.get("type") in ("text", "input_text"):
+                parts.append(str(p.get("text", "")))
+            elif not isinstance(p, dict):
+                raise GatewayError(400, "content parts must be objects")
+        return "\n".join(parts)
+    raise GatewayError(400, "message content must be a string or a list of parts")
 
 
 def split_messages(
@@ -51,13 +95,13 @@ def split_messages(
     for m in messages:
         if not isinstance(m, dict):
             raise GatewayError(400, "each message must be an object")
-        role, content = m.get("role"), m.get("content")
-        if not isinstance(content, str):
-            raise GatewayError(400, "message content must be a string")
-        if role == "system":
+        role, content = m.get("role"), content_text(m.get("content"))
+        if role in ("system", "developer"):
             system_parts.append(content)
         elif role in ("user", "assistant"):
             turns.append((role, content))
+        elif role == "tool":
+            continue  # tool results of a client-side loop: not ours to answer
         else:
             raise GatewayError(400, f"unsupported role {role!r}")
     if not turns or turns[-1][0] != "user":
@@ -73,21 +117,39 @@ def split_messages(
     return "\n\n".join(system_parts), history, turns[-1][1]
 
 
+def served_model(name: Any) -> str:
+    """``paul-rag:latest`` (Ollama tag) → ``paul-rag``."""
+    s = str(name or "")
+    return s[:-len(":latest")] if s.endswith(":latest") else s
+
+
+@dataclass
+class Answer:
+    """A routed answer: the engine, its text pieces, the passages it saw."""
+
+    engine: str
+    model: str
+    pieces: Iterator[str]
+    sources: list[str] = field(default_factory=list)
+
+
 class Gateway:
     """Route one request through paul's :class:`ModelRouter`."""
 
     def __init__(self, router: Any, knowledge: Any = None, *,
                  knowledge_header: str = "", knowledge_budget_ms: float = 1500.0) -> None:
         self.router = router
-        # paul's knowledge base (RAG, 2026-12-22): `jessica-chat` gets passages
-        # (private ones only for local backends) and `/v1/rag/search` serves
-        # any project. None = off.
+        # paul's knowledge base (RAG, 2026-12-22): `jessica-chat` and `paul-rag`
+        # get passages (private ones only for local backends) and
+        # `/v1/rag/search` + MCP serve any project. None = off.
         self.knowledge = knowledge
         self.knowledge_header = knowledge_header
         self.knowledge_budget_ms = knowledge_budget_ms
-        # One routed call at a time: the local backends share one GPU, and the
-        # router's caches aren't written for concurrent threads.
+        # One *local* call at a time: the local backends share one GPU, and the
+        # router's caches aren't written for concurrent threads. Cloud calls
+        # (an IDE's long Claude answer) don't hold up Jessica.
         self._lock = threading.Lock()
+        self._route_lock = threading.Lock()
 
     def models(self) -> dict[str, Any]:
         return {
@@ -95,55 +157,92 @@ class Gateway:
             "data": [{"id": name, "object": "model", "owned_by": "paul"} for name in MODELS],
         }
 
-    def complete(self, body: dict[str, Any]) -> tuple[str, dict[str, Any]]:
-        """Return (engine that answered, OpenAI-shaped response)."""
-        model = body.get("model")
-        task = MODELS.get(str(model))
+    # -- answering ---------------------------------------------------------------------
+    def _context(self, task: Task, user: str, include_private: bool) -> Any:
+        if self.knowledge is None or task not in (Task.OPEN_QA, Task.CODE):
+            return None
+        code = task == Task.CODE
+        try:
+            kctx = self.knowledge.context_for(
+                user[-RETRIEVAL_TAIL_CHARS:] if code else user,
+                header=CODE_HEADER if code else self.knowledge_header,
+                budget_ms=self.knowledge_budget_ms, include_private=include_private,
+                **({"top_k": CODE_TOP_K, "max_chars": CODE_MAX_CHARS} if code else {}))
+        except Exception as exc:  # noqa: BLE001 — answer without it
+            log.warning("gateway: knowledge failed (%s)", exc)
+            return None
+        return kctx if kctx is not None and kctx.hits else None
+
+    def answer(self, body: dict[str, Any], *, stream: bool = False,
+               include_private: bool = True) -> Answer:
+        """The first backend of the model's chain that produces text. With
+        ``stream``, a cloud backend that can stream is read piece by piece; a
+        failure before its first piece still moves on to the next backend."""
+        model = served_model(body.get("model"))
+        task = MODELS.get(model)
         if task is None:
             raise GatewayError(404, f"unknown model {model!r}; use one of {sorted(MODELS)}")
         system, history, user = split_messages(body.get("messages"))
         kwargs: dict[str, Any] = {"history": history} if history else {}
-        kctx = None
-        if task == Task.OPEN_QA and self.knowledge is not None:
-            try:
-                kctx = self.knowledge.context_for(
-                    user, header=self.knowledge_header, budget_ms=self.knowledge_budget_ms)
-            except Exception as exc:  # noqa: BLE001 — answer without it
-                log.warning("gateway: knowledge failed (%s)", exc)
-            if kctx is not None and not kctx.hits:
-                kctx = None
+        kctx = self._context(task, user, include_private)
         local_only = bool(kctx is not None and kctx.local_only)
         is_cloud = getattr(self.router, "is_cloud", lambda _n: False)
-        with self._lock:
-            chain = (self.router.route(task, local_only=True) if local_only
-                     else self.router.route(task))
-            for engine, backend in chain:
-                sys_for = system
-                if kctx is not None:
-                    sys_for = system + (kctx.cloud if is_cloud(engine) else kctx.local)
-                try:
+        chain = (self.router.route(task, local_only=True) if local_only
+                 else self.router.route(task))
+        while True:
+            # Lazy, like the router: a backend is probed only when reached.
+            with self._route_lock:
+                step = next(chain, None)
+            if step is None:
+                break
+            engine, backend = step
+            cloud = bool(is_cloud(engine))
+            sys_for = system
+            if kctx is not None:
+                sys_for = system + (kctx.cloud if cloud else kctx.local)
+            sources = list(kctx.sources) if kctx is not None else []
+            try:
+                if stream and cloud and hasattr(backend, "stream_text"):
+                    it = iter(backend.stream_text(user, system=sys_for or None, **kwargs))
+                    first = ""
+                    while not first:
+                        first = next(it)
+                    return Answer(engine, model, _then(first, it, engine), sources)
+                if cloud:
                     text = backend.chat(user, system=sys_for or None, **kwargs).strip()
-                except (LlmError, OpenAiError) as exc:
-                    log.warning("gateway: %s failed for %s (%s) — trying next",
-                                engine, task.value, exc)
-                    continue
-                if text:
-                    return engine, {
-                        "id": f"chatcmpl-{int(time.time() * 1000)}",
-                        "object": "chat.completion",
-                        "created": int(time.time()),
-                        "model": str(model),
-                        "choices": [{
-                            "index": 0,
-                            "message": {"role": "assistant", "content": text},
-                            "finish_reason": "stop",
-                        }],
-                        "x_engine": engine,
-                        **({"x_sources": kctx.sources} if kctx is not None else {}),
-                    }
+                else:
+                    with self._lock:
+                        text = backend.chat(user, system=sys_for or None, **kwargs).strip()
+            except StopIteration:
+                continue
+            except (LlmError, OpenAiError) as exc:
+                log.warning("gateway: %s failed for %s (%s) — trying next",
+                            engine, task.value, exc)
+                continue
+            if text:
+                return Answer(engine, model, iter([text]), sources)
         raise GatewayError(503, f"no backend answered for {model}")
 
+    def complete(self, body: dict[str, Any], *,
+                 include_private: bool = True) -> tuple[str, dict[str, Any]]:
+        """Return (engine that answered, OpenAI-shaped response)."""
+        a = self.answer(body, include_private=include_private)
+        text = "".join(a.pieces)
+        return a.engine, {
+            "id": f"chatcmpl-{int(time.time() * 1000)}",
+            "object": "chat.completion",
+            "created": int(time.time()),
+            "model": a.model,
+            "choices": [{
+                "index": 0,
+                "message": {"role": "assistant", "content": text},
+                "finish_reason": "stop",
+            }],
+            "x_engine": a.engine,
+            **({"x_sources": a.sources} if a.sources else {}),
+        }
 
+    # -- knowledge for any project -----------------------------------------------------
     def rag_search(self, body: dict[str, Any]) -> dict[str, Any]:
         """``POST /v1/rag/search`` — paul's knowledge base for any project.
         Private sources only when ``include_private: true`` is asked for."""
@@ -163,6 +262,118 @@ class Gateway:
                                      include_private=bool(body.get("include_private", False)))
         return {"object": "list", "data": [h.as_dict() for h in hits]}
 
+    # -- MCP ---------------------------------------------------------------------------
+    def mcp(self, msg: Any) -> dict[str, Any] | None:
+        """One JSON-RPC message → its response (``None`` for a notification)."""
+        if not isinstance(msg, dict) or msg.get("jsonrpc") != "2.0":
+            return _rpc_error(None, -32600, "invalid request")
+        rid, method = msg.get("id"), msg.get("method")
+        if rid is None:
+            return None  # notifications (initialized, cancelled) need no answer
+        params = msg.get("params") or {}
+        if method == "initialize":
+            asked = str(params.get("protocolVersion", ""))
+            return _rpc_result(rid, {
+                "protocolVersion": asked if asked in MCP_PROTOCOLS else MCP_PROTOCOLS[0],
+                "capabilities": {"tools": {}},
+                "serverInfo": {"name": "paul-knowledge", "version": "1.0.0"},
+                "instructions": (
+                    "Search the owner's knowledge base on paul (code, docs, system state of "
+                    "the owner's projects) before answering questions about them."),
+            })
+        if method == "ping":
+            return _rpc_result(rid, {})
+        if method == "tools/list":
+            return _rpc_result(rid, {"tools": MCP_TOOLS})
+        if method == "tools/call":
+            name, args = params.get("name"), params.get("arguments") or {}
+            try:
+                text = self._mcp_tool(str(name), args)
+            except GatewayError as exc:
+                return _rpc_result(rid, {"content": [{"type": "text", "text": str(exc)}],
+                                         "isError": True})
+            return _rpc_result(rid, {"content": [{"type": "text", "text": text}],
+                                     "isError": False})
+        return _rpc_error(rid, -32601, f"method not found: {method}")
+
+    def _mcp_tool(self, name: str, args: dict[str, Any]) -> str:
+        if self.knowledge is None:
+            raise GatewayError(404, "the knowledge base is off on this host")
+        if name == "knowledge_status":
+            stats = self.knowledge.store.stats()
+            return json.dumps({s: d for s, d in stats.items()}, ensure_ascii=False)
+        if name != "search_knowledge":
+            raise GatewayError(404, f"unknown tool {name!r}")
+        query = args.get("query")
+        if not isinstance(query, str) or not query.strip():
+            raise GatewayError(400, "query must be a non-empty string")
+        top_k = args.get("top_k", 6)
+        if not isinstance(top_k, int) or not 1 <= top_k <= MCP_TOP_K_MAX:
+            raise GatewayError(400, f"top_k must be an integer 1-{MCP_TOP_K_MAX}")
+        sources = args.get("sources")
+        if sources is not None and not (isinstance(sources, list)
+                                        and all(isinstance(x, str) for x in sources)):
+            raise GatewayError(400, "sources must be a list of names")
+        # Never private: an MCP result goes straight into a (cloud) agent's context.
+        hits = self.knowledge.search(query, top_k=top_k, sources=sources or None,
+                                     include_private=False)
+        if not hits:
+            return "No matching passages in the knowledge base."
+        out = []
+        for k, h in enumerate(hits, 1):
+            body = h.text if len(h.text) <= MCP_PASSAGE_CHARS else (
+                h.text[:MCP_PASSAGE_CHARS] + " …")
+            out.append(f"[{k}] {h.path}:{h.start}-{h.end} ({h.source})\n{body}")
+        return "\n\n".join(out)
+
+
+MCP_TOOLS: list[dict[str, Any]] = [
+    {
+        "name": "search_knowledge",
+        "title": "Search paul's knowledge base",
+        "description": (
+            "Hybrid (keyword + semantic) search over the owner's code, docs and system "
+            "state indexed on paul. Returns the best passages with file path and line "
+            "range. Works in Polish and English."),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "query": {"type": "string", "description": "What to look for."},
+                "top_k": {"type": "integer", "minimum": 1, "maximum": MCP_TOP_K_MAX,
+                          "default": 6},
+                "sources": {"type": "array", "items": {"type": "string"},
+                            "description": "Limit to sources, e.g. [\"dev\", \"system\"]."},
+            },
+            "required": ["query"],
+        },
+        "annotations": {"readOnlyHint": True, "openWorldHint": False},
+    },
+    {
+        "name": "knowledge_status",
+        "title": "Knowledge base status",
+        "description": "Files, chunks and embedded chunks per source.",
+        "inputSchema": {"type": "object", "properties": {}},
+        "annotations": {"readOnlyHint": True, "openWorldHint": False},
+    },
+]
+
+
+def _rpc_result(rid: Any, result: dict[str, Any]) -> dict[str, Any]:
+    return {"jsonrpc": "2.0", "id": rid, "result": result}
+
+
+def _rpc_error(rid: Any, code: int, message: str) -> dict[str, Any]:
+    return {"jsonrpc": "2.0", "id": rid, "error": {"code": code, "message": message}}
+
+
+def _then(first: str, rest: Iterator[str], engine: str) -> Iterator[str]:
+    """``first`` then the rest of a stream; a mid-stream failure just ends it."""
+    yield first
+    try:
+        yield from rest
+    except (LlmError, OpenAiError) as exc:
+        log.warning("gateway: %s stream broke off (%s)", engine, exc)
+
 
 def token_ok(header: str | None, token: str) -> bool:
     """Constant-time bearer check; an empty configured token never matches."""
@@ -171,25 +382,78 @@ def token_ok(header: str | None, token: str) -> bool:
     return hmac.compare_digest(header[len("Bearer "):].encode(), token.encode())
 
 
+# -- HTTP -------------------------------------------------------------------------------
+
+
+class _Base(BaseHTTPRequestHandler):
+    protocol_version = "HTTP/1.1"
+
+    def log_message(self, format: str, *args: Any) -> None:  # noqa: A002
+        return  # our own log line carries what matters, no text
+
+    def _send(self, status: int, payload: Any, ctype: str = "application/json") -> None:
+        data = (payload if isinstance(payload, bytes)
+                else json.dumps(payload, ensure_ascii=False).encode("utf-8"))
+        self.send_response(status)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+    def _error(self, status: int, message: str) -> None:
+        self.close_connection = True  # an unread body must not poison keep-alive
+        self._send(status, {"error": {"message": message, "code": status}})
+
+    def _body(self) -> Any:
+        length = int(self.headers.get("Content-Length") or 0)
+        if length <= 0 or length > MAX_BODY:
+            raise GatewayError(413 if length > MAX_BODY else 400, "bad body size")
+        try:
+            return json.loads(self.rfile.read(length).decode("utf-8"))
+        except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+            raise GatewayError(400, "body is not JSON") from exc
+
+    def _stream(self, ctype: str, lines: Iterator[bytes]) -> None:
+        """Chunked transfer: each line is flushed as it is made."""
+        self.send_response(200)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Cache-Control", "no-cache")
+        self.send_header("Transfer-Encoding", "chunked")
+        self.end_headers()
+        try:
+            for line in lines:
+                self.wfile.write(f"{len(line):X}\r\n".encode() + line + b"\r\n")
+                self.wfile.flush()
+            self.wfile.write(b"0\r\n\r\n")
+            self.wfile.flush()
+        except (BrokenPipeError, ConnectionResetError):
+            log.info("gateway: client went away mid-stream")
+            self.close_connection = True
+
+
+def _sse(answer: Answer) -> Iterator[bytes]:
+    cid, created = f"chatcmpl-{int(time.time() * 1000)}", int(time.time())
+
+    def chunk(delta: dict[str, Any], finish: str | None) -> bytes:
+        return ("data: " + json.dumps({
+            "id": cid, "object": "chat.completion.chunk", "created": created,
+            "model": answer.model,
+            "choices": [{"index": 0, "delta": delta, "finish_reason": finish}],
+        }, ensure_ascii=False) + "\n\n").encode("utf-8")
+
+    yield chunk({"role": "assistant", "content": ""}, None)
+    for piece in answer.pieces:
+        if piece:
+            yield chunk({"content": piece}, None)
+    yield chunk({}, "stop")
+    yield b"data: [DONE]\n\n"
+
+
 def make_handler(gateway: Gateway, token: str) -> type[BaseHTTPRequestHandler]:
     """A request handler bound to ``gateway`` and the shared ``token``."""
 
-    class Handler(BaseHTTPRequestHandler):
+    class Handler(_Base):
         server_version = "blazend-llm-gateway"
-
-        def log_message(self, format: str, *args: Any) -> None:  # noqa: A002
-            return  # our own log line below carries what matters, no text
-
-        def _send(self, status: int, payload: dict[str, Any]) -> None:
-            data = json.dumps(payload, ensure_ascii=False).encode("utf-8")
-            self.send_response(status)
-            self.send_header("Content-Type", "application/json")
-            self.send_header("Content-Length", str(len(data)))
-            self.end_headers()
-            self.wfile.write(data)
-
-        def _error(self, status: int, message: str) -> None:
-            self._send(status, {"error": {"message": message, "code": status}})
 
         def _authorized(self) -> bool:
             if token_ok(self.headers.get("Authorization"), token):
@@ -200,8 +464,11 @@ def make_handler(gateway: Gateway, token: str) -> type[BaseHTTPRequestHandler]:
         def do_GET(self) -> None:  # noqa: N802 — stdlib name
             if not self._authorized():
                 return
-            if self.path.rstrip("/") == "/v1/models":
+            route = self.path.rstrip("/")
+            if route == "/v1/models":
                 self._send(200, gateway.models())
+            elif route == "/mcp":
+                self._error(405, "no server-initiated stream; POST JSON-RPC to /mcp")
             else:
                 self._error(404, "not found")
 
@@ -209,19 +476,23 @@ def make_handler(gateway: Gateway, token: str) -> type[BaseHTTPRequestHandler]:
             if not self._authorized():
                 return
             route = self.path.rstrip("/")
-            if route not in ("/v1/chat/completions", "/v1/rag/search"):
+            if route not in ("/v1/chat/completions", "/v1/rag/search", "/mcp"):
                 self._error(404, "not found")
                 return
             started = time.monotonic()
             client = self.client_address[0]
             try:
-                length = int(self.headers.get("Content-Length") or 0)
-                if length <= 0 or length > MAX_BODY:
-                    raise GatewayError(413 if length > MAX_BODY else 400, "bad body size")
-                try:
-                    body = json.loads(self.rfile.read(length).decode("utf-8"))
-                except (UnicodeDecodeError, json.JSONDecodeError) as exc:
-                    raise GatewayError(400, "body is not JSON") from exc
+                body = self._body()
+                if route == "/mcp":
+                    resp = gateway.mcp(body)
+                    log.info("gateway %s mcp %s in %.2f s", client,
+                             body.get("method") if isinstance(body, dict) else "?",
+                             time.monotonic() - started)
+                    if resp is None:
+                        self._send(202, b"", "application/json")
+                    else:
+                        self._send(200, resp)
+                    return
                 if not isinstance(body, dict):
                     raise GatewayError(400, "body must be an object")
                 if route == "/v1/rag/search":
@@ -231,10 +502,14 @@ def make_handler(gateway: Gateway, token: str) -> type[BaseHTTPRequestHandler]:
                     self._send(200, result)
                     return
                 if body.get("stream"):
-                    raise GatewayError(400, "streaming is not supported")
+                    answer = gateway.answer(body, stream=True)
+                    log.info("gateway %s %s → %s (stream) after %.1f s", client, answer.model,
+                             answer.engine, time.monotonic() - started)
+                    self._stream("text/event-stream", _sse(answer))
+                    return
                 engine, resp = gateway.complete(body)
             except GatewayError as exc:
-                log.info("gateway %s %s → %d (%s)", client, "chat", exc.status, exc)
+                log.info("gateway %s %s → %d (%s)", client, route, exc.status, exc)
                 self._error(exc.status, str(exc))
                 return
             log.info("gateway %s %s → %s in %.1f s", client, resp["model"], engine,
@@ -244,4 +519,121 @@ def make_handler(gateway: Gateway, token: str) -> type[BaseHTTPRequestHandler]:
     return Handler
 
 
-__all__ = ["MODELS", "Gateway", "GatewayError", "make_handler", "split_messages", "token_ok"]
+# -- Ollama protocol --------------------------------------------------------------------
+
+
+def _now_iso() -> str:
+    return datetime.now(UTC).isoformat(timespec="seconds").replace("+00:00", "Z")
+
+
+def ollama_tags() -> dict[str, Any]:
+    return {"models": [{
+        "name": f"{name}:latest", "model": f"{name}:latest", "modified_at": _now_iso(),
+        "size": 0, "digest": "0" * 64,
+        "details": {"format": "gateway", "family": "paul", "families": ["paul"],
+                    "parameter_size": "", "quantization_level": ""},
+    } for name in MODELS if name != "jessica-command"]}
+
+
+def ollama_show(name: str) -> dict[str, Any]:
+    if served_model(name) not in MODELS:
+        raise GatewayError(404, f"model {name!r} not found")
+    return {
+        "modelfile": "", "parameters": "", "template": "{{ .Prompt }}",
+        "details": {"format": "gateway", "family": "paul", "families": ["paul"],
+                    "parameter_size": "", "quantization_level": ""},
+        "model_info": {"general.architecture": "paul", "paul.context_length": 200000},
+        "capabilities": ["completion"],
+        "modified_at": _now_iso(),
+    }
+
+
+def _ollama_lines(answer: Answer, *, chat: bool, stream: bool) -> Iterator[bytes]:
+    started = time.monotonic_ns()
+
+    def line(piece: str, done: bool) -> bytes:
+        d: dict[str, Any] = {"model": f"{answer.model}:latest", "created_at": _now_iso()}
+        if chat:
+            d["message"] = {"role": "assistant", "content": piece}
+        else:
+            d["response"] = piece
+        d["done"] = done
+        if done:
+            d.update({"done_reason": "stop", "total_duration": time.monotonic_ns() - started})
+        return (json.dumps(d, ensure_ascii=False) + "\n").encode("utf-8")
+
+    if not stream:
+        yield line("".join(answer.pieces), True)
+        return
+    for piece in answer.pieces:
+        if piece:
+            yield line(piece, False)
+    yield line("", True)
+
+
+def make_ollama_handler(gateway: Gateway, *,
+                        private_from: Sequence[str] = ("127.0.0.1", "::1"),
+                        ) -> type[BaseHTTPRequestHandler]:
+    """The Ollama protocol for IDE clients that send no key (2026-12-22).
+    Same models and chains as the token port; a caller outside
+    ``private_from`` never gets the owner's private sources."""
+    trusted = frozenset(private_from)
+
+    class Handler(_Base):
+        server_version = "blazend-llm-gateway (ollama)"
+
+        def do_HEAD(self) -> None:  # noqa: N802
+            self.send_response(200)
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+
+        def do_GET(self) -> None:  # noqa: N802
+            route = self.path.rstrip("/")
+            if route == "":
+                self._send(200, b"Ollama is running", "text/plain; charset=utf-8")
+            elif route == "/api/version":
+                self._send(200, {"version": OLLAMA_VERSION})
+            elif route == "/api/tags":
+                self._send(200, ollama_tags())
+            elif route == "/api/ps":
+                self._send(200, {"models": []})
+            else:
+                self._error(404, "not found")
+
+        def do_POST(self) -> None:  # noqa: N802
+            route = self.path.rstrip("/")
+            started = time.monotonic()
+            client = self.client_address[0]
+            try:
+                body = self._body()
+                if not isinstance(body, dict):
+                    raise GatewayError(400, "body must be an object")
+                if route == "/api/show":
+                    self._send(200, ollama_show(str(body.get("model") or body.get("name"))))
+                    return
+                if route not in ("/api/chat", "/api/generate"):
+                    raise GatewayError(404, "not found")
+                chat = route == "/api/chat"
+                if not chat:
+                    msgs = []
+                    if body.get("system"):
+                        msgs.append({"role": "system", "content": str(body["system"])})
+                    msgs.append({"role": "user", "content": str(body.get("prompt") or "")})
+                    body = {**body, "messages": msgs}
+                stream = body.get("stream", True) is not False
+                answer = gateway.answer(body, stream=stream,
+                                        include_private=client in trusted)
+                log.info("gateway %s ollama %s → %s after %.1f s", client, answer.model,
+                         answer.engine, time.monotonic() - started)
+                self._stream("application/x-ndjson",
+                             _ollama_lines(answer, chat=chat, stream=stream))
+            except GatewayError as exc:
+                log.info("gateway %s ollama %s → %d (%s)", client, route, exc.status, exc)
+                self._error(exc.status, str(exc))
+
+    return Handler
+
+
+__all__ = ["MCP_TOOLS", "MODELS", "Answer", "Gateway", "GatewayError", "content_text",
+           "make_handler", "make_ollama_handler", "served_model", "split_messages",
+           "token_ok"]

@@ -42,7 +42,8 @@ index:
 
 # Each source: paths (roots), private, refresh (hourly | nightly), optional
 # include (name globs), exclude (name or path globs, added to the built-in
-# list: .git target node_modules .venv* venv* site-packages models build …;
+# list: .git target node_modules .venv* venv* site-packages .pio third_party
+# CMakeFiles models build …;
 # any directory holding pyvenv.cfg or CACHEDIR.TAG is skipped too), max_kb (text files;
 # PDFs/office files may be 8×), max_age_days, collect (system).
 sources:
@@ -51,7 +52,9 @@ sources:
     paths: [~/dev]
     private: false
     refresh: nightly
-    exclude: [vllm, redox, redox-images, "*.svg", "*.csv", "*.log", "fixtures"]
+    # Upstream clones (not the owner's code): vllm, redox, OpenCPN + its libs.
+    exclude: [vllm, redox, redox-images, OpenCPN, opencpn-libs, "*.svg", "*.csv",
+              "*.log", "fixtures"]
   jessica:
     enabled: false
     paths: [$BLAZEN_DATA_DIR, ~/.local/share/blazen/learning/reports,
@@ -73,6 +76,11 @@ sources:
     private: true
     refresh: nightly
     max_kb: 2048
+    # Documents only (2026-12-22, as for the NAS): ~/Documents also holds SDKs
+    # and library trees (Arduino libraries, Syncfusion — ~14k code files).
+    include: ["*.pdf", "*.docx", "*.odt", "*.ods", "*.odp", "*.pptx", "*.xlsx",
+              "*.md", "*.txt"]
+    exclude: [libraries, Syncfusion]
   nas:
     enabled: false
     paths: [/data]

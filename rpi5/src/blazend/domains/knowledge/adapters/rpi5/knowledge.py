@@ -32,6 +32,8 @@ log = logging.getLogger("blazend.knowledge")
 
 # Unembedded chunks may still answer when they are among the best BM25 hits.
 LEXICAL_ONLY_TOP = 3
+# Share of a question's RAG budget that may go to embedding the question.
+QUERY_EMBED_SHARE = 0.6
 
 SEARCH_DEFAULTS: dict[str, float] = {
     "top_k": 6, "max_chars": 2400, "min_cos": 0.45, "w_vec": 1.0, "w_fts": 1.0,
@@ -98,7 +100,8 @@ class Knowledge:
         self._embed_cfg = emb
         self._store = store
         self._embedder = embedder
-        self._pool = concurrent.futures.ThreadPoolExecutor(max_workers=2,
+        # 4: a slow query embedding left running must not starve the next search.
+        self._pool = concurrent.futures.ThreadPoolExecutor(max_workers=4,
                                                            thread_name_prefix="rag")
 
     # -- lazy parts ------------------------------------------------------------------
@@ -211,10 +214,9 @@ class Knowledge:
     # -- search -------------------------------------------------------------------------
     def search(self, query: str, *, top_k: int | None = None,
                sources: Sequence[str] | None = None, include_private: bool = True,
-               embed_query: bool = True) -> list[Hit]:
+               embed_query: bool = True, qvec: Any = None) -> list[Hit]:
         p = self.search_params()
-        qvec = None
-        if embed_query:
+        if qvec is None and embed_query:
             try:
                 qvec = self.embedder.embed_query(query)
             except Exception as exc:  # noqa: BLE001 — lexical-only still works
@@ -234,15 +236,35 @@ class Knowledge:
         return hits
 
     def context_for(self, question: str, *, header: str = "",
-                    budget_ms: float | None = None) -> KnowledgeContext:
-        """Prompt context for one open question, within a time budget."""
+                    budget_ms: float | None = None, include_private: bool = True,
+                    top_k: int | None = None,
+                    max_chars: int | None = None) -> KnowledgeContext:
+        """Prompt context for one open question, within a time budget.
+        ``include_private=False`` (a caller who may not see the owner's private
+        sources at all, e.g. a tokenless tailnet client) drops them before ranking."""
         if not self.enabled or not question.strip():
             return KnowledgeContext()
         p = self.search_params()
         ms = float(budget_ms if budget_ms is not None else p["budget_ms"])
-        fut = self._pool.submit(self.search, question)
+        deadline = time.monotonic() + ms / 1000.0
+        # The query vector gets most of the budget. When the embedding workers
+        # are busy (a bulk index queues 32-chunk batches ahead of it), answer
+        # from the strongest keyword matches instead of from nothing.
+        qvec = None
+        qfut = self._pool.submit(self.embedder.embed_query, question)
         try:
-            hits = fut.result(timeout=ms / 1000.0)
+            qvec = qfut.result(timeout=ms * QUERY_EMBED_SHARE / 1000.0)
+        except concurrent.futures.TimeoutError:
+            log.info("knowledge: query embedding slow — keyword matches only")
+        except Exception as exc:  # noqa: BLE001
+            log.warning("query embedding failed (%s) — keyword matches only", exc)
+        fut = self._pool.submit(self.search, question, top_k=top_k,
+                                include_private=include_private, qvec=qvec,
+                                embed_query=False)
+        try:
+            hits = fut.result(timeout=max(0.05, deadline - time.monotonic()))
+            if qvec is None:
+                hits = hits[:LEXICAL_ONLY_TOP]
         except concurrent.futures.TimeoutError:
             log.info("knowledge: over %.0f ms — answering without it", ms)
             return KnowledgeContext()
@@ -251,7 +273,7 @@ class Knowledge:
             return KnowledgeContext()
         if not hits:
             return KnowledgeContext()
-        max_chars = int(p["max_chars"])
+        max_chars = int(max_chars or p["max_chars"])
         ctx = KnowledgeContext(hits=hits, local_only=hits[0].private)
         ctx.local = render(hits, header, max_chars)
         ctx.cloud = render([h for h in hits if not h.private], header, max_chars)

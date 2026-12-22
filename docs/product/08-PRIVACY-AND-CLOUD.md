@@ -69,8 +69,14 @@ reviews each day at the end of the night — within a budget of $200/month
 | Nightly (one Batches request, deleted after reading): the day's history of what was said **to** Jessica — utterances, intents, her replies, outcomes; the local review verdicts; the night report | Transcripts of household speech not addressed to Jessica — those are read only by a **local** model, which writes a quote-free digest (topics, unmet requests); the digest is sent |
 | Nightly: up to 10 shareable passages relevant to the day's failures, ~12 shareable chunks to write retrieval test questions for | Secret files (never indexed) and tokens (redacted before storage) |
 
-Every Claude call is metered (`llm.yaml budget`); over the allowance Claude is
-skipped. Removing `ANTHROPIC_API_KEY` stops both the daytime and the nightly
+**The owner's IDEs (also 2026-12-22):** a code question asked through
+`paul-rag` goes to Claude (then ChatGPT) with **shareable** passages; a private
+best passage keeps it local. The MCP tool `search_knowledge` returns shareable
+passages only — its results go into a cloud agent. The tokenless Ollama port
+serves private passages only to callers on paul itself.
+
+Every Claude call is metered (`llm.yaml budget`; the IDE under its own
+`ide_daily_usd`); over the allowance Claude is skipped. Removing `ANTHROPIC_API_KEY` stops both the daytime and the nightly
 Claude use; `learning.yaml nightly.claude.enabled: false` stops only the night.
 
 Asked "skąd to wiesz", Jessica must say honestly which engine answered (the

@@ -202,6 +202,26 @@ def _knowledge(tmp_path: Path) -> Knowledge:
     return k
 
 
+def test_a_busy_embedder_still_gives_keyword_passages_in_budget(tmp_path):
+    import time as _time
+
+    k = _knowledge(tmp_path)
+    release = threading.Event()
+
+    class _Busy:
+        def embed_query(self, text: str) -> np.ndarray:
+            release.wait(5)  # stuck behind a bulk index
+            return _vec(0)
+
+    k._embedder = _Busy()
+    t = _time.monotonic()
+    ctx = k.context_for("jak działa bramka", header="H:", budget_ms=400)
+    took = _time.monotonic() - t
+    release.set()
+    assert took < 0.6
+    assert ctx.hits and ctx.hits[0].path.endswith("gateway.md") and ctx.hits[0].cos is None
+
+
 def test_knowledge_context_splits_private_from_cloud(tmp_path):
     k = _knowledge(tmp_path)
     ctx = k.context_for("jak działa bramka", header="H:")

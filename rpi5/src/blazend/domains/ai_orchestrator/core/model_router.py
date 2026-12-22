@@ -56,6 +56,7 @@ _DEFAULT_TASKS = {
     "command": ["ollama-11b", "bielik-1.5b"],
     "recommend": ["ollama-11b", "bielik-4.5b"],
     "open_qa": ["gpt-5.5", "ollama-11b", "bielik-4.5b"],
+    "code": ["gpt-5.5", "ollama-11b", "bielik-4.5b"],
 }
 
 
@@ -65,6 +66,8 @@ class Task(StrEnum):
     COMMAND = "command"
     RECOMMEND = "recommend"
     OPEN_QA = "open_qa"
+    # The owner's IDEs (gateway model `paul-rag`, 2026-12-22): code questions.
+    CODE = "code"
 
 
 class _LocalSlot:
@@ -167,7 +170,13 @@ class ModelRouter:
         """Whether ``name`` sends the conversation off-site: a built-in cloud
         backend, or one marked ``cloud: true`` in llm.yaml (e.g. the Pi's
         ``paul-chat``, which paul's gateway may pass on to Claude/ChatGPT)."""
-        return name in _CLOUD or bool(self._backend_entry(name).get("cloud", False))
+        return (name in _CLOUD or self._is_claude(name)
+                or bool(self._backend_entry(name).get("cloud", False)))
+
+    def _is_claude(self, name: str) -> bool:
+        """``claude`` itself, or any entry with ``kind: claude`` (its own
+        max_tokens / effort / budget purpose, e.g. ``claude-ide``)."""
+        return name == "claude" or self._backend_entry(name).get("kind") == "claude"
 
     def _mesh_resource(self, category: str, name: str) -> Any:
         """A mesh registry resource (lazy-loaded) by category + name, or None.
@@ -217,12 +226,13 @@ class ModelRouter:
                 )
 
                 inst = OpenAiClient()
-            elif name == "claude":
+            elif self._is_claude(name):
                 from blazend.domains.ai_orchestrator.adapters.rpi5.assistant.anthropic_llm import (  # noqa: PLC0415
                     AnthropicLlm,
                 )
 
-                cap = self._backend_entry(name).get("max_tokens", 512)
+                entry = self._backend_entry(name)
+                cap = entry.get("max_tokens", 512)
                 budget = None
                 if self._budget_cfg is not None:
                     from blazend.domains.ai_orchestrator.core.cloud_budget import (  # noqa: PLC0415
@@ -230,7 +240,9 @@ class ModelRouter:
                     )
 
                     budget = CloudBudget.from_config(self._budget_cfg)
-                inst = AnthropicLlm(max_tokens=int(cap), budget=budget)
+                inst = AnthropicLlm(max_tokens=int(cap), budget=budget,
+                                    effort=str(entry.get("effort") or "") or None,
+                                    purpose=str(entry.get("purpose") or "day"))
             elif name in _LOCAL:
                 inst = self._local_factory(self._model_name(name))
             else:
@@ -263,7 +275,7 @@ class ModelRouter:
         # Local models + the cloud (a cheap key check) probe directly; networked
         # backends (paul's Ollama, any mesh OpenAI peer) do a real HTTP round-trip,
         # so their result is TTL-cached per name to keep routing free per turn.
-        if name in _LOCAL or name in _CLOUD:
+        if name in _LOCAL or name in _CLOUD or self._is_claude(name):
             return bool(inst.available)
         checked_at, ok = self._probe_cache.get(name, (-1e9, False))
         now = self._clock()

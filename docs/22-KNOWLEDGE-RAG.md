@@ -95,6 +95,44 @@ Private sources are returned only with `"include_private": true`.
 `jessica-chat` (jessica-ts, mobile clients) gets the same passages
 automatically, with the same private/cloud split.
 
+### 4.1 In the IDE (JetBrains Air, AI Assistant, any OpenAI/Ollama/MCP client)
+
+Owner decision 2026-12-22: paul's knowledge base in the owner's IDEs, reachable
+from any tailnet device. Three doors on paul's gateway (`100.87.206.37`); `T` is
+`BLAZEN_GATEWAY_TOKEN` from paul's `secrets.env`.
+
+| Door | For | Auth | Private sources |
+|------|-----|------|-----------------|
+| MCP `http://100.87.206.37:18100/mcp` | Air agents, Claude Code, any MCP client | Bearer `T` | **never** (results go into a cloud agent) |
+| OpenAI `http://100.87.206.37:18100/v1`, model `paul-rag` | AI Assistant "OpenAI-compatible" | API key = `T` | local-only rule |
+| Ollama `http://100.87.206.37:11500`, model `paul-rag` | AI Assistant "Ollama", any Ollama client | none | only to callers on paul itself |
+
+**Air** (`~/.jetbrains/mcp/mcp.json`, then restart the IDE; Air passes the
+server to every MCP-capable agent session):
+
+```json
+{ "mcpServers": { "paul-knowledge": {
+    "type": "http", "url": "http://100.87.206.37:18100/mcp",
+    "headers": { "Authorization": "Bearer <T>" } } } }
+```
+
+Tools: `search_knowledge(query, top_k?, sources?)` (passages with path and line
+range) and `knowledge_status()`. Claude Code: `claude mcp add --transport http
+paul-knowledge http://100.87.206.37:18100/mcp --header "Authorization: Bearer <T>"`.
+
+**AI Assistant**: Settings → Tools → AI Assistant → Providers & API keys →
+OpenAI-compatible, URL `http://100.87.206.37:18100/v1`, key `T`, model
+`paul-rag` (or the Ollama provider with `http://100.87.206.37:11500`).
+
+`paul-rag` answers on the `code` chain — on paul `[claude-ide, gpt-5.5,
+rachel-bielik-11b, bocian-s]` — with up to 8 passages (8000 chars) retrieved
+for the **last 1500 characters** of the message (IDEs put the files first and
+the question last). A private best passage keeps the turn on the local
+models. `claude-ide` is Claude Opus 5.5 at effort medium, 8192 output tokens,
+streamed, metered under its own `budget.ide_daily_usd` (default $1/day) inside
+the same $200 month. Over the cap the chain moves on to ChatGPT and local
+models; Jessica's conversation money is untouched.
+
 ## 5. Nightly: local first, Claude last
 
 `blazend-self-improve` (02:00) after its existing steps:
