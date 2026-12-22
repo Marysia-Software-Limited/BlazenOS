@@ -18,11 +18,22 @@ from typing import Any
 import numpy as np
 import numpy.typing as npt
 
-from blazend.domains.knowledge.core.compute_pool import ComputePool, Worker, workers_from_mesh
+from blazend.domains.knowledge.core.compute_pool import (
+    ALWAYS,
+    ComputePool,
+    Worker,
+    workers_from_mesh,
+)
 
 log = logging.getLogger("blazend.knowledge.embed")
 
 Vecs = npt.NDArray[np.float32]
+
+# The query path keeps bge-m3 resident on the always-on worker (~0.7 GB) so a
+# question never waits for a cold load, and gives up fast so the next worker
+# (or no RAG at all) can still answer inside the turn's budget.
+QUERY_KEEP_ALIVE = "24h"
+QUERY_TIMEOUT_S = 5.0
 
 
 def _post(url: str, body: dict[str, Any], timeout: float) -> dict[str, Any]:
@@ -98,8 +109,16 @@ class PoolEmbedder:
         return self.pool.pick() is not None
 
     def embed_query(self, text: str) -> Vecs:
-        out: Vecs = self.pool.call(lambda w, t: self._embed(w, t), [text])
+        """One question, on the latency path: an ``always`` worker (the local
+        780M, model kept resident) first; rachel / the 3090 only if it fails."""
+        out: Vecs = self.pool.call(lambda w, t: self._embed_query(w, t), [text],
+                                   prefer=lambda w: w.when == ALWAYS)
         return np.asarray(out[0], dtype=np.float32)
+
+    def _embed_query(self, w: Worker, texts: Sequence[str]) -> Vecs:
+        if self._embed is ollama_embed:
+            return ollama_embed(w, texts, timeout=QUERY_TIMEOUT_S, keep_alive=QUERY_KEEP_ALIVE)
+        return self._embed(w, texts)
 
     def embed_many(self, texts: Sequence[str], *,
                    stop: Callable[[], bool] = lambda: False) -> list[Vecs | None]:

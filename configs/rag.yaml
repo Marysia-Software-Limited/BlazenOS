@@ -84,4 +84,7 @@ sources:
     private: false
     refresh: hourly
     collect: system
-    report_dirs: [~/.local/share/blazen/learning/reports]
+    # Extra report folders copied into the SHAREABLE snapshot (newest file of
+    # each). Never Jessica's learning reports: they carry the digest of heard
+    # speech and live in the private `jessica` source.
+    report_dirs: []

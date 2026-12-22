@@ -601,7 +601,8 @@ Full design: [`22-KNOWLEDGE-RAG.md`](22-KNOWLEDGE-RAG.md).
   re-tuned nightly into `<rag>/tuning.json`, within fixed bounds), `index:
   {chunk_chars, max_chunks_per_run}`, and `sources.<name>: {enabled, paths,
   private, refresh: hourly|nightly, include, exclude, max_kb, max_age_days,
-  collect: system, report_dirs}`. Defaults: `dev`, `jessica` (private),
+  collect: system, report_dirs}` (`report_dirs`: extra shareable report
+  folders; Jessica's learning reports are refused there — they are private). Defaults: `dev`, `jessica` (private),
   `heard` (private, 30 days), `documents` (private), `nas` (private), `system`.
   Secret files are excluded and tokens redacted whatever is configured.
 - **`mesh.yaml` `embed:` resources** — compute-pool workers (`kind: ollama`,

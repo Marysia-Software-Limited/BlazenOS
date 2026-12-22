@@ -131,10 +131,19 @@ class ComputePool(Generic[B, R]):
                 for w in self.workers]
 
     # -- work ----------------------------------------------------------------------
-    def call(self, fn: Callable[[Worker, B], R], item: B) -> R:
-        """Run one item on the best allowed worker, falling to the next on error."""
+    def call(self, fn: Callable[[Worker, B], R], item: B, *,
+             prefer: Callable[[Worker], bool] | None = None) -> R:
+        """Run one item on the best allowed worker, falling to the next on error.
+        ``prefer`` moves matching workers to the front (a latency-bound query
+        wants the always-on local GPU, not a node that may need a cold load).
+        Workers are checked lazily, so a query answered by the first one never
+        pays for probing the rest (``nvidia-smi``, a sleeping Mac)."""
         last: Exception | None = None
-        for w in self.available():
+        order = (sorted(self.workers, key=lambda w: not prefer(w)) if prefer
+                 else list(self.workers))
+        for w in order:
+            if not self.allowed(w):
+                continue
             try:
                 return fn(w, item)
             except Exception as exc:  # noqa: BLE001

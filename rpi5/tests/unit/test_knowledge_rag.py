@@ -119,7 +119,9 @@ def _vec(*hot: int, dim: int = 8) -> np.ndarray:
 
 
 def test_fts_query_is_safe():
-    assert fts_query('jak działa "bramka" OR x; DROP') == '"jak" OR "działa" OR "bramka" OR "drop"'
+    assert fts_query('jak działa "bramka" OR x; DROP') == '"jak" OR "dział"* OR "bramk"* OR "drop"'
+    # Long words match their inflections.
+    assert fts_query("przykładów komendy") == '"przykła"* OR "komen"*'
     assert fts_query("a b") == ""
 
 
@@ -401,3 +403,47 @@ def test_a_chunk_not_embedded_yet_is_found_by_its_words(tmp_path):
     hits = k.search("konfiguracja tunelu wireguard")
     assert hits and hits[0].path == str(late) and hits[0].cos is None
     assert hits[0].lex_rank == 0
+
+
+def test_a_question_uses_the_always_on_worker_and_probes_nothing_else():
+    from blazend.domains.knowledge.adapters.rpi5.embed import PoolEmbedder
+
+    probed: list[str] = []
+    busy_checks: list[str] = []
+    ws = [Worker("3090", "paul", "u2", "bge-m3", when="night", priority=90),
+          Worker("rachel", "rachel", "u3", "bge-m3", when="reachable", priority=80),
+          Worker("igpu", "paul", "u1", "bge-m3", when="always", priority=60)]
+    pool: ComputePool[Any, Any] = ComputePool(
+        ws, probe=lambda w: probed.append(w.name) or True,
+        gpu_busy=lambda w: busy_checks.append(w.name) or False,
+        clock=lambda: NOW.replace(hour=3))
+    used: list[str] = []
+
+    def fake(w: Worker, texts: Any) -> np.ndarray:
+        used.append(w.name)
+        return np.stack([_vec(0) for _ in texts])
+
+    emb = PoolEmbedder(pool, embed_fn=fake)
+    emb.embed_query("pytanie")
+    assert used == ["igpu"] and probed == ["igpu"] and busy_checks == []
+    # Bulk work at night still goes to the 3090 first.
+    used.clear()
+    emb.embed_many(["a"] * 4)
+    assert "3090" in used
+
+
+def test_system_snapshot_never_copies_jessicas_learning_reports(tmp_path, monkeypatch):
+    from blazend.domains.knowledge.adapters.rpi5 import system_state
+
+    monkeypatch.setattr(system_state, "_run", lambda *a, **k: "")
+    learn = tmp_path / "blazen" / "learning" / "reports"
+    learn.mkdir(parents=True)
+    (learn / "2026-12-21.md").write_text("## Digest lokalny\n- tematy: wakacje w górach\n")
+    other = tmp_path / "backups"
+    other.mkdir()
+    (other / "last.md").write_text("backup OK\n")
+    out = tmp_path / "system"
+    out.mkdir()
+    system_state.collect(out, report_dirs=[learn, other])
+    text = "".join(p.read_text() for p in out.glob("*.md"))
+    assert "wakacje" not in text and "backup OK" in text

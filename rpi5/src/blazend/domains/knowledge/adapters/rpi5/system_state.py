@@ -67,6 +67,12 @@ def _latest(dirs: list[Path], pattern: str, limit: int = 4000) -> str:
         return ""
 
 
+def _private_dir(d: Path) -> bool:
+    """Jessica's own learning output — never part of a shareable snapshot."""
+    parts = d.expanduser().resolve().parts
+    return "blazen" in parts and "learning" in parts
+
+
 def collect(out_dir: Path, *, now: datetime | None = None,
             report_dirs: list[Path] | None = None) -> list[Path]:
     """Write the snapshot files; returns what was written."""
@@ -111,9 +117,11 @@ def collect(out_dir: Path, *, now: datetime | None = None,
     docs["k3s.md"] = _section("Pody k3s (kubectl get pods -A)",
                               _run(["kubectl", "get", "pods", "-A", "-o", "wide"]))
 
-    rdirs = report_dirs or []
+    # Jessica's learning reports are NOT here: they hold the digest of heard
+    # speech and belong to the private `jessica` source.
+    rdirs = [d for d in (report_dirs or []) if not _private_dir(d)]
     docs["reports.md"] = "\n".join(filter(None, [
-        _section("Ostatni raport nauki Jessiki", _latest(rdirs, "*.md")),
+        *(_section(f"Ostatni raport: {d.name}", _latest([d], "*.md")) for d in rdirs),
         _section("Ostatni raport sys-sentinel",
                  _latest([Path("/var/log/sys-sentinel"), Path("/var/lib/sys-sentinel")],
                          "*report*")),

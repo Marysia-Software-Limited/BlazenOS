@@ -76,10 +76,24 @@ class Hit:
                 "cos": None if self.cos is None else round(self.cos, 4)}
 
 
+# Polish inflects heavily ("komenda/komendy/komend"): a long word is matched by
+# its stem-ish prefix. Short words stay exact (a prefix of 3 letters matches
+# half the corpus).
+STEM_MIN_LEN = 6
+STEM_KEEP = 5
+
+
+def _term(w: str) -> str:
+    if len(w) >= STEM_MIN_LEN:
+        return f'"{w[:max(STEM_KEEP, len(w) - 3)]}"*'
+    return f'"{w}"'
+
+
 def fts_query(text: str) -> str:
-    """Free text → a safe FTS5 OR-query of quoted words (no syntax injection)."""
+    """Free text → a safe FTS5 OR-query of quoted words (no syntax injection);
+    long words become prefix terms."""
     words = list(dict.fromkeys(w.lower() for w in _WORD.findall(text)))[:24]
-    return " OR ".join(f'"{w}"' for w in words)
+    return " OR ".join(_term(w) for w in words)
 
 
 class Store:
