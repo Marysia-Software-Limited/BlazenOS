@@ -465,6 +465,21 @@ def test_system_snapshot_never_copies_jessicas_learning_reports(tmp_path, monkey
     assert "wakacje" not in text and "backup OK" in text
 
 
+def test_dev_skips_python_envs_and_build_caches_whatever_their_name(tmp_path):
+    proj = tmp_path / "proj"
+    files = {
+        "src/a.py": "x", ".venv-xtts/lib/torch/b.py": "x", "env311/pyvenv.cfg": "home=/usr",
+        "env311/lib/c.py": "x", ".docker-target/CACHEDIR.TAG": "Signature",
+        ".docker-target/debug/d.rs": "x", "vendor/site-packages/e.py": "x",
+        "pkg/foo-1.0.dist-info/LICENSE.txt": "x",
+    }
+    for rel, text in files.items():
+        (proj / rel).parent.mkdir(parents=True, exist_ok=True)
+        (proj / rel).write_text(text)
+    dev = load_sources({"sources": {"dev": {"paths": [str(proj)]}}})[0]
+    assert [p.name for _r, p in iter_files(dev)] == ["a.py"]
+
+
 def test_nas_default_indexes_documents_only(tmp_path):
     cfg = yaml.safe_load((REPO / "configs" / "rag.yaml").read_text(encoding="utf-8"))
     nas_cfg = dict(cfg["sources"]["nas"], paths=[str(tmp_path)], enabled=True)

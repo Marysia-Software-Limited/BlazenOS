@@ -22,7 +22,8 @@ from blazend.domains.knowledge.core.chunker import kind_of
 from blazend.domains.knowledge.core.secrets import is_forbidden, root_forbidden
 
 DEFAULT_EXCLUDES = (
-    ".git", ".hg", ".svn", "target", "node_modules", ".venv", "venv", "__pycache__",
+    ".git", ".hg", ".svn", "target", "node_modules", ".venv*", "venv*", "__pycache__",
+    "site-packages", "dist-packages", "*.dist-info", "*.egg-info",
     ".mypy_cache", ".ruff_cache", ".pytest_cache", ".tox", "dist", "build", ".gradle",
     ".idea", ".next", ".dart_tool", "Pods", "DerivedData", "models", "vm-images",
     "*.min.js", "*.map", "*.lock", "package-lock.json", "pnpm-lock.yaml", "Cargo.lock",
@@ -75,6 +76,15 @@ def load_sources(cfg: Any) -> list[Source]:
     return out
 
 
+# A directory holding one of these is an environment or a build cache whatever it is
+# called (`.venv-xtts`, `env311`, a custom cargo target): third-party code, not ours.
+TOOL_DIR_MARKERS = ("pyvenv.cfg", "CACHEDIR.TAG")
+
+
+def _tool_dir(d: Path) -> bool:
+    return any((d / m).is_file() for m in TOOL_DIR_MARKERS)
+
+
 def _excluded(rel_parts: tuple[str, ...], rel: str, patterns: tuple[str, ...]) -> bool:
     for pat in patterns:
         if "/" in pat:
@@ -98,6 +108,8 @@ def iter_files(src: Source, *, now: float | None = None) -> Iterator[tuple[Path,
             for dn in dirnames:
                 rel = rel_dir / dn
                 if is_forbidden(rel / "x") or _excluded(rel.parts, rel.as_posix(), src.exclude):
+                    continue
+                if _tool_dir(d / dn):
                     continue
                 keep.append(dn)
             dirnames[:] = sorted(keep)

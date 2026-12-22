@@ -605,6 +605,9 @@ Full design: [`22-KNOWLEDGE-RAG.md`](22-KNOWLEDGE-RAG.md).
   folders; Jessica's learning reports are refused there — they are private). Defaults: `dev`, `jessica` (private),
   `heard` (private, 30 days), `documents` (private), `nas` (private), `system`.
   Secret files are excluded and tokens redacted whatever is configured.
+  `exclude` adds to a built-in list (VCS dirs, `target`, `node_modules`,
+  `.venv*`/`venv*`, `site-packages`, `*.dist-info`, `models`, …); any directory
+  holding `pyvenv.cfg` or `CACHEDIR.TAG` is skipped as well, whatever its name.
 - **`mesh.yaml` `embed:` resources** — compute-pool workers (`kind: ollama`,
   `url`, `model: bge-m3`, `when: always|night|reachable`, `priority`,
   `parallel`). `llm:` peers may carry `when` too (documentation only; the

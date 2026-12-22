@@ -42,7 +42,8 @@ index:
 
 # Each source: paths (roots), private, refresh (hourly | nightly), optional
 # include (name globs), exclude (name or path globs, added to the built-in
-# list: .git target node_modules venv models build …), max_kb (text files;
+# list: .git target node_modules .venv* venv* site-packages models build …;
+# any directory holding pyvenv.cfg or CACHEDIR.TAG is skipped too), max_kb (text files;
 # PDFs/office files may be 8×), max_age_days, collect (system).
 sources:
   dev:
