@@ -13,6 +13,8 @@ Environment=BLAZEN_MODELS_DIR=@MODELS_DIR@
 Environment=BLAZEN_CONFIG_ROOT=@CONFIG_ROOT@
 Environment=BLAZEN_MESH=@MESH_FILE@
 EnvironmentFile=-@ENV_FILE@
+# ANTHROPIC_API_KEY for the nightly Claude review (learning.yaml nightly.claude)
+EnvironmentFile=-@SECRETS_FILE@
 ExecStart=@VENV_BIN@/python -m blazend.domains.ai_orchestrator.adapters.rpi5.learning
 Nice=15
 IOSchedulingClass=idle
