@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import io
 import threading
+import time
 
 import numpy as np
 
@@ -19,8 +20,10 @@ def test_pump_ring_copies_new_frames_and_respects_the_cap(tmp_path):
     out = io.BytesIO()
     stop = threading.Event()
 
+    # The call audio must arrive AFTER pump_ring took its start position (it
+    # starts at "now"); pushing immediately raced it and was counted pre-call.
     feeder = threading.Thread(
-        target=lambda: (w.push(pcm[8000:]),), daemon=True)
+        target=lambda: (time.sleep(0.1), w.push(pcm[8000:])), daemon=True)
     feeder.start()
     pump_ring(reader, out, stop, seconds=0.5)
 
