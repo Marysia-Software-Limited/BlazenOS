@@ -463,13 +463,16 @@ def snapshot(learn: Path, day: str, files: Iterable[Path]) -> Path:
     """Copy the learned files as they are BEFORE tonight's changes."""
     dest = learn / "versions" / day
     dest.mkdir(parents=True, exist_ok=True)
-    manifest = {}
+    mpath = dest / "manifest.json"
+    manifest: dict[str, bool] = (json.loads(mpath.read_text(encoding="utf-8"))
+                                 if mpath.exists() else {})
     for f in files:
+        if f.name in manifest:
+            continue  # first snapshot of the night wins (state BEFORE the run)
         if f.is_file() and not (dest / f.name).exists():
             shutil.copy2(f, dest / f.name)
         manifest[f.name] = f.is_file()
-    if not (dest / "manifest.json").exists():
-        (dest / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+    mpath.write_text(json.dumps(manifest), encoding="utf-8")
     return dest
 
 
@@ -579,6 +582,11 @@ class Report:
     notes: list[str] = field(default_factory=list)
     dry_run: bool = False
     wake: WakeReport | None = None
+    # 2026-12-22: local digest of everything heard, the Claude step, RAG tuning
+    digest: dict[str, Any] | None = None
+    claude: dict[str, Any] | None = None
+    rag: dict[str, Any] | None = None
+    spend: dict[str, float] | None = None
 
     def summary_pl(self) -> str:
         """One spoken sentence for the morning (phase 5), numbers in words."""
@@ -598,6 +606,8 @@ class Report:
                 text += "."
         if wake:
             text += " Lepiej też rozpoznaję swoje imię."
+        if self.claude is not None and "budżet" in str(self.claude.get("status", "")):
+            text += " Budżet na Claude'a jest na razie wyczerpany."
         return text
 
     def summary_en(self) -> str:
@@ -611,6 +621,8 @@ class Report:
                                   "yesterday." if acc else "."))
         if self.wake is not None and self.wake.deployed:
             text += " I also recognise my name better."
+        if self.claude is not None and "budżet" in str(self.claude.get("status", "")):
+            text += " The Claude budget is used up for now."
         return text
 
     def to_json(self) -> dict[str, Any]:
@@ -623,6 +635,8 @@ class Report:
             "added": self.added, "lexicon_added": self.lexicon_added,
             "index_size": self.index_size, "notes": self.notes,
             "wake": vars(self.wake) if self.wake else None,
+            "digest": self.digest, "claude": self.claude, "rag": self.rag,
+            "spend": self.spend,
             "summary": self.summary_pl(),
             "summary_en": self.summary_en(),
         }
@@ -664,6 +678,47 @@ class Report:
                       + (" → WDROŻONY" if w.deployed else "")]
             if w.note:
                 lines.append(f"- {w.note}")
+        if self.digest is not None:
+            d = self.digest
+            lines += ["", "## Digest lokalny (wszystko, co słyszała — bez cytatów)",
+                      f"- segmenty właściciela: {d.get('owner_segments', 0)}, "
+                      f"paczek LLM: {d.get('batches', 0)}"]
+            for t in d.get("topics") or []:
+                earlier = t.get("earlier_days")
+                lines.append(f"- temat: {t.get('topic')}"
+                             + (f" (wcześniej w {earlier} dniach)" if earlier else ""))
+            lines += [f"- bez odpowiedzi: {u}" for u in d.get("unmet") or []]
+            lines += [f"- pomysł lokalny: {u}" for u in d.get("local_proposals") or []]
+        if self.claude is not None:
+            c = self.claude
+            lines += ["", "## Claude (ostatni krok nocy)",
+                      f"- status: {c.get('status')}; tur w historii: {c.get('turns', 0)}; "
+                      f"koszt: ${c.get('usd', 0):.3f}"]
+            if c.get("summary"):
+                lines.append(f"- podsumowanie: {c['summary']}")
+            lines += [f"- nauczone: {i} ← „{t}”" for i, t in c.get("examples") or []]
+            lines += [f"- odrzucone: {r}" for r in c.get("rejected") or []]
+            if c.get("proposals"):
+                lines += ["", "### Propozycje Claude (do decyzji właściciela)"]
+                lines += [f"- **{p.get('obszar', '')}**: {p.get('zmiana', '')} — "
+                          f"{p.get('powod', '')}" for p in c["proposals"]]
+        if self.rag is not None:
+            rg = self.rag
+            lines += ["", "## Baza wiedzy (RAG)"]
+            if "mrr_before" in rg:
+                lines.append(f"- pytań testowych: {rg.get('questions')}, MRR@10 "
+                             f"{rg.get('mrr_before')} → {rg.get('mrr_after')}, hit@5 "
+                             f"{rg.get('hit5_before')}"
+                             + (f"; nowe ustawienia: {rg['tuned']}" if rg.get("tuned") else ""))
+            elif rg.get("note"):
+                lines.append(f"- {rg['note']}")
+            if rg.get("index"):
+                lines.append(f"- indeks: {rg['index']}")
+        if self.spend is not None:
+            lines += ["", "## Budżet Claude",
+                      f"- dziś ${self.spend.get('today', 0):.2f}, w tym miesiącu "
+                      f"${self.spend.get('month', 0):.2f} z ${self.spend.get('monthly', 200):.0f}"
+                      f" (limit do dziś ${self.spend.get('cap_to_date', 0):.2f})"]
         if self.notes:
             lines += ["", "## Uwagi"] + [f"- {n}" for n in self.notes]
         lines += ["", f"_{self.summary_pl()}_", ""]

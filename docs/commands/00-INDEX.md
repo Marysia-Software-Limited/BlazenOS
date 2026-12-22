@@ -6,7 +6,7 @@ zrozumiałam”; rozmowę z LLM otwiera wyłącznie komenda `ai_query`
 („sprawdź …”). Plik generowany przez `scripts/gen-command-docs.py` —
 opisy edytuj w mapach DESC/ENGINE_COMMANDS tego skryptu.
 
-Komend: **102**.
+Komend: **103**.
 
 | Komenda | Opis |
 |---|---|
@@ -20,6 +20,7 @@ Komend: **102**.
 | [`cancel_change`](cancel_change.md) | Akcja: `cancel_pending`. |
 | [`chapter_next`](chapter_next.md) | Akcja: `media_transport`. |
 | [`chapter_prev`](chapter_prev.md) | Akcja: `media_transport`. |
+| [`claude_budget`](claude_budget.md) | Akcja: `tool_call`. |
 | [`cloud_kill_switch`](cloud_kill_switch.md) | Akcja: `mutate`. |
 | [`cloud_re_enable`](cloud_re_enable.md) | Akcja: `mutate`. |
 | [`daily_briefing`](daily_briefing.md) | Akcja: `tool_call`. |

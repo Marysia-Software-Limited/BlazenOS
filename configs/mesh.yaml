@@ -52,6 +52,12 @@ nodes:
         fleet: { kind: fleet, url: "http://192.168.50.102:7476/fleet/health" }
       media:             # shared audiobook library (XTTS renders) — nodes stream chapters + catalog.json
         audiobooks: { kind: http, url: "http://192.168.50.102:7477/" }
+      # Compute pool (2026-12-22, docs/22-KNOWLEDGE-RAG.md): embedding workers
+      # for the RAG. `when`: always | night (23-07 and the GPU idle) |
+      # reachable (probed). `priority` higher first, `parallel` = batches at once.
+      embed:
+        rtx3090-bge-m3: { kind: ollama, url: "http://127.0.0.1:11434", model: bge-m3, when: night, priority: 90, parallel: 3 }
+        igpu-bge-m3:    { kind: ollama, url: "http://127.0.0.1:11435", model: bge-m3, when: always, priority: 60 }
 
   rachel:                # macOS Apple-Silicon desktop node
     role: desktop
@@ -65,6 +71,11 @@ nodes:
         # Deep tier: the flagship Polish brain the 24 GB GPU can't host (~5.5 tok/s,
         # submit-and-wait — recommend / open_qa). ~42 GB resident; org.blazen.mlx-deep.
         mlx-qwen72b: { kind: openai, url: "http://192.168.50.186:11436", model: "mlx-community/Qwen2.5-72B-Instruct-4bit" }
+      # Compute node when awake (2026-12-22): Ollama on the Tailscale address
+      # (LaunchAgent pl.blazen.ollama) — embeddings + a local model for turns
+      # whose RAG evidence is private.
+      embed:
+        rachel-bge-m3: { kind: ollama, url: "http://100.81.130.35:11434", model: bge-m3, when: reachable, priority: 80, parallel: 2 }
       tts:
         apple-zosia-enhanced: { kind: apple, local: true, voice: "Zosia (Enhanced)" }
       fabric:

@@ -54,8 +54,24 @@ authenticated LLM gateway over Tailscale (see `docs/07-CONFIGURATION.md`).
 |--------------------------|------------|
 | The spoken question (transcript) of a plain conversation turn | Audio of any kind, voice-ID embeddings |
 | The conversation prompt (persona, the owner's chosen name) | Voice commands and the command decision (Bocian, on-device) |
-| The last few conversation turns | The "heard" archive and the nightly learning review |
+| The last few conversation turns | The "heard" archive (the nightly Claude step gets only what was said *to* Jessica — see 2026-12-22 below) |
 | Matching notes — **only** if `embeddings.yaml share_with_cloud: true` (default off) | Anything while paul or the keys are unavailable — Bocian / Bielik answer instead |
+
+### Extended 2026-12-22: knowledge passages and the nightly Claude review
+
+Owner decisions: paul's resources become a knowledge base (RAG), and Claude
+reviews each day at the end of the night — within a budget of $200/month
+(~$2/day). What may leave paul:
+
+| Sent to Claude / ChatGPT | Never sent |
+|--------------------------|------------|
+| With a conversation question: passages from **shareable** sources — `~/dev` code and docs, redacted system state | Passages from **private** sources — Jessica's memory (notes, conversations), `heard` transcripts, `~/Documents`, the NAS. A question whose best passage is private is answered **locally only** |
+| Nightly (one Batches request, deleted after reading): the day's history of what was said **to** Jessica — utterances, intents, her replies, outcomes; the local review verdicts; the night report | Transcripts of household speech not addressed to Jessica — those are read only by a **local** model, which writes a quote-free digest (topics, unmet requests); the digest is sent |
+| Nightly: up to 10 shareable passages relevant to the day's failures, ~12 shareable chunks to write retrieval test questions for | Secret files (never indexed) and tokens (redacted before storage) |
+
+Every Claude call is metered (`llm.yaml budget`); over the allowance Claude is
+skipped. Removing `ANTHROPIC_API_KEY` stops both the daytime and the nightly
+Claude use; `learning.yaml nightly.claude.enabled: false` stops only the night.
 
 Asked "skąd to wiesz", Jessica must say honestly which engine answered (the
 reply meta carries `engine`). Removing the keys from paul's `secrets.env` turns

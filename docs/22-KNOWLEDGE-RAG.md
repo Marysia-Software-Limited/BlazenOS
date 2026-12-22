@@ -1,0 +1,136 @@
+# 22 — Knowledge base (RAG), compute pool, nightly Claude review
+
+> Status: live on `paul` since 2026-12-22 (owner decision). Off in the
+> appliance default (`configs/rag.yaml enabled: false`) — the Pi has no
+> compute pool; jessica-ts reaches the knowledge base through paul's gateway.
+
+## 1. What it is
+
+Every resource of `paul` (and later of other nodes) becomes one searchable
+knowledge base for Jessica **and any other project**:
+
+| Source | What | Private | Refresh |
+|---|---|---|---|
+| `dev` | `~/dev` code + docs (upstream clones such as `vllm`, `redox` excluded) | no | nightly |
+| `jessica` | Jessica's memory: notes, voice memos, conversations, learning reports | **yes** | hourly |
+| `heard` | transcripts of everything heard (rolling 30 days) | **yes** | nightly |
+| `documents` | `~/Documents` (text, PDF via `pdftotext`, DOCX/ODT) | **yes** | nightly |
+| `nas` | `/data` (the archive disk) when mounted | **yes** | nightly |
+| `system` | hourly snapshot: failed units, Jessica units, journal error summary, k3s pods, disks, GPUs, night-job reports | no (redacted) | hourly |
+
+**Private = local models only.** A private passage never reaches Claude or
+ChatGPT. When the best passage for a question is private, the turn skips the
+cloud backends entirely and is answered by the local chain
+(rachel's Bielik 11B → Bocian → Bielik on the 780M).
+
+**Secrets are never indexed.** `.ssh`, `.gnupg`, `secrets.env`, `*.env`,
+`*.pem`, `*.key`, kubeconfigs, `~/.config`, `~/.claude*`, browser profiles …
+are hard-excluded (`knowledge/core/secrets.py`, not configurable), and
+token-shaped strings in indexed text are replaced by `[REDACTED]` *before*
+storage.
+
+## 2. How it works
+
+```
+files ─▶ read (text/PDF/office) ─▶ redact ─▶ chunk (~600 tok, heading-aware)
+      ─▶ SQLite rag.db (chunks + FTS5) ─▶ bge-m3 vectors via the compute pool
+      ─▶ vectors/<source>.npy (memory-mapped by every reader)
+
+question ─▶ BM25 (FTS5) + cosine ─▶ reciprocal-rank fusion ─▶ floor ─▶ top-k
+         ─▶ local prompt block (all) / cloud prompt block (shareable only)
+```
+
+* Store: `~/.local/share/blazen/rag/` (`rag.db`, `vectors/`, `system/`,
+  `eval/questions.jsonl`, `tuning.json`, `last-index.json`).
+* Indexing is incremental (mtime/size); an unchanged chunk keeps its vector;
+  a huge first index spreads over nights (`index.max_chunks_per_run`).
+* A voice turn waits at most `search.budget_ms` (400 ms) for the RAG, then
+  answers without it. Commands and the fast path never query it.
+
+## 3. Compute pool
+
+`knowledge/core/compute_pool.py` — workers are mesh resources (`mesh.yaml`,
+category `embed` for embeddings, `llm` for models) with a `when` policy:
+
+| Worker | `when` | Meaning |
+|---|---|---|
+| RTX 3090 (`rtx3090-bge-m3`) | `night` | 23:00–07:00 **and** GPU utilisation < 20 % — by day the 3090 is the owner's |
+| 780M iGPU (`igpu-bge-m3`) | `always` | Jessica's dedicated GPU |
+| rachel M3 Max (`rachel-bge-m3`, `rachel-bielik-11b`) | `reachable` | used whenever the Mac is awake (1.5 s probe, cached 60 s) |
+
+Bulk embedding is spread over **all** allowed workers at once (work-stealing
+threads; a failed batch moves to another worker). A new machine joins with one
+mesh entry — install Ollama, pull `bge-m3`, add:
+
+```yaml
+  newnode:
+    host: 100.x.y.z
+    resources:
+      embed:
+        newnode-bge-m3: { kind: ollama, url: "http://100.x.y.z:11434", model: bge-m3, when: reachable }
+```
+
+rachel: Ollama in `~/Applications/ollama`, LaunchAgent `pl.blazen.ollama`,
+listening on its Tailscale address only (`100.81.130.35:11434`).
+
+## 4. Using it
+
+```sh
+blazen-rag plan                          # files/chunks/time per source (dry run)
+blazen-rag index [--source dev] [--refresh hourly]
+blazen-rag search "jak działa bramka LLM" [--no-private] [--json]
+blazen-rag status                        # sizes + which workers are allowed now
+```
+
+(`blazen-rag` = `python -m blazend.domains.knowledge.adapters.rpi5`.)
+
+Other projects call the gateway (Bearer `BLAZEN_GATEWAY_TOKEN`):
+
+```sh
+curl -s http://100.87.206.37:18100/v1/rag/search -H "Authorization: Bearer $T" \
+  -d '{"query": "k3s certificate rotation", "top_k": 5}'
+```
+
+Private sources are returned only with `"include_private": true`.
+`jessica-chat` (jessica-ts, mobile clients) gets the same passages
+automatically, with the same private/cloud split.
+
+## 5. Nightly: local first, Claude last
+
+`blazend-self-improve` (02:00) after its existing steps:
+
+1. **Local digest** — the first *local* backend of the open_qa chain reads
+   everything heard (owner voice) in batches and writes
+   `learning/digest/<day>.json`: topics (with how many earlier days the `heard`
+   index saw them), unmet requests, ideas. No quotes: any entry repeating 5+
+   consecutive words of a transcript is dropped.
+2. **Claude** (`learning.yaml nightly.claude`) — one **Message Batches**
+   request (half price; the batch is deleted right after reading) with the
+   day's history of what was said **to** Jessica, the Bocian verdicts, the
+   digest, the night report and up to 10 **shareable** passages relevant to
+   the failures. Structured JSON back:
+   * command examples — kept only if the real regex triggers accept Claude's
+     sentence (same gate as the Bocian review), snapshotted, `--rollback`-able;
+   * retrieval test questions for ~12 random shareable chunks;
+   * proposals for the owner (report only, never applied).
+3. **RAG tuning** — MRR@10 / hit@5 over the accumulated test questions for a
+   small grid of fusion weights; the best is kept only if it beats the
+   current one; the cosine floor is set to pass 90 % of correct hits
+   (bounded). Written to `rag/tuning.json`, rolled back with the night.
+
+Index timers: `blazen-rag-index-hourly.timer` (jessica, system — on the 780M
+or rachel) and `blazen-rag-index-nightly.timer` at 03:00 (all sources,
+3090 + 780M + rachel together; stops cleanly at 07:00 with `--until`). Both
+skip themselves (`ExecCondition`) while `rag.yaml enabled` is false.
+
+## 6. Claude budget
+
+`llm.yaml budget` (paul): **$200/month, about $2/day on average.**
+Every Claude call (gateway, brain, night) records its tokens and dollars in
+`~/.local/share/blazen/cloud-spend.jsonl`. Month-to-date spend may not pass
+`daily_avg_usd × day + headroom_usd` (never `monthly_usd`); daytime calls keep
+`night_reserve_usd` ($0.60) for the nightly review. Over the allowance, Claude
+is skipped — ChatGPT and the local models answer — and the night shrinks its
+request (fewer output tokens, then fewer successful turns; failures stay) or
+skips it, saying so in the report and the morning summary. Ask Jessica
+„ile wydałaś na Claude'a?" for the numbers.

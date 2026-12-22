@@ -1,0 +1,87 @@
+# /etc/blazen/rag.yaml
+#
+# Knowledge base (RAG) over a host's resources — 2026-12-22. Code, docs,
+# Jessica's memory, documents and system state are cut into chunks, indexed
+# twice (SQLite FTS5 + bge-m3 vectors through the compute pool, see
+# mesh.yaml `embed`), and searched hybrid for Jessica's open questions, for the
+# gateway's `jessica-chat` (jessica-ts) and for any project via
+# `POST /v1/rag/search` or the `blazen-rag` CLI. See docs/22-KNOWLEDGE-RAG.md.
+#
+# PRIVACY: a source marked `private: true` is answered from by LOCAL models
+# only — its passages never reach Claude/ChatGPT, and a question whose best
+# passage is private skips the cloud backends altogether. Secret files
+# (.ssh, .gnupg, secrets.env, *.env, *.pem, *.key, kubeconfigs, ~/.config,
+# ~/.claude …) are never read, whatever is listed here, and token-shaped
+# strings are redacted before anything is stored.
+#
+# OFF in the appliance default (the Pi has no GPU pool); paul enables it in
+# ~/.config/blazen/rag.yaml.
+version: 1
+
+enabled: false
+store: ""                    # '' = <state>/rag (paul: ~/.local/share/blazen/rag)
+
+embed:
+  category: embed            # mesh.yaml resource category of the embedding workers
+  batch: 32
+  night: "23-07"             # window for `when: night` workers (the 3090)
+
+search:
+  top_k: 6
+  max_chars: 2400            # prompt budget for the passages (~600 tokens)
+  min_cos: 0.45              # bge-m3 cosine floor (tuned nightly within bounds)
+  w_vec: 1.0                 # reciprocal-rank-fusion weights (tuned nightly)
+  w_fts: 1.0
+  k_rrf: 60
+  pool_n: 50                 # candidates each ranker contributes
+  budget_ms: 400             # a voice turn waits at most this long for the RAG
+
+index:
+  chunk_chars: 2400
+  max_chunks_per_run: 200000 # a huge first index finishes over several nights
+
+# Each source: paths (roots), private, refresh (hourly | nightly), optional
+# include (name globs), exclude (name or path globs, added to the built-in
+# list: .git target node_modules venv models build …), max_kb (text files;
+# PDFs/office files may be 8×), max_age_days, collect (system).
+sources:
+  dev:
+    enabled: false
+    paths: [~/dev]
+    private: false
+    refresh: nightly
+    exclude: [vllm, redox, redox-images, "*.svg", "*.csv", "*.log", "fixtures"]
+  jessica:
+    enabled: false
+    paths: [$BLAZEN_DATA_DIR, ~/.local/share/blazen/learning/reports,
+            ~/.local/share/blazen/learning/conversations]
+    private: true
+    refresh: hourly
+    include: ["*.json", "*.jsonl", "*.md", "*.txt"]
+    exclude: [clips, speaker, "note_embeddings.json", "progress.json"]
+  heard:
+    enabled: false
+    paths: [~/.local/share/blazen/heard]
+    private: true
+    refresh: nightly
+    include: ["transcripts.jsonl"]
+    max_age_days: 30
+  documents:
+    enabled: false
+    paths: [~/Documents]
+    private: true
+    refresh: nightly
+    max_kb: 2048
+  nas:
+    enabled: false
+    paths: [/data]
+    private: true
+    refresh: nightly
+    max_kb: 2048
+  system:
+    enabled: false
+    paths: [~/.local/share/blazen/rag/system]
+    private: false
+    refresh: hourly
+    collect: system
+    report_dirs: [~/.local/share/blazen/learning/reports]

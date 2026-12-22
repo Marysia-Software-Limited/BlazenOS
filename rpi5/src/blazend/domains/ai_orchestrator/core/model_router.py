@@ -125,6 +125,9 @@ class ModelRouter:
         routing = (conf.get("routing", {}) or {}) if hasattr(conf, "get") else {}
         self._tasks: dict[str, list[str]] = routing.get("tasks", {}) or _DEFAULT_TASKS
         self._backend_cfg: dict[str, dict[str, Any]] = routing.get("backends", {}) or {}
+        # Owner's Claude budget (2026-12-22): when llm.yaml has a ``budget``
+        # block, the claude backend checks + records spend (cloud_budget.py).
+        self._budget_cfg = conf if hasattr(conf, "get") and conf.get("budget") else None
         self._single_local = bool(routing.get("single_local_model", True))
         self._probe_ttl = float(routing.get("ollama_probe_ttl_s", 30))
         # Where a plain conversation reply comes from (2026-12-21): the command
@@ -220,7 +223,14 @@ class ModelRouter:
                 )
 
                 cap = self._backend_entry(name).get("max_tokens", 512)
-                inst = AnthropicLlm(max_tokens=int(cap))
+                budget = None
+                if self._budget_cfg is not None:
+                    from blazend.domains.ai_orchestrator.core.cloud_budget import (  # noqa: PLC0415
+                        CloudBudget,
+                    )
+
+                    budget = CloudBudget.from_config(self._budget_cfg)
+                inst = AnthropicLlm(max_tokens=int(cap), budget=budget)
             elif name in _LOCAL:
                 inst = self._local_factory(self._model_name(name))
             else:
@@ -280,11 +290,15 @@ class ModelRouter:
         self._active_local = name
 
     # -- public ------------------------------------------------------------
-    def route(self, task: Task | str) -> Iterator[tuple[str, Llm]]:
+    def route(self, task: Task | str, *, local_only: bool = False) -> Iterator[tuple[str, Llm]]:
         """Yield ``(name, backend)`` for the available backends of ``task`` in
-        configured order, so the caller can try each and log which answered."""
+        configured order, so the caller can try each and log which answered.
+        ``local_only`` drops every cloud backend (a turn whose evidence is the
+        owner's private notes/documents — RAG privacy rule, 2026-12-22)."""
         key = task.value if isinstance(task, Task) else str(task)
         for name in self._tasks.get(key, []):
+            if local_only and self.is_cloud(name):
+                continue
             inst = self._build(name)
             if inst is None or not self._available(name, inst):
                 continue

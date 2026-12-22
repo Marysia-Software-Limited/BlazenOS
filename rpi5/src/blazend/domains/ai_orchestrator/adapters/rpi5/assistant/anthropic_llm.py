@@ -43,6 +43,8 @@ class AnthropicLlm:
         max_tokens: int = 512,
         timeout: float = 60.0,
         client: Any = None,
+        budget: Any = None,
+        purpose: str = "day",
     ) -> None:
         self.api_key = (
             api_key if api_key is not None else os.environ.get("ANTHROPIC_API_KEY", "")
@@ -52,11 +54,17 @@ class AnthropicLlm:
         self.max_tokens = max_tokens
         self.timeout = timeout
         self._client = client  # injected in tests; built lazily otherwise
+        # Owner's Claude budget (cloud_budget.CloudBudget, 2026-12-22): skipped
+        # when the allowance is used up; every answered call is recorded.
+        self.budget = budget
+        self.purpose = purpose
 
     @property
     def available(self) -> bool:
-        """True when a call can be made (key present). No network probe."""
-        return bool(self.api_key) or self._client is not None
+        """True when a call can be made (key present, budget left). No network probe."""
+        if not (bool(self.api_key) or self._client is not None):
+            return False
+        return self.budget is None or bool(self.budget.allows(self.purpose))
 
     def _sdk(self) -> Any:
         if self._client is None:
@@ -86,7 +94,7 @@ class AnthropicLlm:
         history: Sequence[tuple[str, str]] | None = None,
     ) -> str:
         if not self.available:
-            raise AnthropicError("ANTHROPIC_API_KEY is not set")
+            raise AnthropicError("ANTHROPIC_API_KEY is not set or the Claude budget is used up")
         kwargs: dict[str, Any] = {
             "model": self.model,
             "max_tokens": self.max_tokens,
@@ -103,6 +111,12 @@ class AnthropicLlm:
             raise
         except Exception as exc:  # noqa: BLE001 — any SDK/API error → next backend
             raise AnthropicError(f"claude call failed: {type(exc).__name__}: {exc}") from exc
+        if self.budget is not None and getattr(resp, "usage", None) is not None:
+            try:
+                self.budget.record(self.purpose, str(getattr(resp, "model", "") or self.model),
+                                   resp.usage, who="chat")
+            except OSError:
+                pass  # a ledger write failure must not cost the answer
         if getattr(resp, "stop_reason", None) == "refusal":
             raise AnthropicError("claude declined the request")
         text = "".join(

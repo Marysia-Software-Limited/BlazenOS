@@ -561,7 +561,7 @@ cloud. The split:
 |------|----------------------|
 | Voice commands (regex, by meaning, or the LLM's `POLECENIE:` decision) | **Bocian-S on paul** (on-device); Bielik 1.5B on a Pi when paul is unreachable |
 | A plain conversation reply | **Claude → ChatGPT → Bocian-S** (first that answers) |
-| Nightly learning (review of everything heard) | **local only** (`Task.COMMAND`, never a cloud backend) |
+| Nightly learning (review of everything heard) | **local** (`Task.COMMAND`); since 2026-12-22 one Claude batch at the end over what was said *to* Jessica (see below) |
 
 Keys: `secrets.env` `ANTHROPIC_API_KEY` (Claude), `OPENAI_API_KEY` (ChatGPT) —
 on paul only. Missing keys simply drop those backends from the chain.
@@ -589,6 +589,45 @@ on paul only. Missing keys simply drop those backends from the chain.
   `model: jessica-command` / `jessica-chat`, `token_env: BLAZEN_GATEWAY_TOKEN`),
   tasks `command: [paul-command, bielik-1.5b]`, `open_qa: [paul-chat,
   bielik-1.5b]`, `chat_task: open_qa`, and `paul-chat: {cloud: true}`.
+
+### Knowledge base, compute pool, Claude budget (2026-12-22)
+
+Full design: [`22-KNOWLEDGE-RAG.md`](22-KNOWLEDGE-RAG.md).
+
+- **`rag.yaml`** (new; `enabled: false` by default, paul site override on):
+  `store` (`''` = `<state>/rag`), `embed: {category: embed, batch, night:
+  "23-07"}`, `search: {top_k: 6, max_chars: 2400, min_cos: 0.45, w_vec, w_fts,
+  k_rrf, pool_n, budget_ms: 400}` (`min_cos`/`w_vec`/`w_fts`/`top_k` are
+  re-tuned nightly into `<rag>/tuning.json`, within fixed bounds), `index:
+  {chunk_chars, max_chunks_per_run}`, and `sources.<name>: {enabled, paths,
+  private, refresh: hourly|nightly, include, exclude, max_kb, max_age_days,
+  collect: system, report_dirs}`. Defaults: `dev`, `jessica` (private),
+  `heard` (private, 30 days), `documents` (private), `nas` (private), `system`.
+  Secret files are excluded and tokens redacted whatever is configured.
+- **`mesh.yaml` `embed:` resources** — compute-pool workers (`kind: ollama`,
+  `url`, `model: bge-m3`, `when: always|night|reachable`, `priority`,
+  `parallel`). `llm:` peers may carry `when` too (documentation only; the
+  router probes them).
+- **`llm.yaml budget`** (paul): `{monthly_usd: 200, daily_avg_usd: 2.0,
+  headroom_usd: 2.0, night_reserve_usd: 0.6, ledger: '', prices: {}}` — every
+  Claude call is checked and recorded (`<state>/cloud-spend.jsonl`); over the
+  allowance the `claude` backend is skipped. No `budget` block = no metering
+  (the Pi; paul spends for it).
+- **`llm.yaml` open_qa on paul**: `[claude, gpt-5.5, rachel-bielik-11b,
+  bocian-s, ollama-11b]`. A turn whose best RAG passage is private uses only
+  the non-cloud members.
+- **`learning.yaml nightly.claude`** — `{enabled: false, model:
+  claude-opus-5-5, effort: high, max_tokens: 16000, min_tokens: 6000,
+  max_usd_per_night: 0.6, max_history: 400, passages: 10, eval_chunks: 12}`:
+  the last step of the night (local digest first). Needs `ANTHROPIC_API_KEY`.
+- **Gateway**: `POST /v1/rag/search {query, top_k?, sources?,
+  include_private?}` (Bearer token); `jessica-chat` answers carry
+  `x_sources`.
+- **Brain**: chat turns are appended to
+  `<state>/learning/conversations/<day>.jsonl` (the day's history for the
+  nightly review; indexed into the private `jessica` source).
+- **Voice**: „ile wydałaś na Claude'a?" (`claude_budget`, tool
+  `cloud.budget`) — month-to-date / today / left.
 
 ## Internet info — weather + news
 

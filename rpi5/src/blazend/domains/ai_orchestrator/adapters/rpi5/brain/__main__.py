@@ -16,9 +16,12 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import json
 import logging
+import os
 from datetime import datetime
 from pathlib import Path
+from typing import Any
 
 from blazend.config import load
 from blazend.domains.ai_orchestrator.adapters.rpi5.assistant.context_wiring import (
@@ -217,6 +220,8 @@ async def serve(
                                                   "negative_reaction"):
                     log.info("reply (%s/%s): %s", reply.language, reply.action, reply.text)
                     await pub.publish(_reply_envelope(reply))
+                    if reply.text and reply.action != "asleep":
+                        log_conversation(text, reply, env.data)
     finally:
         stop.set()
         ticker.cancel()
@@ -280,7 +285,50 @@ async def run(mock: bool) -> None:
         notes_include_voice=wiring.include_voice,
         notes_share_with_cloud=wiring.share_with_cloud,
         commands=commands,
+        knowledge=_knowledge(),
     ))
+
+
+def _state_root() -> Path:
+    data = os.environ.get("BLAZEN_DATA_DIR")
+    return Path(data).parent if data else Path("/var/lib/blazen")
+
+
+def log_conversation(text: str, reply: Reply, meta: dict[str, Any], *,
+                     root: Path | None = None, now: datetime | None = None) -> None:
+    """Append one chat turn to ``learning/conversations/<day>.jsonl`` (2026-12-22):
+    the day's history of what was said TO Jessica and what she answered — read
+    by the nightly review (local models, then Claude at the end) and indexed
+    into the private ``jessica`` RAG source. Best-effort, never raises."""
+    try:
+        now = now or datetime.now()
+        d = (root or _state_root()) / "learning" / "conversations"
+        d.mkdir(parents=True, exist_ok=True)
+        row = {"ts": now.isoformat(timespec="seconds"), "text": text,
+               "reply": reply.text, "action": reply.action, "lang": reply.language,
+               "engine": reply.data.get("engine", ""),
+               "sources": reply.data.get("sources", []),
+               "speaker_owner": meta.get("speaker_owner"),
+               "speaker_sim": meta.get("speaker_sim")}
+        with (d / f"{now:%Y-%m-%d}.jsonl").open("a", encoding="utf-8") as f:
+            f.write(json.dumps(row, ensure_ascii=False) + "\n")
+    except Exception as e:  # noqa: BLE001
+        log.debug("conversation log write failed: %s", e)
+
+
+def _knowledge() -> object | None:
+    """rag.yaml (2026-12-22): paul's knowledge base for open questions, or None."""
+    try:
+        if not bool(load("rag").get("enabled", False)):
+            return None
+        from blazend.domains.knowledge.adapters.rpi5.knowledge import Knowledge
+
+        k = Knowledge()
+        log.info("knowledge base: %s (%d sources)", k.root, len(k.sources))
+        return k
+    except Exception as e:  # noqa: BLE001 — never block the brain on this
+        log.warning("knowledge base unavailable (%s) — answering without it", e)
+        return None
 
 
 def _command_rag(embedder: object | None) -> object | None:

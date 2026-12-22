@@ -392,8 +392,13 @@ class Assistant:
         notes_include_voice: bool = True,
         notes_share_with_cloud: bool = False,
         commands: Any = None,
+        knowledge: Any = None,
     ):
         self.memory = memory or MemoryStore()
+        # paul-wide knowledge base (RAG, 2026-12-22): passages for OPEN
+        # questions only — commands and the fast path never query it. Private
+        # passages reach local models only; private best evidence → local chain.
+        self.knowledge = knowledge
         self.gemini = gemini or GeminiClient()
         # On-device LLM for freeform chat. Defaults to None so unit tests stay
         # offline/deterministic; the runner injects a real LocalLlm().
@@ -1223,13 +1228,20 @@ class Assistant:
         # on-device and LAN-mesh backends always get it.
         system_local = system + self._notes_context(text, lang)
         system_cloud = system_local if self._notes_share_with_cloud else system
+        kctx = self._knowledge(text, lang) if task == Task.OPEN_QA else None
+        if kctx is not None:
+            system_local += kctx.local
+            system_cloud += kctx.cloud
         # Router path (production): try each available backend for this task in the
         # configured order — COMMAND→1.5B, RECOMMEND→4.5B, OPEN_QA→gpt-5.5, all
         # preferring the 11B-Ollama when reachable. Falls through to Gemini/canned.
         if self.router is not None:
             reply = self._route_chat(text, system_local, system_cloud, lang, task,
-                                     on_sentence, on_token, hist=hist)
+                                     on_sentence, on_token, hist=hist,
+                                     local_only=bool(kctx and kctx.local_only))
             if reply is not None:
+                if kctx is not None:
+                    reply.data["sources"] = kctx.sources
                 return reply
         else:
             # Legacy single-backend chain (unit tests inject llm/openai directly,
@@ -1260,6 +1272,30 @@ class Assistant:
             msg("chat.needs_key", lang),
             lang, "chat", {"needs_key": True},
         )
+
+    def _knowledge(self, text: str, lang: str) -> Any:
+        """RAG context for an open question, or ``None`` (off / nothing found)."""
+        if self.knowledge is None:
+            return None
+        try:
+            ctx = self.knowledge.context_for(
+                text, header=msg("prompts.knowledge_context.header", lang))
+        except Exception as e:  # noqa: BLE001 — knowledge must never break a turn
+            log.warning("knowledge context failed: %s", e)
+            return None
+        if not getattr(ctx, "hits", None):
+            return None
+        log.info("knowledge: %d passage(s)%s — %s", len(ctx.hits),
+                 " (private → local only)" if ctx.local_only else "",
+                 ", ".join(ctx.sources[:4]))
+        return ctx
+
+    def _routes(self, task: Task, local_only: bool) -> Any:
+        """Router chain for ``task``; ``local_only`` drops cloud backends (the
+        kwarg is passed only when set, so router fakes without it keep working)."""
+        if local_only:
+            return self.router.route(task, local_only=True)  # type: ignore[union-attr]
+        return self.router.route(task)  # type: ignore[union-attr]
 
     def _is_cloud(self, name: str) -> bool:
         """Engine names that send the turn off-site (the notes block is
@@ -1296,8 +1332,14 @@ class Assistant:
             system += msg("prompts.chat.user_name", lang, name=name)
         system_local = system + self._notes_context(text, lang)
         system_cloud = system_local if self._notes_share_with_cloud else system
-        for engine, backend in self.router.route(task):  # type: ignore[union-attr]
-            if engine == decided_by:
+        kctx = self._knowledge(text, lang)
+        if kctx is not None:
+            system_local += kctx.local
+            system_cloud += kctx.cloud
+        for engine, backend in self._routes(task, bool(kctx and kctx.local_only)):
+            # The command-mode reply had no knowledge passages: with passages,
+            # even the deciding backend is asked again (now with them).
+            if engine == decided_by and kctx is None:
                 break
             sys_for = system_cloud if self._is_cloud(engine) else system_local
             try:
@@ -1309,8 +1351,11 @@ class Assistant:
                 log.info("chat via %s unusable — trying next", engine)
                 continue
             log.info("chat answered by %s (decided by %s)", engine, decided_by)
-            return Reply(answer, lang, "chat", {
-                "engine": engine, "task": task.value, "decided_by": decided_by})
+            data: dict[str, Any] = {
+                "engine": engine, "task": task.value, "decided_by": decided_by}
+            if kctx is not None:
+                data["sources"] = kctx.sources
+            return Reply(answer, lang, "chat", data)
         return decided
 
     def _route_chat(
@@ -1323,13 +1368,14 @@ class Assistant:
         on_sentence: OnSentence | None,
         on_token: OnToken | None,
         hist: dict[str, list[tuple[str, str]]] | None = None,
+        local_only: bool = False,
     ) -> Reply | None:
         """Try each available backend for ``task`` in order; return the first
         success, or ``None`` so ``_chat`` falls through to Gemini/canned. A
         backend that fails BEFORE emitting anything is skipped for the next.
         Cloud engines get ``system_cloud`` (the memory block withheld unless
         `share_with_cloud`); everything on-device/LAN gets ``system``."""
-        for name, backend in self.router.route(task):  # type: ignore[union-attr]
+        for name, backend in self._routes(task, local_only):
             sys_for = system_cloud if self._is_cloud(name) else system
             try:
                 if on_sentence is not None:

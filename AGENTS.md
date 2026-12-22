@@ -21,7 +21,13 @@ tool-specific operational notes; when they disagree with this file, the
    conversation* with Claude → ChatGPT before Bocian, for every client.
    Voice commands, ASR, wake, TTS and the nightly learning stay on-device,
    and every client keeps a working on-device fallback (CPU path is the
-   contract). See `docs/product/08-PRIVACY-AND-CLOUD.md`.
+   contract). **Extended 2026-12-22:** shareable RAG passages (code, docs,
+   system state — never private sources) may ride along with a cloud
+   question, and the nightly learning ends with ONE Claude batch over the
+   day's history of what was said *to* Jessica (the digest of everything
+   heard is made locally, without quotes); every Claude call is metered
+   against the owner's budget (`llm.yaml budget`, $200/month). See
+   `docs/product/08-PRIVACY-AND-CLOUD.md` and `docs/22-KNOWLEDGE-RAG.md`.
 3. **SSH is on by default** — pubkey-only and fail-closed (no key or
    password ships; the operator provisions a key). It complements the voice
    path for advanced admin (e.g., changing Wi-Fi SSID, recovering the image)

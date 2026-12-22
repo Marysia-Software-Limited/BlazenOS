@@ -1,0 +1,24 @@
+id: 23-pl-claude-budget
+language: pl
+description: |
+  Budżet Claude'a (llm.yaml budget, 2026-12-22): użytkownik bez ekranu pyta,
+  ile Dżesika wydała na Claude'a. Obraz urządzenia nie ma budżetu (wydaje
+  paul), więc mówi, że liczy to paul. Engine: cpu.
+tags: [budget, cloud, pl]
+synth_voice: pl_PL-gosia-medium
+preconditions:
+  llm.active_engine: cpu
+turns:
+  - user: "hej Jessico"
+    expect:
+      wake_acknowledged: true
+      detected_language: pl
+
+  - user: "ile wydałaś na claude'a"
+    expect:
+      assistant_intent_matches:
+        intent: claude_budget
+      assistant_says_contains: "paul"
+      assistant_language: pl
+postconditions:
+  no_unit_restarts: true

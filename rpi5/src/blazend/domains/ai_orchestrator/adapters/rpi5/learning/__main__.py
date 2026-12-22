@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import argparse
 import fcntl
+import json
 import logging
 import os
 import subprocess
@@ -120,6 +121,108 @@ def _deps(state: Path, whisper: WhisperHttp | None) -> Deps:
                 chat=chat, whisper=whisper, voice=voice)
 
 
+def _marker(learn: Path) -> dict[str, Any]:
+    f = learn / "self-improve-state.json"
+    try:
+        d = json.loads(f.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return d if isinstance(d, dict) else {}
+
+
+def _local_chat() -> Any:
+    """The first LOCAL backend of the open-question chain (rachel's Bielik 11B,
+    Bocian, …) — the digest of everything heard never leaves paul."""
+    try:
+        from blazend.domains.ai_orchestrator.core.model_router import Task
+        from blazend.domains.ai_orchestrator.core.registry import build_model_router
+
+        router = build_model_router()
+        if router is None:
+            return None
+        for name, llm in router.route(Task.OPEN_QA, local_only=True):
+            log.info("digest LLM: %s", name)
+            return lambda user, system: llm.chat(user, system=system)
+    except Exception as exc:  # noqa: BLE001
+        log.warning("no local LLM for the digest: %s", exc)
+    return None
+
+
+def _day_review(state: Path, cfg: NightlyCfg, deps: Deps, rep: Any, now: datetime,
+                before: dict[str, Any], stop: Any) -> None:
+    """Local digest of everything heard → Claude (last) → RAG tuning (2026-12-22).
+    Best-effort: any failure is a report note, never a failed night."""
+    from blazend.config import load
+    from blazend.domains.ai_orchestrator.adapters.rpi5.learning import day_review as dr
+    from blazend.domains.ai_orchestrator.adapters.rpi5.learning.self_improve import (
+        _jsonl,
+        _ts,
+        merge_examples,
+        merge_lexicon,
+        remote_events,
+        snapshot,
+    )
+    from blazend.domains.ai_orchestrator.core.cloud_budget import CloudBudget
+
+    learn = state / "learning"
+    try:
+        lcfg = load("learning")
+        ccfg = dr.ClaudeCfg.from_config(lcfg.get("nightly.claude", {}) or {})
+        llm_cfg = load("llm")
+        budget = CloudBudget.from_config(llm_cfg) if llm_cfg.get("budget") else None
+        knowledge = None
+        if bool(load("rag").get("enabled", False)):
+            from blazend.domains.knowledge.adapters.rpi5.knowledge import Knowledge
+
+            knowledge = Knowledge()
+        since = _ts(before.get("last_run")) if before.get("last_run") else None
+        remote, _ = remote_events(learn, before.get("remote_offsets", {}))
+        transcripts = []
+        heard = state / "heard"
+        for f in sorted(heard.glob("*/transcripts.jsonl")) if heard.is_dir() else []:
+            for r in _jsonl(f):
+                t = _ts(r.get("ts"))
+                if since is None or (t is not None and t > since):
+                    transcripts.append(r)
+        ddeps = dr.DayReviewDeps(
+            seed=deps.seed, matcher=deps.matcher, local_chat=_local_chat(),
+            knowledge=knowledge, budget=budget,
+            claude=dr.ClaudeBatch(ccfg, budget) if budget is not None else None)
+        if knowledge is not None:
+            snapshot(learn, rep.day, [knowledge.root / "tuning.json"])
+        allowed = set((deps.seed.get("intents") or {}).keys())
+        digest, out, rag = dr.review_day(
+            learn=learn, day=rep.day, since=since, remote=remote, transcripts=transcripts,
+            verdicts=rep.reviews, report=rep.to_json(), deps=ddeps, ccfg=ccfg,
+            owner_sim=cfg.owner_sim, allowed=allowed, stop=stop)
+        rep.digest, rep.rag = digest, rag
+        if out.examples:
+            from blazend.domains.ai_orchestrator.adapters.rpi5.assistant.command_index import (
+                load_examples,
+            )
+
+            examples_path = learn / "command-examples.jsonl"
+            seed_texts = {(i, t.strip().lower()) for i, t in load_examples(deps.seed, None)}
+            added = merge_examples(examples_path, out.examples, seed_texts,
+                                   cfg.examples_per_intent, now)
+            for k, v in added.items():
+                rep.added[k] = rep.added.get(k, 0) + v
+            rep.lexicon_added += merge_lexicon(learn / "lexicon-boost.yaml", out.lexicon,
+                                               cfg.lexicon_cap)
+            if added and deps.embedder is not None:
+                rep.index_size = rebuild_index(state / "command-index", deps.seed,
+                                               examples_path, deps.embedder)
+        rep.claude = out.to_json()
+        if knowledge is not None and rag is not None:
+            rag["index"] = knowledge.store.stats()
+        if budget is not None:
+            rep.spend = {"today": budget.today_spent(), "month": budget.month_spent(),
+                         "monthly": budget.monthly_usd, "cap_to_date": budget.cap_to_date()}
+    except Exception as exc:  # noqa: BLE001
+        log.exception("day review failed")
+        rep.notes.append(f"przegląd dnia (digest/Claude/RAG) nieudany: {exc}")
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="blazend-self-improve")
     ap.add_argument("--dry-run", action="store_true",
@@ -140,6 +243,12 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.rollback:
         files = [learn / "command-examples.jsonl", learn / "lexicon-boost.yaml"]
+        try:  # the night's RAG tuning (2026-12-22) rolls back with it
+            from blazend.domains.knowledge.adapters.rpi5.knowledge import Knowledge
+
+            files.append(Knowledge(load("rag")).root / "tuning.json")
+        except Exception:  # noqa: BLE001
+            pass
         restored = rollback(learn, args.rollback, files)
         deps = _deps(state, None)
         if deps.embedder is not None:
@@ -184,8 +293,11 @@ def main(argv: list[str] | None = None) -> int:
 
         deps = _deps(state, whisper)
         deps.wake = WakeCfg.from_config(load("learning").get("nightly.wake", {}))
+        before = _marker(learn)
         rep = run(state, cfg, deps, now, dry_run=args.dry_run, gpu_note=gpu_note,
                   stop=stop, gpu_ok=whisper is not None, enough_time=enough_time)
+        if not args.dry_run:
+            _day_review(state, cfg, deps, rep, now, before, stop)
     finally:
         if proc is not None:
             proc.terminate()

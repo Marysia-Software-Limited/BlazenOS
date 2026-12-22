@@ -1,0 +1,403 @@
+"""paul's knowledge base (2026-12-22): secret hygiene, chunking, sources, the
+hybrid store, the compute pool, the private/cloud split in the engine and the
+gateway's /v1/rag/search."""
+
+from __future__ import annotations
+
+import json
+import threading
+import urllib.error
+import urllib.request
+from datetime import datetime
+from http.server import ThreadingHTTPServer
+from pathlib import Path
+from typing import Any
+
+import numpy as np
+import pytest
+
+from blazend.domains.ai_orchestrator.adapters.rpi5.gateway.server import Gateway, make_handler
+from blazend.domains.ai_orchestrator.core.model_router import ModelRouter
+from blazend.domains.knowledge.adapters.rpi5.knowledge import Knowledge, KnowledgeContext, render
+from blazend.domains.knowledge.adapters.rpi5.store import Hit, Store, fts_query
+from blazend.domains.knowledge.core.chunker import chunk_text, kind_of, read_document
+from blazend.domains.knowledge.core.compute_pool import (
+    ComputePool,
+    Worker,
+    in_window,
+    workers_from_mesh,
+)
+from blazend.domains.knowledge.core.secrets import REDACTED, is_forbidden, redact, root_forbidden
+from blazend.domains.knowledge.core.sources import Source, iter_files, load_sources
+from blazend.domains.local_ai.adapters.rpi5.localllm import LlmError
+
+REPO = Path(__file__).resolve().parents[3]
+NOW = datetime(2026, 12, 22, 12, 0)
+
+
+# -- secrets ----------------------------------------------------------------------------
+
+
+def test_secret_files_are_never_read():
+    for p in [".ssh/id_ed25519", "x/.gnupg/pubring.kbx", "secrets.env", "app/.env",
+              ".env.local", "certs/server.key", "tls.pem", ".config/blazen/llm.yaml",
+              ".kube/config", ".claude/settings.json", ".mcp.json", "x/kubeconfig"]:
+        assert is_forbidden(p), p
+    for p in ["docs/README.md", "src/main.rs", "configs/llm.yaml", "notes/env.md"]:
+        assert not is_forbidden(p), p
+    assert root_forbidden(Path("/home/u/.ssh"))
+    assert not root_forbidden(Path("/home/u/.local/share/blazen/data"))
+
+
+def test_tokens_are_redacted_before_storage():
+    text = ("ANTHROPIC_API_KEY=sk-ant-api03-AbCdEfGhIjKlMnOpQrStUvWxYz012345\n"
+            "token: ghp_abcdefghijklmnopqrstuvwxyz0123456789\n"
+            "BLAZEN_GATEWAY_TOKEN=3f9a1c7e5b2d4f6a8c0e1b3d5f7a9c1e3f5a7b9d\n"
+            "password = hunter2hunter2\n"
+            "zwykły tekst o radiu Trójka")
+    out = redact(text)
+    assert "sk-ant" not in out and "ghp_" not in out and "hunter2" not in out
+    assert "3f9a1c7e" not in out
+    assert "BLAZEN_GATEWAY_TOKEN=" + REDACTED in out
+    assert "zwykły tekst o radiu Trójka" in out
+    chunks = chunk_text(text, path="x.env.md", source="dev", private=False)
+    assert all("sk-ant" not in c.text for c in chunks)
+
+
+# -- chunking / reading -------------------------------------------------------------------
+
+
+def test_markdown_chunks_carry_the_heading_and_line_range():
+    md = "# Gateway\n" + "tekst o bramce\n" * 120 + "## Token\n" + "o tokenie\n" * 120
+    chunks = chunk_text(md, path="/r/docs/x.md", source="dev", private=False,
+                        max_chars=1200, label="blazen/docs/x.md")
+    assert len(chunks) >= 3
+    assert chunks[0].title == "blazen/docs/x.md › Gateway" and chunks[0].start == 1
+    assert any(c.title.endswith("› Token") for c in chunks)
+    assert all(c.end >= c.start for c in chunks)
+    # Overlap: consecutive chunks share a few lines, nothing is lost.
+    assert chunks[1].start <= chunks[0].end + 1
+
+
+def test_kinds_and_binary_files(tmp_path):
+    assert kind_of(Path("a.py")) == "text" and kind_of(Path("Makefile")) == "text"
+    assert kind_of(Path("a.pdf")) == "pdf" and kind_of(Path("a.docx")) == "zipxml"
+    assert kind_of(Path("a.png")) == ""
+    b = tmp_path / "bin.txt"
+    b.write_bytes(b"abc\x00def")
+    assert read_document(b) is None
+
+
+def test_sources_walk_excludes_and_privacy(tmp_path):
+    (tmp_path / "proj" / "target").mkdir(parents=True)
+    (tmp_path / "proj" / ".ssh").mkdir()
+    (tmp_path / "proj" / "src").mkdir()
+    (tmp_path / "proj" / "src" / "a.py").write_text("print(1)\n")
+    (tmp_path / "proj" / "target" / "b.rs").write_text("fn x(){}\n")
+    (tmp_path / "proj" / ".ssh" / "config").write_text("Host x\n")
+    (tmp_path / "proj" / "secrets.env").write_text("K=v\n")
+    (tmp_path / "proj" / "vllm").mkdir()
+    (tmp_path / "proj" / "vllm" / "c.py").write_text("x=1\n")
+    srcs = load_sources({"sources": {
+        "dev": {"paths": [str(tmp_path / "proj")], "exclude": ["vllm"]},
+        "keys": {"paths": [str(tmp_path / "proj" / ".ssh")], "private": True}}})
+    dev = next(s for s in srcs if s.name == "dev")
+    keys = next(s for s in srcs if s.name == "keys")
+    assert keys.roots == ()  # a key store can't even be configured
+    files = [p.name for _r, p in iter_files(dev)]
+    assert files == ["a.py"]
+
+
+# -- store ------------------------------------------------------------------------------------
+
+
+def _vec(*hot: int, dim: int = 8) -> np.ndarray:
+    v = np.zeros(dim, dtype=np.float32)
+    for h in hot:
+        v[h] = 1.0
+    return (v / np.linalg.norm(v)).astype(np.float32)
+
+
+def test_fts_query_is_safe():
+    assert fts_query('jak działa "bramka" OR x; DROP') == '"jak" OR "działa" OR "bramka" OR "drop"'
+    assert fts_query("a b") == ""
+
+
+def test_hybrid_search_fuses_and_filters_private(tmp_path):
+    from blazend.domains.knowledge.core.chunker import Chunk
+
+    st = Store(tmp_path, dim=8)
+    ids = st.replace_file("dev", "/d/gateway.md", 1.0, 10, [
+        Chunk("dev", "/d/gateway.md", 1, 5, "gateway › Token", "Bramka LLM wymaga tokenu", False)])
+    st.set_vectors(ids, np.stack([_vec(0)]))
+    ids2 = st.replace_file("jessica", "/j/notes.json", 1.0, 10, [
+        Chunk("jessica", "/j/notes.json", 1, 1, "notatki", "Kod do furtki to cztery", True)])
+    st.set_vectors(ids2, np.stack([_vec(1)]))
+    st.export_vectors("dev")
+    st.export_vectors("jessica")
+    hits = st.search("bramka tokenu", _vec(0), top_k=3)
+    assert hits[0].path == "/d/gateway.md" and hits[0].cos == pytest.approx(1.0, abs=1e-3)
+    hits = st.search("kod furtki", _vec(1), top_k=3)
+    assert hits[0].private
+    assert all(not h.private for h in st.search("kod furtki", _vec(1), include_private=False))
+    # Re-indexing an unchanged chunk keeps its vector (no re-embed).
+    st.replace_file("dev", "/d/gateway.md", 2.0, 10, [
+        Chunk("dev", "/d/gateway.md", 1, 5, "gateway › Token", "Bramka LLM wymaga tokenu", False)])
+    assert st.missing_vectors("dev", 10) == []
+    assert st.stats()["dev"] == {"files": 1, "chunks": 1, "embedded": 1}
+    st.remove_files(["/d/gateway.md"])
+    assert "dev" not in st.stats()
+
+
+class _FakeEmbedder:
+    def __init__(self, table: dict[str, np.ndarray], batch: int = 2) -> None:
+        self.table, self.batch = table, batch
+        self.available = True
+
+    def embed_query(self, text: str) -> np.ndarray:
+        for k, v in self.table.items():
+            if k in text.lower():
+                return v
+        return _vec(7)
+
+    def embed_many(self, texts, *, stop=lambda: False):  # noqa: ANN001, ARG002
+        return [np.stack([self.embed_query(t) for t in texts[i:i + self.batch]])
+                for i in range(0, len(texts), self.batch)]
+
+
+def _knowledge(tmp_path: Path) -> Knowledge:
+    docs = tmp_path / "dev"
+    docs.mkdir()
+    (docs / "gateway.md").write_text("# Bramka\nBramka LLM na paulu wymaga tokenu.\n")
+    notes = tmp_path / "notes"
+    notes.mkdir()
+    (notes / "furtka.md").write_text("# Furtka\nKod do furtki zapisany przez Błazna.\n")
+    cfg = {"enabled": True, "search": {"min_cos": 0.5, "budget_ms": 5000},
+           "sources": {"dev": {"paths": [str(docs)]},
+                       "jessica": {"paths": [str(notes)], "private": True}}}
+    emb = _FakeEmbedder({"bramk": _vec(0), "furtk": _vec(1)})
+    k = Knowledge(cfg, store=Store(tmp_path / "rag", dim=8), embedder=emb,
+                  root=tmp_path / "rag")
+    for src in k.sources:
+        st = k.index(src)
+        assert st.files_indexed == 1 and st.embedded >= 1 and st.pending == 0
+    return k
+
+
+def test_knowledge_context_splits_private_from_cloud(tmp_path):
+    k = _knowledge(tmp_path)
+    ctx = k.context_for("jak działa bramka", header="H:")
+    assert not ctx.local_only and "tokenu" in ctx.cloud and ctx.cloud == ctx.local
+    ctx = k.context_for("jaki jest kod do furtki", header="H:")
+    assert ctx.local_only and "furtki" in ctx.local and "furtki" not in ctx.cloud
+    assert ctx.sources[0].startswith(str(tmp_path / "notes" / "furtka.md"))
+    # Nothing above the floor → no context at all.
+    assert k.context_for("pogoda w Krakowie", header="H:").hits == []
+    # Off → nothing, without touching the store.
+    k.enabled = False
+    assert k.context_for("bramka").hits == []
+
+
+def test_nightly_tuning_overrides_within_bounds(tmp_path):
+    k = _knowledge(tmp_path)
+    (k.root / "tuning.json").write_text(json.dumps({"w_vec": 99, "min_cos": 0.1}))
+    p = k.search_params()
+    assert p["w_vec"] == 2.0 and p["min_cos"] == 0.30
+
+
+def test_render_respects_the_budget():
+    hits = [Hit(i, "dev", f"/x/{i}.md", 1, 2, f"t{i}", "x" * 500, False) for i in range(10)]
+    out = render(hits, "H:", 1200)
+    assert out.startswith("\n\nH:") and len(out) <= 1300
+
+
+# -- compute pool ----------------------------------------------------------------------------
+
+
+def _pool(clock: datetime, up: set[str], busy: bool = False) -> ComputePool[Any, Any]:
+    ws = [Worker("igpu", "paul", "u1", "bge-m3", when="always", priority=60),
+          Worker("3090", "paul", "u2", "bge-m3", when="night", priority=90),
+          Worker("rachel", "rachel", "u3", "bge-m3", when="reachable", priority=80)]
+    return ComputePool(ws, probe=lambda w: w.name in up, gpu_busy=lambda _w: busy,
+                       clock=lambda: clock)
+
+
+def test_the_3090_is_only_used_at_night_and_when_idle():
+    assert in_window(datetime(2026, 1, 1, 23), (23, 7)) and in_window(datetime(2026, 1, 1, 3), (23, 7))
+    assert not in_window(datetime(2026, 1, 1, 12), (23, 7))
+    all_up = {"igpu", "3090", "rachel"}
+    assert _pool(NOW, all_up).pick().name == "rachel"            # day: no 3090
+    assert _pool(NOW.replace(hour=3), all_up).pick().name == "3090"
+    assert _pool(NOW.replace(hour=3), all_up, busy=True).pick().name == "rachel"
+    assert _pool(NOW, {"igpu", "3090"}).pick().name == "igpu"     # rachel asleep
+
+
+def test_failed_batches_move_to_another_worker():
+    pool = _pool(NOW.replace(hour=3), {"igpu", "3090", "rachel"})
+
+    def fn(w: Worker, b: int) -> str:
+        if w.name == "3090":
+            raise RuntimeError("cuda oom")
+        return f"{w.name}:{b}"
+
+    out = pool.map_batches(fn, list(range(12)))
+    assert all(o is not None and not o.startswith("3090") for o in out)
+    assert pool.call(lambda w, b: f"{w.name}:{b}", 1) == "3090:1"
+
+
+def test_workers_come_from_the_mesh():
+    from mesh_registry import Mesh
+
+    mesh = Mesh({"nodes": {
+        "paul": {"host": "127.0.0.1", "resources": {"embed": {
+            "igpu-bge-m3": {"kind": "ollama", "url": "http://127.0.0.1:11435",
+                            "model": "bge-m3", "when": "always"}}}},
+        "rachel": {"host": "100.81.130.35", "resources": {"embed": {
+            "rachel-bge-m3": {"kind": "ollama", "url": "http://100.81.130.35:11434",
+                              "model": "bge-m3", "parallel": 2}}}}}})
+    ws = {w.name: w for w in workers_from_mesh(mesh, "embed")}
+    assert ws["igpu-bge-m3"].when == "always" and ws["rachel-bge-m3"].when == "reachable"
+    assert ws["rachel-bge-m3"].weight == 2
+
+
+# -- engine: private evidence keeps the turn local ------------------------------------------
+
+
+class _Fake:
+    def __init__(self, answer: str | None) -> None:
+        self.answer, self.available, self.calls = answer, True, []
+
+    def chat(self, user: str, *, system: str | None = None, history: Any = None) -> str:
+        self.calls.append((user, system))
+        if self.answer is None:
+            raise LlmError("down")
+        return self.answer
+
+    def chat_stream(self, user: str, **kw: Any):  # noqa: ANN201
+        yield self.chat(user, **kw)
+
+
+class _K:
+    def __init__(self, ctx: KnowledgeContext) -> None:
+        self.ctx = ctx
+
+    def context_for(self, text: str, *, header: str = "", budget_ms: Any = None) -> KnowledgeContext:
+        return self.ctx
+
+
+def _ctx(private: bool) -> KnowledgeContext:
+    h = Hit(1, "jessica" if private else "dev", "/x/n.md", 1, 2, "t", "tekst", private)
+    return KnowledgeContext(local="\n\nLOKALNE", cloud="" if private else "\n\nLOKALNE",
+                            local_only=private, hits=[h])
+
+
+def _assistant(tmp_path: Path, monkeypatch: Any, backends: dict[str, Any], ctx: KnowledgeContext):  # noqa: ANN202
+    monkeypatch.setenv("BLAZEN_CONFIG_ROOT", str(REPO / "configs"))
+    import zlib
+
+    import yaml
+
+    from blazend.domains.ai_orchestrator.adapters.rpi5.assistant.command_index import (
+        CommandRag,
+        HybridCfg,
+    )
+    from blazend.domains.ai_orchestrator.adapters.rpi5.assistant.engine import Assistant
+    from blazend.domains.ai_orchestrator.adapters.rpi5.assistant.gemini import GeminiClient
+    from blazend.domains.context.adapters.rpi5.memory import MemoryStore
+
+    class _Bow:
+        def embed(self, texts: list[str], *, kind: str = "passage") -> list[list[float]]:  # noqa: ARG002
+            out = []
+            for t in texts:
+                v = np.zeros(256)
+                for w in t.lower().replace(",", " ").split():
+                    v[zlib.crc32(w.encode()) % 255] += 1.0
+                v[255] += 0.1
+                out.append(v.tolist())
+            return out
+
+    intents = yaml.safe_load((REPO / "configs" / "intents" / "system.yaml").read_text(
+        encoding="utf-8"))["intents"]
+    seed = yaml.safe_load((REPO / "configs" / "command-examples.yaml").read_text(
+        encoding="utf-8"))
+    commands = CommandRag(base=tmp_path / "ci", seed=seed, learned=None, intents=intents,
+                          embedder=_Bow(),  # type: ignore[arg-type]
+                          cfg=HybridCfg(enabled=True, accept=0.9, margin=0.05, consider=0.3,
+                                        top_k=5))
+    router = ModelRouter({"routing": {"tasks": {
+        "command": ["bocian-s"], "open_qa": ["claude", "rachel-bielik-11b", "bocian-s"]},
+        "chat_task": "open_qa"}}, backends=backends)
+    a = Assistant(memory=MemoryStore(tmp_path / "m.json"), gemini=GeminiClient(api_key=""),
+                  router=router, knowledge=_K(ctx), commands=commands)
+    a.awake = True
+    return a
+
+
+def test_shareable_passages_go_to_claude(tmp_path, monkeypatch):
+    claude, bocian = _Fake("Claude mówi."), _Fake("Bocian mówi.")
+    a = _assistant(tmp_path, monkeypatch, {"claude": claude, "bocian-s": bocian}, _ctx(False))
+    r = a.route("Dżesika, opowiedz mi o bramce na paulu", now=NOW)
+    assert r.text == "Claude mówi." and r.data["sources"] == ["/x/n.md:1-2"]
+    assert "LOKALNE" in (claude.calls[0][1] or "")
+
+
+def test_private_evidence_never_reaches_the_cloud(tmp_path, monkeypatch):
+    claude, rachel, bocian = _Fake("Claude mówi."), _Fake("Rachel mówi."), _Fake("Bocian mówi.")
+    a = _assistant(tmp_path, monkeypatch,
+                   {"claude": claude, "rachel-bielik-11b": rachel, "bocian-s": bocian},
+                   _ctx(True))
+    r = a.route("Dżesika, opowiedz mi co zapisałem o furtce", now=NOW)
+    assert claude.calls == []
+    assert r.text == "Rachel mówi." and r.data["engine"] == "rachel-bielik-11b"
+    assert "LOKALNE" in (rachel.calls[0][1] or "")
+
+
+# -- gateway ------------------------------------------------------------------------------------
+
+
+def test_gateway_rag_search_needs_the_token_and_hides_private_by_default(tmp_path):
+    k = _knowledge(tmp_path)
+    gw = Gateway(ModelRouter({"routing": {"tasks": {}}}), k)
+    srv = ThreadingHTTPServer(("127.0.0.1", 0), make_handler(gw, "s3cret"))
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    url = f"http://127.0.0.1:{srv.server_address[1]}/v1/rag/search"
+
+    def post(body: dict[str, Any], token: str | None = "s3cret") -> dict[str, Any]:
+        headers = {"Content-Type": "application/json"}
+        if token:
+            headers["Authorization"] = f"Bearer {token}"
+        req = urllib.request.Request(url, data=json.dumps(body).encode(), headers=headers)
+        with urllib.request.urlopen(req, timeout=5) as resp:
+            return json.loads(resp.read())
+
+    try:
+        with pytest.raises(urllib.error.HTTPError) as e:
+            post({"query": "furtka"}, token=None)
+        assert e.value.code == 401
+        assert post({"query": "kod do furtki"})["data"] == []
+        data = post({"query": "kod do furtki", "include_private": True})["data"]
+        assert data and data[0]["private"]
+        assert post({"query": "bramka tokenu"})["data"][0]["source"] == "dev"
+        with pytest.raises(urllib.error.HTTPError) as e:
+            post({"query": ""})
+        assert e.value.code == 400
+    finally:
+        srv.shutdown()
+
+
+def test_source_dataclass_defaults():
+    s = Source("x", ())
+    assert not s.private and s.refresh == "nightly" and "node_modules" in s.exclude
+
+
+def test_a_chunk_not_embedded_yet_is_found_by_its_words(tmp_path):
+    """A big source is text-indexed by day and embedded over nights: until then
+    its strongest lexical hits must still answer (they have no cosine)."""
+    k = _knowledge(tmp_path)
+    late = tmp_path / "dev" / "wireguard.md"
+    late.write_text("# Tunel\nKonfiguracja tunelu wireguard między paulem a rachel.\n")
+    st = k.index(next(s for s in k.sources if s.name == "dev"), embed=False)
+    assert st.files_indexed == 1
+    hits = k.search("konfiguracja tunelu wireguard")
+    assert hits and hits[0].path == str(late) and hits[0].cos is None
+    assert hits[0].lex_rank == 0

@@ -1,0 +1,18 @@
+[Unit]
+Description=blazen_os knowledge base index, hourly (Jessica's memory, system state) — rag.yaml
+After=network-online.target
+
+[Service]
+Type=oneshot
+@SERVICE_USER_BLOCK@
+WorkingDirectory=@PY_ROOT@
+Environment=PYTHONPATH=@PY_ROOT@
+Environment=BLAZEN_DATA_DIR=@DATA_DIR@
+Environment=BLAZEN_CONFIG_ROOT=@CONFIG_ROOT@
+Environment=BLAZEN_MESH=@MESH_FILE@
+EnvironmentFile=-@ENV_FILE@
+ExecCondition=@VENV_BIN@/python -c "import sys; from blazend.config import load; sys.exit(0 if load('rag').get('enabled') else 1)"
+ExecStart=@VENV_BIN@/python -m blazend.domains.knowledge.adapters.rpi5 index --refresh hourly
+Nice=15
+IOSchedulingClass=idle
+TimeoutStartSec=50min

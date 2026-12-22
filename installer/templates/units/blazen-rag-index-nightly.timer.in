@@ -1,0 +1,9 @@
+[Unit]
+Description=blazen_os knowledge base index, nightly
+
+[Timer]
+OnCalendar=*-*-* 03:00:00
+Persistent=false
+
+[Install]
+WantedBy=timers.target

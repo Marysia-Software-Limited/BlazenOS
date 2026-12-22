@@ -192,6 +192,20 @@ intents:
     action: tool_call
     tool: learning.summary
 
+  # The owner's Claude API spend (llm.yaml budget, 2026-12-22): this month
+  # and today against the $200/month (~$2/day) allowance. Whisper writes
+  # "Claude" as klod/klaud/kloda…, so the name is matched loosely.
+  - name: claude_budget
+    triggers:
+      pl:
+        - "\\bile .{0,30}(wyda(ł|l)a(ś|s)|wydajesz|wydali(ś|s)my|kosztowa(ł|l)|kosztuje|zosta(ł|l)o).{0,30}\\b(claude|klo(ł)?d|klaud|kloud)\\w*"
+        - "\\bbud(ż|z)et\\w* (na )?(claude|klo(ł)?d|klaud|kloud)\\w*"
+      en:
+        - "\\bhow much (have you|did you|do we) (spen[dt]|use[d]?) on claude\\b"
+        - "\\bclaude budget\\b"
+    action: tool_call
+    tool: cloud.budget
+
   - name: wake_up
     triggers:
       en:

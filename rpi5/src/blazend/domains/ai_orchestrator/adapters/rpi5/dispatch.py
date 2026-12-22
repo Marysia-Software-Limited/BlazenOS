@@ -302,6 +302,29 @@ class IntentDispatcher:
         return msg("settings.set_generic", lang, setting=key, value=value)
 
     # -- tools -------------------------------------------------------------
+    def _cloud_budget(self, tool: str, lang: str) -> DispatchResult:
+        """"Ile wydałaś na Claude'a?" (2026-12-22): month-to-date and today's
+        Claude spend from the shared ledger against llm.yaml ``budget``. A host
+        without a budget block (the Pi — paul spends for it) says so."""
+        from blazend.config import load
+        from blazend.domains.ai_orchestrator.core.cloud_budget import DAY, CloudBudget
+
+        cfg = load("llm")
+        if not cfg.get("budget"):
+            return DispatchResult(msg("budget.none", lang), lang, "tool", data={"tool": tool})
+        b = CloudBudget.from_config(cfg)
+        month, today, left = b.month_spent(), b.today_spent(), b.left(DAY)
+
+        def money(x: float) -> str:
+            s = f"{x:.2f}"
+            return s.replace(".", ",") if lang == "pl" else s
+
+        return DispatchResult(
+            msg("budget.status", lang, month=money(month), monthly=f"{b.monthly_usd:.0f}",
+                today=money(today), left=money(left)),
+            lang, "tool", data={"tool": tool, "month": round(month, 4),
+                                "today": round(today, 4), "left": round(left, 4)})
+
     def _listen(self, tool: str, lang: str) -> DispatchResult:
         """Pause / resume / report the always-on listening store."""
         from blazend.config import load as _load_cfg
@@ -358,6 +381,8 @@ class IntentDispatcher:
             reports.mark_spoken(str(rep["day"]))
             return DispatchResult(reports.summary(rep, lang), lang, "tool",
                                   data={"tool": tool, "day": rep["day"]})
+        if tool == "cloud.budget":
+            return self._cloud_budget(tool, lang)
         if tool == "languages.list":
             return DispatchResult(msg("lang.list", lang),
                                   lang, "tool", data={"languages": list(self._supported)})

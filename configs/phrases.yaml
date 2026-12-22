@@ -392,6 +392,8 @@ messages:
       jakie mam notatki, co zapisałem o…, usuń ostatnią notatkę.
       Przypomnienia: przypomnij mi o…, jakie mam przypomnienia.
       Języki: mów po angielsku, mów po polsku.
+      Wiedza: pytaj o swoje notatki, dokumenty, kod i stan paula — odpowiem z jego
+      zasobów; ile wydałaś na Claude'a — powiem, ile kosztują moje odpowiedzi.
       A gdy zapytasz o cokolwiek innego, po prostu odpowiem.
     en: >-
       Among other things I understand.
@@ -407,6 +409,9 @@ messages:
       what notes do I have, delete the last note.
       Reminders: remind me about…, what are my reminders.
       Languages: speak English, speak Polish.
+      Knowledge: ask about your notes, documents, code and paul's state — I answer
+      from paul's resources; how much did you spend on Claude — I tell you what my
+      answers cost.
       And for anything else, just ask.
 
   # -- tools: web lookup ----------------------------------------------------
@@ -703,6 +708,13 @@ messages:
     pl: "Nie, w tej instalacji nie zapisuję tego, co słyszę."
     en: "No, this installation doesn't keep what I hear."
   # -- nightly learning summary (learning.yaml nightly, 2026-12-21) ---------
+  # -- Claude spend (llm.yaml budget, 2026-12-22) ----------------------------
+  budget.status:
+    pl: "W tym miesiącu wydałam na Claude'a {month} dolara z {monthly} dolarów, dzisiaj {today} dolara. Do końca dnia mogę jeszcze wydać {left} dolara."
+    en: "This month I've spent ${month} on Claude out of ${monthly}, ${today} of it today. I can still spend ${left} today."
+  budget.none:
+    pl: "Na tym urządzeniu nie liczę wydatków na Claude'a — liczy je paul."
+    en: "I don't track Claude spending on this device — paul does."
   learning.no_report:
     pl: "Jeszcze nie mam raportu z nocnej nauki. Uczę się w nocy, od drugiej."
     en: "I don't have a report from my night learning yet. I learn at night, from two o'clock."
@@ -939,6 +951,11 @@ prompts:
   notes_context.voice_tag:
     pl: "[nagranie głosowe]"
     en: "[voice memo]"
+  # -- engine: paul-wide knowledge (RAG, 2026-12-22) — passages from code,
+  # docs, system state, notes and documents, each with its source --------
+  knowledge_context.header:
+    pl: " Fragmenty z zasobów paula (użyj ich, jeśli pasują do pytania; mów krótko i nie czytaj ścieżek, chyba że ktoś zapyta o źródło):"
+    en: " Passages from paul's resources (use them if they fit the question; keep it short and don't read paths aloud unless asked for the source):"
   # -- engine: personalisation suffix on the chat system prompt -------------
   chat.user_name:
     pl: " Użytkownik ma na imię {name}."

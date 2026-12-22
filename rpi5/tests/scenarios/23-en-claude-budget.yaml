@@ -1,0 +1,24 @@
+id: 23-en-claude-budget
+language: en
+description: |
+  Claude budget (llm.yaml budget, 2026-12-22): a screenless user asks how much
+  Jessica spent on Claude. The device image has no budget (paul spends for
+  it), so she says paul tracks it. Engine: cpu.
+tags: [budget, cloud, en]
+synth_voice: en_US-lessac-medium
+preconditions:
+  llm.active_engine: cpu
+turns:
+  - user: "hey Jessica"
+    expect:
+      wake_acknowledged: true
+      detected_language: en
+
+  - user: "how much did you spend on claude"
+    expect:
+      assistant_intent_matches:
+        intent: claude_budget
+      assistant_says_contains: "paul"
+      assistant_language: en
+postconditions:
+  no_unit_restarts: true

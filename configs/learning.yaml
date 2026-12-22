@@ -66,6 +66,27 @@ nightly:
   examples_per_intent: 60   # learned examples kept per intent (newest)
   review_limit: 200         # LLM reviews per run
   lexicon_cap: 200
+  # The day review (2026-12-22), after the steps above: a LOCAL LLM (first
+  # local backend of the open_qa chain) digests everything heard — topics,
+  # unmet requests, ideas; no quotes — into learning/digest/<day>.json; then
+  # ONE Claude request (Message Batches, half price; deleted after reading)
+  # gets the day's history of what was said TO Jessica + the Bocian verdicts +
+  # the digest + the report + SHAREABLE RAG passages (never private sources)
+  # and returns command examples (kept only if the regex triggers validate
+  # them), RAG test questions (the nightly retrieval tuning) and proposals for
+  # the owner (reported, never applied). Shrunk to fit the night allowance of
+  # llm.yaml `budget` (and max_usd_per_night). OFF by default; needs
+  # ANTHROPIC_API_KEY. See docs/product/08-PRIVACY-AND-CLOUD.md.
+  claude:
+    enabled: false
+    model: claude-opus-5-5
+    effort: high
+    max_tokens: 16000         # incl. thinking; shrunk first when over budget
+    min_tokens: 6000
+    max_usd_per_night: 0.6
+    max_history: 400          # newest turns; failures/chats are dropped last
+    passages: 10              # shareable RAG passages for the day's failures
+    eval_chunks: 12           # chunks Claude writes retrieval test questions for
   # Wake word from the heard material (dev rig only: needs the repo's
   # scripts/train-wake.py + .venv-train). Owner "Dżesika, …" openings become
   # positives (every 5th held out, never trained), speech that never names

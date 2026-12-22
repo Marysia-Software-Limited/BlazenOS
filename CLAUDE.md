@@ -60,8 +60,14 @@ Whenever the user says "rules changed" or you modify a doc, refresh these.
      **Owner opt-in (2026-12-21):** paul's LLM gateway may answer *plain
      conversation* with Claude → ChatGPT before Bocian, for every client;
      commands, ASR, wake, TTS and nightly learning stay on-device, with an
-     on-device fallback everywhere. See
-     [`docs/product/08-PRIVACY-AND-CLOUD.md`](docs/product/08-PRIVACY-AND-CLOUD.md).
+     on-device fallback everywhere. **Extended 2026-12-22:** shareable RAG
+     passages (code, docs, system state — never private sources) may ride
+     along with a cloud question, and the nightly learning ends with ONE Claude
+     batch over the day's history of what was said *to* Jessica (the digest of
+     everything heard is made locally, without quotes); every Claude call is
+     metered against the owner's budget (`llm.yaml budget`, $200/month). See
+     [`docs/product/08-PRIVACY-AND-CLOUD.md`](docs/product/08-PRIVACY-AND-CLOUD.md)
+     and [`docs/22-KNOWLEDGE-RAG.md`](docs/22-KNOWLEDGE-RAG.md).
   3. SSH is **on by default** — pubkey-only, fail-closed (no key/password
      ships; the operator provisions a key). It complements the voice path;
      it is not the daily-use surface. See

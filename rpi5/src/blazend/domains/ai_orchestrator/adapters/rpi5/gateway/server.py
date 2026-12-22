@@ -76,8 +76,15 @@ def split_messages(
 class Gateway:
     """Route one request through paul's :class:`ModelRouter`."""
 
-    def __init__(self, router: Any) -> None:
+    def __init__(self, router: Any, knowledge: Any = None, *,
+                 knowledge_header: str = "", knowledge_budget_ms: float = 1500.0) -> None:
         self.router = router
+        # paul's knowledge base (RAG, 2026-12-22): `jessica-chat` gets passages
+        # (private ones only for local backends) and `/v1/rag/search` serves
+        # any project. None = off.
+        self.knowledge = knowledge
+        self.knowledge_header = knowledge_header
+        self.knowledge_budget_ms = knowledge_budget_ms
         # One routed call at a time: the local backends share one GPU, and the
         # router's caches aren't written for concurrent threads.
         self._lock = threading.Lock()
@@ -96,10 +103,26 @@ class Gateway:
             raise GatewayError(404, f"unknown model {model!r}; use one of {sorted(MODELS)}")
         system, history, user = split_messages(body.get("messages"))
         kwargs: dict[str, Any] = {"history": history} if history else {}
+        kctx = None
+        if task == Task.OPEN_QA and self.knowledge is not None:
+            try:
+                kctx = self.knowledge.context_for(
+                    user, header=self.knowledge_header, budget_ms=self.knowledge_budget_ms)
+            except Exception as exc:  # noqa: BLE001 — answer without it
+                log.warning("gateway: knowledge failed (%s)", exc)
+            if kctx is not None and not kctx.hits:
+                kctx = None
+        local_only = bool(kctx is not None and kctx.local_only)
+        is_cloud = getattr(self.router, "is_cloud", lambda _n: False)
         with self._lock:
-            for engine, backend in self.router.route(task):
+            chain = (self.router.route(task, local_only=True) if local_only
+                     else self.router.route(task))
+            for engine, backend in chain:
+                sys_for = system
+                if kctx is not None:
+                    sys_for = system + (kctx.cloud if is_cloud(engine) else kctx.local)
                 try:
-                    text = backend.chat(user, system=system or None, **kwargs).strip()
+                    text = backend.chat(user, system=sys_for or None, **kwargs).strip()
                 except (LlmError, OpenAiError) as exc:
                     log.warning("gateway: %s failed for %s (%s) — trying next",
                                 engine, task.value, exc)
@@ -116,8 +139,29 @@ class Gateway:
                             "finish_reason": "stop",
                         }],
                         "x_engine": engine,
+                        **({"x_sources": kctx.sources} if kctx is not None else {}),
                     }
         raise GatewayError(503, f"no backend answered for {model}")
+
+
+    def rag_search(self, body: dict[str, Any]) -> dict[str, Any]:
+        """``POST /v1/rag/search`` — paul's knowledge base for any project.
+        Private sources only when ``include_private: true`` is asked for."""
+        if self.knowledge is None:
+            raise GatewayError(404, "the knowledge base is off on this host")
+        query = body.get("query")
+        if not isinstance(query, str) or not query.strip():
+            raise GatewayError(400, "query must be a non-empty string")
+        top_k = body.get("top_k", 6)
+        if not isinstance(top_k, int) or not 1 <= top_k <= 50:
+            raise GatewayError(400, "top_k must be an integer 1-50")
+        sources = body.get("sources")
+        if sources is not None and not (isinstance(sources, list)
+                                        and all(isinstance(x, str) for x in sources)):
+            raise GatewayError(400, "sources must be a list of names")
+        hits = self.knowledge.search(query, top_k=top_k, sources=sources or None,
+                                     include_private=bool(body.get("include_private", False)))
+        return {"object": "list", "data": [h.as_dict() for h in hits]}
 
 
 def token_ok(header: str | None, token: str) -> bool:
@@ -164,7 +208,8 @@ def make_handler(gateway: Gateway, token: str) -> type[BaseHTTPRequestHandler]:
         def do_POST(self) -> None:  # noqa: N802 — stdlib name
             if not self._authorized():
                 return
-            if self.path.rstrip("/") != "/v1/chat/completions":
+            route = self.path.rstrip("/")
+            if route not in ("/v1/chat/completions", "/v1/rag/search"):
                 self._error(404, "not found")
                 return
             started = time.monotonic()
@@ -179,6 +224,12 @@ def make_handler(gateway: Gateway, token: str) -> type[BaseHTTPRequestHandler]:
                     raise GatewayError(400, "body is not JSON") from exc
                 if not isinstance(body, dict):
                     raise GatewayError(400, "body must be an object")
+                if route == "/v1/rag/search":
+                    result = gateway.rag_search(body)
+                    log.info("gateway %s rag → %d hit(s) in %.2f s", client,
+                             len(result["data"]), time.monotonic() - started)
+                    self._send(200, result)
+                    return
                 if body.get("stream"):
                     raise GatewayError(400, "streaming is not supported")
                 engine, resp = gateway.complete(body)
