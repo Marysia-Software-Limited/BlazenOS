@@ -160,6 +160,12 @@ class Store:
             "WHERE source=? AND vec IS NULL ORDER BY id LIMIT ?", (source, limit))
         return [(int(i), str(t)) for i, t in rows]
 
+    def count_missing(self, source: str) -> int:
+        """How many chunks still lack a vector (no text is loaded)."""
+        row = self.db.execute(
+            "SELECT COUNT(*) FROM chunks WHERE source=? AND vec IS NULL", (source,)).fetchone()
+        return int(row[0])
+
     def set_vectors(self, ids: Sequence[int], vecs: npt.NDArray[np.float32]) -> None:
         with self.db:
             self.db.executemany(
@@ -168,22 +174,30 @@ class Store:
 
     def export_vectors(self, source: str) -> int:
         """Write ``vectors/<source>.npy`` (+ ids) from the DB; atomic."""
-        rows = self.db.execute(
-            "SELECT id, vec FROM chunks WHERE source=? AND vec IS NOT NULL ORDER BY id",
-            (source,)).fetchall()
+        # Streamed: a big source (dev: 200k+ chunks) must not hold every blob twice.
+        n = int(self.db.execute(
+            "SELECT COUNT(vec) FROM chunks WHERE source=?", (source,)).fetchone()[0])
         vdir = self.root / "vectors"
-        ids = np.asarray([int(r[0]) for r in rows], dtype=np.int64)
-        mat = np.zeros((len(rows), self.dim), dtype=np.float16)
-        for k, (_i, blob) in enumerate(rows):
+        ids = np.zeros(n, dtype=np.int64)
+        mat = np.zeros((n, self.dim), dtype=np.float16)
+        k = 0
+        for i, blob in self.db.execute(
+                "SELECT id, vec FROM chunks WHERE source=? AND vec IS NOT NULL ORDER BY id",
+                (source,)):
+            if k >= n:  # a writer added vectors since the count
+                break
+            ids[k] = int(i)
             v = np.frombuffer(blob, dtype=np.float16)
             if v.shape[0] == self.dim:
                 mat[k] = v
+            k += 1
+        ids, mat = ids[:k], mat[:k]
         for name, arr in ((f"{source}.npy", mat), (f"{source}.ids.npy", ids)):
             tmp = vdir / f".{name}.tmp"
             with tmp.open("wb") as f:
                 np.save(f, arr)
             os.replace(tmp, vdir / name)
-        return len(rows)
+        return k
 
     # -- reading ---------------------------------------------------------------------
     def sources(self) -> list[str]:

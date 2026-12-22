@@ -186,8 +186,7 @@ class Knowledge:
         emb = self.embedder
         if not emb.available:
             log.warning("no embedding worker allowed now — %s stays lexical-only", source)
-            left = len(self.store.missing_vectors(source, 10**9))
-            return 0, left
+            return 0, self.store.count_missing(source)
         failed: set[int] = set()
         while not stop():
             rows = [r for r in self.store.missing_vectors(source, chunk + len(failed))
@@ -207,8 +206,7 @@ class Knowledge:
                 done += len(part)
             if all(v is None for v in results):
                 break
-        left = len(self.store.missing_vectors(source, 10**9))
-        return done, left
+        return done, self.store.count_missing(source)
 
     # -- search -------------------------------------------------------------------------
     def search(self, query: str, *, top_k: int | None = None,

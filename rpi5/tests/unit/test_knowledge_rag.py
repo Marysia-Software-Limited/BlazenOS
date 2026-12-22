@@ -152,6 +152,21 @@ def test_hybrid_search_fuses_and_filters_private(tmp_path):
     assert "dev" not in st.stats()
 
 
+def test_partly_embedded_source_counts_and_exports_only_its_vectors(tmp_path):
+    from blazend.domains.knowledge.core.chunker import Chunk
+
+    st = Store(tmp_path, dim=8)
+    ids = st.replace_file("dev", "/d/a.md", 1.0, 10, [
+        Chunk("dev", "/d/a.md", k, k, f"a {k}", f"tekst numer {k}", False) for k in range(5)])
+    st.set_vectors(ids[1:3], np.stack([_vec(1), _vec(2)]))
+    assert st.count_missing("dev") == 3
+    assert st.export_vectors("dev") == 2
+    mat = np.load(tmp_path / "vectors" / "dev.npy")
+    got = np.load(tmp_path / "vectors" / "dev.ids.npy")
+    assert got.tolist() == list(ids[1:3])
+    assert mat.shape == (2, 8) and mat[1] == pytest.approx(_vec(2), abs=1e-3)
+
+
 class _FakeEmbedder:
     def __init__(self, table: dict[str, np.ndarray], batch: int = 2) -> None:
         self.table, self.batch = table, batch
