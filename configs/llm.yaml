@@ -130,6 +130,17 @@ routing:
 #   paul-code-fast: { upstreams: [qwen-fast, qwen-big] }
 # `passthrough`: connect / first-byte / between-chunks timeouts and how long a
 # URL whose connection failed is skipped.
+#
+# Anthropic Messages door (2026-12-23, gateway/anthropic.py): POST /v1/messages
+# (+ /count_tokens, an estimate) for Claude Code and other Anthropic clients,
+# translated onto the coding models above. Auth: the gateway token as
+# `x-api-key` or `Authorization: Bearer`. `anthropic.models` maps a requested
+# name (exact, or a glob like "claude-opus-*") to a served code model; a code
+# model's own name always works; anything else is a 404 naming what is served.
+# Only code models are targets, so this door never reaches Anthropic's cloud.
+# `max_tokens_cap` clamps the client's max_tokens (Claude Code asks 128000).
+# paul (proposed): anthropic: { models: { "claude-haiku-*": paul-code-fast,
+#   "claude-*": paul-code } }
 gateway:
   listen: [127.0.0.1]
   allow_from: []
@@ -141,6 +152,9 @@ gateway:
     first_byte_timeout_s: 600
     idle_timeout_s: 300
     down_ttl_s: 30
+  anthropic:
+    models: {}
+    max_tokens_cap: 32768
   ollama:
     enabled: false
     port: 11500

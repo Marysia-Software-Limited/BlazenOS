@@ -685,7 +685,21 @@ Full design: [`22-KNOWLEDGE-RAG.md`](22-KNOWLEDGE-RAG.md).
     idle_timeout_s: 300, down_ttl_s: 30}`;
   - mesh `llm` resources may carry `fallback_urls` (tried in order when `url`
     refuses; rachel: Thunderbolt `10.42.42.2`, then Tailscale), `token_env` and
-    `cloud: true`.
+    `cloud: true`;
+  - `gateway.anthropic: {models: {}, max_tokens_cap: 32768}` (T04) — the
+    Anthropic Messages door, `POST /v1/messages` and `/v1/messages/count_tokens`
+    (an estimate), for Claude Code and other Anthropic clients
+    (`ANTHROPIC_BASE_URL=http://<paul>:18100`, `ANTHROPIC_API_KEY=<gateway
+    token>`; the token is accepted as `x-api-key` or Bearer). `models` maps a
+    requested name — exact, or a glob such as `"claude-opus-*"` — to a served
+    code model; a code model's own name always works; any other name is a 404
+    that lists the valid ones. Targets can only be code models, so the door never
+    reaches Anthropic's cloud. `max_tokens_cap` clamps the client's `max_tokens`.
+    Images become a text note (the local models read text only), server and
+    deferred tools are dropped, the upstream's reasoning comes back as `thinking`
+    blocks. paul (proposed): `models: {"claude-haiku-*": paul-code-fast,
+    "claude-*": paul-code}`. Routing Claude Code to non-Claude models is not
+    supported by Claude Code's docs — a convenience an update may break.
 - **Brain**: chat turns are appended to
   `<state>/learning/conversations/<day>.jsonl` (the day's history for the
   nightly review; indexed into the private `jessica` source).

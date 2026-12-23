@@ -268,6 +268,41 @@ Use: OpenAI-compatible URL `http://100.87.206.37:18100/v1`, key `T`, model
 `paul-code` (or `paul-code-fast`, `paul-code+rag`). The Ollama door does not
 serve coding models.
 
+**Anthropic protocol (T04, `gateway/anthropic.py`).** `POST /v1/messages` and
+`/v1/messages/count_tokens` put the same coding models behind the Anthropic
+Messages API, for Claude Code and other Anthropic clients; it replaces the
+third-party `claude-proxy` + LiteLLM pair. The request is translated to OpenAI
+chat-completions and sent down the path above (same upstreams, failover, RAG
+opt-in, cancellation); the answer comes back as Anthropic content blocks or the
+full event sequence (`message_start`, `content_block_start/delta/stop` with
+`text_delta`, `thinking_delta` + `signature_delta`, `input_json_delta`,
+`message_delta` with `stop_reason` and usage, `message_stop`; errors as
+`{"type":"error",...}`, in-stream as an `error` event).
+
+- Model names map in config (`gateway.anthropic.models`, globs allowed) and only
+  onto code models: there is no route from this door to Anthropic's cloud. An
+  unmapped name is a 404 listing the valid ones.
+- System prompts (string, blocks, and `system` messages mid-conversation, which
+  go in as wrapped user text because some chat templates allow a system turn
+  only first), `tool_use` / `tool_result` (with `is_error`), `tool_choice`
+  (`auto`/`any`/`tool`/`none`, `disable_parallel_tool_use`), `stop_sequences`,
+  `temperature`/`top_p`/`top_k`, `output_config.format` (JSON schema) are
+  translated. `cache_control`, `metadata`, `context_management`, effort,
+  server tools and `defer_loading` tools are dropped; images and binary
+  documents become a one-line note (the local models read text only);
+  `max_tokens` is clamped to `max_tokens_cap`.
+- The upstream's `reasoning_content` becomes a `thinking` block. With
+  `display: omitted` (Claude Code's default) the text is hidden but carried in
+  the opaque `signature`, so the next turn gives the model its own reasoning
+  back. A custom stop sequence is reported as `end_turn` (llama-server does not
+  say which stop matched).
+- Usage: `input_tokens` = prompt − cached, `cache_read_input_tokens` = the
+  server's cached tokens, `output_tokens` = completion tokens.
+- Claude Code's docs do not support routing it to non-Claude models through a
+  gateway: this is a convenience an update may break. Tested with Claude Code
+  2.1.357 (2026-12-23). Use: `ANTHROPIC_BASE_URL=http://<paul>:18100`,
+  `ANTHROPIC_API_KEY=<gateway token>`.
+
 ## 5. Nightly: local first, Claude last
 
 `blazend-self-improve` (02:00) after its existing steps:

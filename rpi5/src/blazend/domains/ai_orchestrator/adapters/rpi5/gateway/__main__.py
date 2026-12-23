@@ -13,6 +13,8 @@ loopback by default).
 
 ``gateway.code_models`` (2026-12-23) serves coding models that are forwarded
 untouched (tools, streaming) to mesh upstreams — see ``passthrough.py``.
+``gateway.anthropic`` maps Claude model names onto them for Anthropic-protocol
+clients (``POST /v1/messages``) — see ``anthropic.py``.
 """
 
 from __future__ import annotations
@@ -25,6 +27,7 @@ from http.server import BaseHTTPRequestHandler
 from typing import Any
 
 from blazend.config import load
+from blazend.domains.ai_orchestrator.adapters.rpi5.gateway import anthropic
 from blazend.domains.ai_orchestrator.adapters.rpi5.gateway.passthrough import (
     Passthrough,
     Timeouts,
@@ -80,7 +83,13 @@ def main() -> int:
         return out
 
     private_from = [str(a) for a in (cfg.get("private_from") or ["127.0.0.1", "::1"])]
-    servers = bind(port, make_handler(gateway, token, private_from=private_from))
+    a_cfg = anthropic.AnthropicConfig.from_config(
+        cfg.get("anthropic"), lambda n: bool(gateway.code and gateway.code.resolve(n)))
+    if a_cfg.models:
+        log.info("Anthropic Messages door: %s",
+                 ", ".join(f"{p} → {t}" for p, t in a_cfg.models))
+    servers = bind(port, make_handler(gateway, token, private_from=private_from,
+                                      anthropic_cfg=a_cfg))
     if not servers:
         log.error("gateway: no listen address could be bound")
         return 1

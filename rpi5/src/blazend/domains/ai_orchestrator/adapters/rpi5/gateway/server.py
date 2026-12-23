@@ -34,7 +34,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any
 
 from blazend.domains.ai_orchestrator.adapters.rpi5.assistant.openai import OpenAiError
-from blazend.domains.ai_orchestrator.adapters.rpi5.gateway import owner_doors
+from blazend.domains.ai_orchestrator.adapters.rpi5.gateway import anthropic, owner_doors
 from blazend.domains.ai_orchestrator.adapters.rpi5.gateway.passthrough import Passthrough, relay
 from blazend.domains.ai_orchestrator.core.model_router import Task
 from blazend.domains.local_ai.adapters.rpi5.localllm import LlmError
@@ -533,19 +533,29 @@ def _sse(answer: Answer) -> Iterator[bytes]:
 
 def make_handler(gateway: Gateway, token: str, *,
                  private_from: Sequence[str] = ("127.0.0.1", "::1"),
+                 anthropic_cfg: anthropic.AnthropicConfig | None = None,
                  ) -> type[BaseHTTPRequestHandler]:
     """A request handler bound to ``gateway`` and the shared ``token``.
     ``private_from``: callers whose coding-model requests may carry private
-    passages (when the model allows it)."""
+    passages (when the model allows it). ``anthropic_cfg``: the Anthropic
+    Messages door for the coding models (anthropic.py)."""
     trusted = NetSet(private_from)
+    a_cfg = anthropic_cfg or anthropic.AnthropicConfig()
 
     class Handler(_Base):
         server_version = "blazend-llm-gateway"
 
         def _authorized(self) -> bool:
-            if token_ok(self.headers.get("Authorization"), token):
+            # Anthropic clients send the key as x-api-key (Claude Code with
+            # ANTHROPIC_API_KEY); the same gateway token either way.
+            key = self.headers.get("x-api-key")
+            if token_ok(self.headers.get("Authorization"), token) or (
+                    key is not None and token_ok(f"Bearer {key}", token)):
                 return True
-            self._error(401, "missing or wrong bearer token")
+            if self.path.startswith(anthropic.MESSAGES_PATH):
+                anthropic.send_error(self, 401, "missing or wrong API key (the gateway token)")
+            else:
+                self._error(401, "missing or wrong bearer token")
             return False
 
         def do_GET(self) -> None:  # noqa: N802 — stdlib name
@@ -586,6 +596,21 @@ def make_handler(gateway: Gateway, token: str, *,
             route = self.path.rstrip("/")
             if route in ("/v1/notify", "/v1/ask"):
                 self._owner_door(route)
+                return
+            a_route = route.split("?", 1)[0]  # Claude Code adds ?beta=true
+            if a_route in (anthropic.MESSAGES_PATH, anthropic.COUNT_PATH):
+                try:
+                    body = self._body()
+                except GatewayError as exc:
+                    anthropic.send_error(self, exc.status, str(exc))
+                    return
+                if gateway.code is None:
+                    anthropic.send_error(self, 404, "no coding models are served here")
+                    return
+                anthropic.serve(self, gateway.code, a_cfg, a_route, body,
+                                client=self.client_address[0],
+                                trusted=self.client_address[0] in trusted,
+                                query_of=lambda c: content_text(c)[-RETRIEVAL_TAIL_CHARS:])
                 return
             if route not in ("/v1/chat/completions", "/v1/rag/search", "/mcp"):
                 self._error(404, "not found")
