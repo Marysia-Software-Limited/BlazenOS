@@ -88,6 +88,7 @@ AI HAT+ (Tier 4 — patrz [`docs/08-TESTING.md`](docs/08-TESTING.md)).
 | LLM (accel) | [HailoRT](https://github.com/hailo-ai/hailort) | Optional `.hef` runtime on AI HAT+ — see [docs/12-ML-ACCELERATOR.md](docs/12-ML-ACCELERATOR.md). |
 | TTS | [Piper](https://github.com/rhasspy/piper) | Two voices warm: `pl_PL-darkman-medium` + `en_US-lessac-medium`. <100 ms first audio. |
 | Orchestrator | `blazend` (Python systemd service) | See [docs/01-ARCHITECTURE.md](docs/01-ARCHITECTURE.md). |
+| LLM gateway, knowledge base (hub) | [llm-gate](domains/llm-gate/) (submodule, Python package `llm_gate`) | The hub's gateway, RAG, model routing, Claude budget and owner notices; off on the appliance. See [docs/22-KNOWLEDGE-RAG.md](docs/22-KNOWLEDGE-RAG.md). |
 | Config | YAML under `/etc/blazen/` | Voice-mutable subset + SSH-only subset. Language-tagged intents. |
 | Test rig | QEMU `aarch64` + virtual ALSA | See [docs/09-VM-TESTING.md](docs/09-VM-TESTING.md). |
 
@@ -116,7 +117,9 @@ blazen_os/
 │   ├── blazend-ipc/         #   IPC wire / event envelope (lib) — contract
 │   ├── blazend-fabric/      #   CRDT sync log (lib + appliance binary) — context
 │   ├── jessica-core/        #   intent + routing + memory model — mind
-│   └── jessica-ffi/         #   C ABI + JNI over jessica-core (iOS/Android)
+│   ├── jessica-ffi/         #   C ABI + JNI over jessica-core (iOS/Android)
+│   ├── mesh-registry/ …     #   Python root libraries (mesh, audiobook catalog, context sync)
+│   └── llm-gate/            #   git SUBMODULE — public llm-gate: LLM gateway, RAG, routing, spend ledger, owner notices
 ├── android/                 # ── Native Android app (Kotlin + Jetpack Compose) + domain adapters
 ├── ios/                     # ── Native iOS app (SwiftUI + JessicaCore Swift Package) + domain adapters
 └── rpi5/                    # ── Raspberry Pi 5 APPLIANCE — Pi domain adapters ──
@@ -134,6 +137,14 @@ blazen_os/
 
 The in-repo `ios/` and `android/` trees consume `domains/` (Rust core via
 `jessica-ffi`) and `configs/` (shared contract); they never touch `rpi5/`.
+
+`domains/llm-gate` is a **git submodule** pointing at the public project
+[llm-gate](https://github.com/berecik/llm-gate) (AGPL-3.0-or-later). After a
+clone run `git submodule update --init` (or clone with `--recurse-submodules`);
+`make build` installs it editable into the venv like the other Python root
+libraries. Work on the gate happens inside that checkout, with its own checks
+and its own public history: nothing private goes into it, and every push to it
+needs the owner's word (see `AGENTS.md` §5).
 
 > **Organized by capability domain** (see
 > [`docs/19-DOMAIN-ARCHITECTURE.md`](docs/19-DOMAIN-ARCHITECTURE.md)): a domain

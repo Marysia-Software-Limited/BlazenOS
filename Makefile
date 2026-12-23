@@ -82,6 +82,7 @@ venv python: $(VENV)/bin/python ## Create the Python virtualenv and install the 
 	$(PIP) install -e domains/mesh-registry
 	$(PIP) install -e domains/mesh-llm
 	$(PIP) install -e domains/context-sync
+	$(PIP) install -e "domains/llm-gate[cloud]"   # git submodule: gateway, knowledge base, router, backends, owner notices
 	cd rpi5 && $(PIP) install -e ".[dev]"
 	$(PIP) install -e linux/agent           # Linux-node agent (imports blazend from rpi5, installed above)
 
@@ -217,6 +218,7 @@ test: test-fast test-vm ## Full pyramid (Tier 0..3)
 test-fast: venv lint ## Tier 0 (unit) + Tier 1 (component, mocked) — Python AND Rust (core + appliance)
 	cd rpi5 && $(PY) -m pytest tests/unit tests/component -x --tb=short
 	$(PY) -m pytest domains/audiobook-catalog/tests domains/mesh-registry/tests domains/mesh-llm/tests domains/context-sync/tests linux/agent/tests -q --ignore=linux/agent/tests/integration
+	$(MAKE) --no-print-directory llm-gate-check
 	cd domains && $(CARGO) test --workspace --quiet
 	cd rpi5/crates && $(CARGO) test --workspace --quiet
 
@@ -267,6 +269,14 @@ lint: venv ## Static hygiene: ruff + mypy (Python), fmt --check + clippy (Rust, 
 	cd rpi5/crates && $(CARGO) fmt --check
 	cd domains && $(CARGO) clippy --workspace --all-targets -- -D warnings
 	cd rpi5/crates && $(CARGO) clippy --workspace --all-targets -- -D warnings
+
+# llm-gate (domains/llm-gate) is a git submodule with its own public repository
+# and its own checks; blazen's lint/mypy/pytest targets never treat it as blazen
+# code. test-fast runs its gate here (ruff, ruff format, mypy strict, pytest).
+.PHONY: llm-gate-check
+llm-gate-check: ## The llm-gate submodule's own checks
+	@[ -f domains/llm-gate/pyproject.toml ] || { echo "domains/llm-gate is empty — git submodule update --init domains/llm-gate"; exit 1; }
+	cd domains/llm-gate && $(RUFF) check . && $(RUFF) format --check . && $(MYPY) && $(PY) -m pytest -q
 
 # -------- paul GPU service fleet (P4) --------
 # Manage the shared GPU services this node advertises in mesh.yaml (paul:

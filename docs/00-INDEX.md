@@ -23,11 +23,27 @@ Read top-to-bottom on first contact. Afterwards, re-read only what changed.
 | 16  | [`16-SYNC-PROTOCOL.md`](16-SYNC-PROTOCOL.md)      | **Bidirectional sync** — how paul Claude and macOS Claude exchange changes; what crosses the shared boundary. |
 | 17  | [`17-MOBILE-MONOREPO.md`](17-MOBILE-MONOREPO.md)  | **Monorepo layout** — Pi 5 + Android + iOS + shared Rust core in one tree. The map. |
 | 18  | [`18-PROTOTYPE.md`](18-PROTOTYPE.md)              | **Working prototype** — `make demo`: name reaction, Polish chat, Gemini news, memory + reminders. |
-| 19  | [`19-DOMAIN-ARCHITECTURE.md`](19-DOMAIN-ARCHITECTURE.md) | **Domain architecture** — the 6 capability domains; portable cores as common libraries at the repo-root `domains/` tree, platform-specific adapters under `rpi5/`/`android/`/`ios/`; mind/body split; the 5-phase program. **Canonical layout doc.** |
+| 19  | [`19-DOMAIN-ARCHITECTURE.md`](19-DOMAIN-ARCHITECTURE.md) | **Domain architecture** — the 6 capability domains; portable cores as common libraries at the repo-root `domains/` tree, platform-specific adapters under `rpi5/`/`android/`/`ios/`; mind/body split; the 5-phase program; the `domains/llm-gate` submodule (public llm-gate) and its rules. **Canonical layout doc.** |
 | 20  | [`20-LINUX-INSTALLER.md`](20-LINUX-INSTALLER.md) | **Common Linux installer** (`installer/`) — the full voice pipeline natively on Arch/Debian/Fedora; desktop (user units, XDG) vs appliance modes; runtime Jabra-preferred/ALSA-fallback audio detection; the CUDA profile (large-v3-turbo + Ollama Bielik 11B); macOS seam stubbed. |
 | 21  | [`21-TRANSLATIONS.md`](21-TRANSLATIONS.md) | Message catalogue (`configs/phrases.yaml`) and the translation workflow. |
-| 22  | [`22-KNOWLEDGE-RAG.md`](22-KNOWLEDGE-RAG.md) | **Knowledge base + compute pool** (2026-12-22) — paul-wide RAG (code, docs, Jessica's memory, documents, NAS, system state; private sources local-only), the mesh compute pool (3090 at night, 780M, rachel, future nodes), `/v1/rag/search`, the nightly Claude review and the $200/month budget. |
-| 23  | [`23-OWNER-NOTICES.md`](23-OWNER-NOTICES.md) | **Owner notices and questions** (2026-12-23) — the coding proxy speaks through Jessica, asks closed questions answered by voice or CLI; `/v1/notify`, `/v1/ask`, MCP `notify_owner` / `ask_owner`, the `jessica` command. |
+| 22  | [`22-KNOWLEDGE-RAG.md`](22-KNOWLEDGE-RAG.md) | **Knowledge base + compute pool** (2026-12-22) — how Jessica and paul use llm-gate's RAG: paul's sources (code + commit messages, Jessica's memory, heard transcripts, documents, NAS, system state; private sources local-only), the compute pool on paul (3090 when idle, 780M, rachel), paul's doors and ports, the nightly Claude review and the $200/month budget. Generic mechanics: `domains/llm-gate/docs/`. |
+| 23  | [`23-OWNER-NOTICES.md`](23-OWNER-NOTICES.md) | **Owner notices and questions** (2026-12-23) — the coding proxy speaks through Jessica, asks closed questions answered by voice or CLI; `/v1/notify`, `/v1/ask`, MCP `notify_owner` / `ask_owner`, the `jessica` command (wraps llm-gate's `llm-gate-owner`). |
+
+## llm-gate (public submodule, `domains/llm-gate`)
+
+The LLM gateway, knowledge base, model routing, spend ledger, LLM backends and
+owner notices (since 2026-12-23). Its docs describe the package; `22` and `23`
+above keep what is specific to Jessica and paul.
+
+| Path | Purpose |
+|------|---------|
+| [`/domains/llm-gate/README.md`](../domains/llm-gate/README.md) | What it is, quick start, development checks |
+| [`/domains/llm-gate/docs/CONFIGURATION.md`](../domains/llm-gate/docs/CONFIGURATION.md) | Config files, layering, environment, every section |
+| [`/domains/llm-gate/docs/KNOWLEDGE.md`](../domains/llm-gate/docs/KNOWLEDGE.md) | Knowledge base, compute pool, IDE doors, coding models, Anthropic door |
+| [`/domains/llm-gate/docs/PRIVACY.md`](../domains/llm-gate/docs/PRIVACY.md) | What may go where |
+| [`/domains/llm-gate/docs/OWNER-NOTICES.md`](../domains/llm-gate/docs/OWNER-NOTICES.md) | Notices, questions, the spool interface |
+| [`/domains/llm-gate/docs/MIGRATING.md`](../domains/llm-gate/docs/MIGRATING.md) | Old `BLAZEN_*` names, paths and commands |
+| [`/domains/llm-gate/docs/ROADMAP.md`](../domains/llm-gate/docs/ROADMAP.md) | What is planned |
 
 ## Android & iOS (mobile twins in this monorepo)
 

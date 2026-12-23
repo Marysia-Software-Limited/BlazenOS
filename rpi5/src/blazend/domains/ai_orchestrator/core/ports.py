@@ -8,6 +8,6 @@ selection lives in :mod:`.registry`. See docs/19-DOMAIN-ARCHITECTURE.md.
 
 from __future__ import annotations
 
-from blazend.domains.local_ai.core.ports import LlmPort
+from llm_gate.llm.ports import LlmPort
 
 __all__ = ["LlmPort"]

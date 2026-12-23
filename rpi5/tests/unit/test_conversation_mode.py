@@ -13,9 +13,9 @@ from pathlib import Path
 
 import numpy as np
 import pytest
+from llm_gate.routing.model_router import Task
 
 from blazend.domains.ai_orchestrator.adapters.rpi5.assistant.engine import Assistant
-from blazend.domains.ai_orchestrator.core.model_router import Task
 from blazend.domains.context.adapters.rpi5.memory import MemoryStore
 from blazend.ipc import Envelope
 

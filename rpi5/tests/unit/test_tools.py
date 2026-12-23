@@ -408,7 +408,7 @@ class _FakeResearchOpenAi(_FakeOpenAi):
     def research(self, user: str, *, system: str | None = None) -> str:
         self.research_calls.append((user, system))
         if self._fail:
-            from blazend.domains.ai_orchestrator.adapters.rpi5.assistant.openai import OpenAiError
+            from llm_gate.llm.openai import OpenAiError
             raise OpenAiError("web_search unavailable")
         return self._research_text
 

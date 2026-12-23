@@ -14,11 +14,11 @@ from pathlib import Path
 import numpy as np
 import numpy.typing as npt
 import pytest
+from llm_gate.llm.localllm import LocalLlm
 
 from blazend.domains.ai_orchestrator.adapters.rpi5.assistant.engine import Assistant
 from blazend.domains.ai_orchestrator.adapters.rpi5.assistant.gemini import GeminiClient
 from blazend.domains.context.adapters.rpi5.memory import MemoryStore
-from blazend.domains.local_ai.adapters.rpi5.localllm import LocalLlm
 from blazend.domains.systems.adapters.rpi5 import led
 from blazend.domains.voice_input.adapters.rpi5.asr.engine import Transcript
 from blazend.domains.voice_input.adapters.rpi5.audio import RingReader, RingWriter

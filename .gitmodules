@@ -1,0 +1,3 @@
+[submodule "domains/llm-gate"]
+	path = domains/llm-gate
+	url = https://github.com/berecik/llm-gate.git

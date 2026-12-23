@@ -1,6 +1,9 @@
 #!/usr/bin/env bash
 # jessica — the owner's command line to Jessica and the coding proxy
-# (docs/23-OWNER-NOTICES.md). Runs the deployed blazend when there is one
+# (docs/23-OWNER-NOTICES.md): say / lang / questions / answer / notices / quiet.
+# A thin wrapper over the llm_gate package's owner CLI (llm-gate-owner), run
+# through blazend.llm_gate_host so it reads blazen's configs and directories
+# like the services do. Runs the deployed blazend when there is one
 # (user install under ~/.local/share/blazen, appliance under /usr/lib/blazen),
 # else this checkout, with the same data, config and runtime directories the
 # services use, so the CLI and the services see the same files.
@@ -18,4 +21,4 @@ else                                                     # this checkout
   root="$here/rpi5/src"; py="$here/.venv/bin/python"
 fi
 [ -x "$py" ] || py=python3
-PYTHONPATH="$root${PYTHONPATH:+:$PYTHONPATH}" exec "$py" -m blazend.domains.systems.adapters.rpi5.jessica_cli "$@"
+PYTHONPATH="$root${PYTHONPATH:+:$PYTHONPATH}" exec "$py" -m blazend.llm_gate_host owner "$@"

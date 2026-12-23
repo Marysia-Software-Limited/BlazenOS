@@ -306,8 +306,9 @@ class IntentDispatcher:
         """"Ile wydałaś na Claude'a?" (2026-12-22): month-to-date and today's
         Claude spend from the shared ledger against llm.yaml ``budget``. A host
         without a budget block (the Pi — paul spends for it) says so."""
+        from llm_gate.routing.cloud_budget import DAY, CloudBudget
+
         from blazend.config import load
-        from blazend.domains.ai_orchestrator.core.cloud_budget import DAY, CloudBudget
 
         cfg = load("llm")
         if not cfg.get("budget"):

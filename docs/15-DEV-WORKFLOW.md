@@ -146,6 +146,10 @@ make sync-push      # runs test-fast, then git push origin main
 make rachel-pull    # (from paul) ssh rachel and fast-forward it
 ```
 
+After a fresh clone, or when a pull moves the submodule pointer, run
+`git submodule update --init` so `domains/llm-gate` matches the commit
+blazen_os records.
+
 History travels with the code; conflicts are resolved by git, not by
 mtime. **rsync is deprecated** and retained only for bulk build-artifact
 transfer (qcow2/img are gitignored). The legacy one-liner, if you ever
@@ -170,6 +174,31 @@ rsync -avz --delete \
 ```
 
 A `scripts/sync-to-paul.sh` wrapping the above is in flight; M1.
+
+### Working on llm-gate (`domains/llm-gate`)
+
+The LLM gateway, knowledge base, model routing, spend ledger, LLM backends and
+owner notices live in the **public** project llm-gate, checked out as a git
+submodule at `domains/llm-gate` and installed editable into the venv (so an
+edit there is live in blazen at once). Develop it in that checkout:
+
+```bash
+cd domains/llm-gate
+git switch main                        # a submodule starts on a detached HEAD
+git commit …                           # its own history (public), after its checks
+cd ../.. && git add domains/llm-gate   # blazen_os records the new pointer
+```
+
+Its checks (ruff, ruff format, mypy strict, pytest — hermetic) run with
+`make llm-gate-check` from the repo root; `make test-fast` runs them too, and
+fails with a hint when the submodule is not initialised. blazen's own
+`make lint` does not treat it as blazen code.
+
+Rules: nothing private in it (client or employer names, machine names or
+addresses, home paths, secrets, household transcripts) — search the diff
+before each commit; **each push to llm-gate needs the owner's word**, like any
+push; blazen's values stay in `configs/` and the site config. Its own docs are
+in `domains/llm-gate/docs/`. See `AGENTS.md` §5.
 
 ## 4. Where each tool actually lives
 
@@ -207,7 +236,8 @@ the cheap stuff:
 - **`git rev-parse --show-toplevel`** finds the **outermost** repo
   containing the cwd. If you have multiple repos nested under one
   parent (`~/dev/.git` and `~/dev/blazen_os/.git`), `make` may pick
-  the wrong one. The Makefile uses `pwd` instead.
+  the wrong one. The Makefile uses `pwd` instead. Inside
+  `domains/llm-gate` it returns the submodule, not blazen_os.
 - **`~/.cargo/bin`** is not on `make`'s default PATH. The Makefile
   prefers the absolute `~/.cargo/bin/cross` path.
 - **macOS QEMU with HVF** only accepts CPU types `host`, `max`,

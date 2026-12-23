@@ -13,10 +13,10 @@ from __future__ import annotations
 import logging
 import os
 
-from blazend.domains.ai_orchestrator.adapters.rpi5.assistant.ollama import OllamaLlm
-from blazend.domains.ai_orchestrator.core.model_router import ModelRouter
-from blazend.domains.local_ai.adapters.rpi5.localllm import LocalLlm
-from blazend.domains.local_ai.core.ports import LlmPort
+from llm_gate.llm.localllm import LocalLlm
+from llm_gate.llm.ollama import OllamaLlm
+from llm_gate.llm.ports import LlmPort
+from llm_gate.routing.model_router import ModelRouter
 
 log = logging.getLogger("blazend.domains.ai_orchestrator.registry")
 

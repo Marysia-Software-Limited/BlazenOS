@@ -126,14 +126,48 @@ implementation is its first adapter set. (Android/iOS adapter columns fill in at
 
 | Domain | Portable core (`domains/`) | RPi5 adapters (`rpi5/`) | configs |
 |--------|----------------------------|--------------------------|---------|
-| **local-ai** | `Llm` port + selection logic | `localllm.py` (llama.cpp/Bielik) | `llm.yaml` |
-| **ai-orchestrator** | intent router, `RoutePlan`, dispatch model (`jessica-core`) | `engine.py`, `brain/`, `{ollama,openai,gemini}.py`, `blazend-nlu` (Rust) | `intents/`, `news.yaml`, `weather.yaml` |
+| **local-ai** | `Llm` port + selection logic; the llama.cpp backend `llm_gate.llm.localllm` (`domains/llm-gate`) | — (blazen's `domains/local_ai/` removed 2026-12-23) | `llm.yaml` |
+| **ai-orchestrator** | intent router, `RoutePlan`, dispatch model (`jessica-core`); model router, Claude spend ledger, LLM backends (Ollama, OpenAI-compatible, Claude), gateway (`llm_gate.{routing,llm,gateway}`, `domains/llm-gate`) | `engine.py`, `brain/`, `inference.py`, `gemini.py`, `learning/`, `blazend-nlu` (Rust) | `intents/`, `llm.yaml`, `news.yaml`, `weather.yaml` |
+| **knowledge** (hub) | knowledge base / RAG, compute pool (`llm_gate.knowledge`, `domains/llm-gate`) | — (the brain and the nightly learning call it; blazen's `domains/knowledge/` removed 2026-12-23) | `rag.yaml`, `mesh.yaml` |
 | **context** | memory model + `MemoryStore` port; `blazend-fabric` sync | `memory.py`, `embeddings.py` | `embeddings.yaml`, `fabric.yaml` |
 | **voice-input** | `Capture`/`Wake`/`Vad`/`Asr` ports | `blazend-audio-in`, `blazend-wake`, `wakeword/`, `asr/`, `blazend-audioring` | `audio.yaml`, `asr.yaml`, `wake-word.yaml` |
 | **voice-output** | `Tts`/`Playback` ports | `blazend-tts`, `blazend-audio-out`, `blazend-player`, `radio_control.py` | `tts.yaml`, `radio.yaml` |
 | **audiobook** | `audiobook-catalog` (Python: catalog/resolver/progress — **first Python domain lib**), `blazend-audiobook` (Rust: decode+seek+dynamics+position behind `AudioSink`) | Pi: `audiobooks.py`/`audiobook_progress.py` shims + `blazend-player` (ALSA sink, Phase C); macOS: `macos/agent` (Calibre+Apple-TTS ingest) + `macos/player` (cpal sink) | `catalog.json` |
-| **systems** | lifecycle/health contract | `stage-blazen/`, systemd units, `blazend-health`, `bootstrap/`, `recovery.py` | `system.yaml` |
+| **systems** | lifecycle/health contract; owner notices and questions (`llm_gate.owner`, `domains/llm-gate`) | `stage-blazen/`, systemd units, `blazend-health`, `bootstrap/`, `recovery.py`, the supervisor's spool watcher and voice answers, `scripts/jessica` | `system.yaml`, `notify.yaml` |
 | **contract** (shared) | `blazend-ipc`, `configs/_schema/events/` | Python `ipc/`+`events/` | — |
+
+### `domains/llm-gate` — a public library inside the monorepo (2026-12-23)
+
+The LLM gateway, the knowledge base, the model router, the Claude spend ledger,
+the LLM backends and the owner notices were written for Jessica and moved out on
+2026-12-23 into **llm-gate** (github.com/berecik/llm-gate, AGPL-3.0-or-later,
+package `llm_gate`). Owner decisions of that day:
+
+- llm-gate is a **separate public project**; blazen_os uses it as a **git
+  submodule** at `domains/llm-gate`, installed editable into the venv like the
+  other Python root libraries and staged as a wheel for the Pi image. The
+  submodule is a full working checkout: the gate is developed there.
+- blazen_os keeps **no copies**: its code imports
+  `llm_gate.{gateway,knowledge,llm,routing,owner}` directly, without
+  compatibility shims. `rpi5/src/blazend/llm_gate_host.py` hands the package
+  blazen's config loader and directories when `blazend` is imported.
+  Voice-assistant code (ASR, wake, TTS, orchestrator, brain, nightly learning)
+  stays in blazen_os.
+- blazen's values stay in blazen: `configs/llm.yaml`, `rag.yaml`,
+  `notify.yaml`, `phrases.yaml` (served names `jessica-command`,
+  `jessica-chat`, `paul-rag`; the `jessica` and `heard` sources;
+  the wake words for voice answers; the Dżesika phrases) and the `BLAZEN_*`
+  variables, which the package reads as a fallback for `LLM_GATE_*`
+  ([`MIGRATING.md`](../domains/llm-gate/docs/MIGRATING.md)).
+- **Public-repo rule:** nothing private enters llm-gate — no client or employer
+  names, machine names or addresses, home paths, secrets, household
+  transcripts. Its checks (`ruff`, `mypy`, `pytest`) run inside the submodule;
+  its history is public; every push to it needs the owner's word. blazen_os
+  commits only the new submodule pointer.
+- A **coding CLI** for llm-gate (a terminal coding agent on the local models
+  through the gate) is planned as a later step, with its own plan.
+
+After a clone: `git submodule update --init` (or `git clone --recurse-submodules`).
 
 **Boundary calls (defaults):** **NLU** → ai-orchestrator (understanding); **button** →
 voice-input (PTT activation); **LED** → systems (status); **audioring** → voice-input

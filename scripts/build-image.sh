@@ -227,9 +227,15 @@ with open(dst, "w") as f:
 PY
   # Local pure-python domain wheels — ALWAYS staged (tiny, arch-independent).
   # jessica-linux carries the `jessica` console script the fabric-snapshot and
-  # pull-catalog units ExecStart; the rest are its domain deps.
+  # pull-catalog units ExecStart; the rest are its domain deps. llm-gate (the
+  # git submodule domains/llm-gate) carries the router, the LLM backends, the
+  # knowledge base and the owner notices blazend imports — without its `cloud`
+  # extra: the anthropic SDK never ships in the image.
+  [ -f "$REPO_ROOT/domains/llm-gate/pyproject.toml" ] \
+    || { warn "domains/llm-gate is empty — run: git submodule update --init domains/llm-gate"; return 1; }
   rm -rf "$out/blazen-local-wheels"
   "$REPO_ROOT/.venv/bin/pip" wheel --no-deps -q -w "$out/blazen-local-wheels" \
+    "$REPO_ROOT/domains/llm-gate" \
     "$REPO_ROOT/linux/agent" \
     "$REPO_ROOT/domains/audiobook-catalog" \
     "$REPO_ROOT/domains/mesh-registry" \

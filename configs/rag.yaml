@@ -5,7 +5,8 @@
 # twice (SQLite FTS5 + bge-m3 vectors through the compute pool, see
 # mesh.yaml `embed`), and searched hybrid for Jessica's open questions, for the
 # gateway's `jessica-chat` (jessica-ts) and for any project via
-# `POST /v1/rag/search` or the `blazen-rag` CLI. See docs/22-KNOWLEDGE-RAG.md.
+# `POST /v1/rag/search` or the `llm-gate-rag` CLI (`python -m llm_gate.knowledge`,
+# the llm_gate package). See docs/22-KNOWLEDGE-RAG.md.
 #
 # PRIVACY: a source marked `private: true` is answered from by LOCAL models
 # only — its passages never reach Claude/ChatGPT, and a question whose best
@@ -66,7 +67,7 @@ sources:
     refresh: nightly
     # Upstream clones (not the owner's code): vllm, redox, OpenCPN + its libs.
     exclude: [vllm, redox, redox-images, OpenCPN, opencpn-libs, "*.svg", "*.csv",
-              "*.log", "fixtures"]
+              "*.log", "fixtures", _test_projects]
     code: true
     project_from: children
     git_history: true
@@ -147,7 +148,17 @@ sources:
     private: false
     refresh: hourly
     collect: system
-    # Extra report folders copied into the SHAREABLE snapshot (newest file of
-    # each). Never Jessica's learning reports: they carry the digest of heard
-    # speech and live in the private `jessica` source.
-    report_dirs: []
+    title: Stan paula        # heading of every snapshot file
+    units: ["blazend*", "jessica*"]   # Jessica's user units, listed with their state
+    # Report folders copied into the SHAREABLE snapshot (newest file of each; a
+    # path, or {path, pattern, title} where path may list several folders).
+    # sys-sentinel's newest report always belongs here — a site that sets its
+    # own report_dirs keeps this entry (lists are replaced, not merged).
+    report_dirs:
+      - {path: [/var/log/sys-sentinel, /var/lib/sys-sentinel], pattern: "*report*",
+         title: "Ostatni raport sys-sentinel"}
+    # Never Jessica's learning reports: they carry the digest of heard speech
+    # and live in the private `jessica` source. A report folder with both a
+    # `blazen` and a `learning` component in its path is left out.
+    private_dirs: ["*/blazen/learning", "*/blazen/*/learning",
+                   "*/learning/blazen", "*/learning/*/blazen"]

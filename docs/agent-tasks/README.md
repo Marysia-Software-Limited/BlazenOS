@@ -61,7 +61,9 @@ up to that point and stops.
   `f1r3fly*`, `arteunite`, others T02 finds). Index it for local models
   only? Train on it? *Recommended: index as private; do not train until you
   have checked what your contracts allow, since a model trained on it carries
-  that code wherever the model goes.*
+  that code wherever the model goes.* **Commit part ANSWERED 2026-12-23:** the
+  owner's commit messages are indexed as passages, shareable like the rest of
+  the `dev` source (which includes `cityexplorer`). Training stays open.
 - **D4 — Fine-tune base and machine.** Which base model, and whether
   training may use the 3090 at night, rachel, or both. *Decide after T08's
   feasibility numbers.*
@@ -70,7 +72,9 @@ up to that point and stops.
   on paul only, redacted, with an opt-out header and a retention limit.
 - **D6 — Deploy the `heard` index fix** (transcripts over 512 KB are skipped
   today, so nothing Jessica heard is searchable). *Recommended: yes; the
-  source stays private.*
+  source stays private.* **ANSWERED 2026-12-23: yes** ("turn on both", with the
+  commit passages of D3) — heard transcripts are indexed on paul, private,
+  local models only.
 - **D7 — Retrain cadence and auto-promotion.** *Recommended: weekly at
   night, promoted automatically only through the eval gate, previous version
   kept, daily report.*
@@ -147,3 +151,26 @@ starts without memory of the others.
 - Also live since 2026-12-23: owner notices and questions through Jessica
   (`docs/23-OWNER-NOTICES.md`); the cascade of T11 should use `notify_owner`
   and `ask_owner` for escalations and decisions.
+
+## State after the move to llm-gate (2026-12-23, evening)
+
+- **T04 done** (032f212): the Anthropic Messages endpoint onto the local
+  coding models. T05's code is merged (4da78e6); its deploy on paul goes with
+  the switch below.
+- **The gateway, RAG, routing, spend ledger, LLM backends and owner notices
+  now live in `domains/llm-gate`**, a git submodule with the public project
+  llm-gate (package `llm_gate`, commands `llm-gate`, `llm-gate-rag`,
+  `llm-gate-owner`). blazen_os imports it and has no copies left. Paths in the
+  task prompts that point at the old locations (`ai_orchestrator/adapters/rpi5/gateway/`,
+  `core/model_router.py`, `core/cloud_budget.py`, `knowledge/…`,
+  `systems/adapters/rpi5/notify.py`, `jessica_cli.py`, `blazen-rag`) are
+  **historical**: they describe where the code was when T01–T06 were written.
+  The map from old to new is in `00-CONTEXT.md` ("The repo and how it is
+  deployed").
+- Work on that code is done inside `domains/llm-gate`, with its own checks;
+  it is **public**: nothing private goes into it, and every push needs the
+  owner's word (`AGENTS.md` §5 rule 8). Site values (served model names,
+  sources, machines) stay in blazen's `configs/` and paul's site config.
+- Planned as a later step with its own plan: a coding CLI in llm-gate (a
+  terminal coding agent on the local models through the gate, with the T11
+  cascade as its engine).

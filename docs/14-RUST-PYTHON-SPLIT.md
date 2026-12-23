@@ -141,7 +141,8 @@ blazen_os/
 │   ├── blazend-ipc/             # IPC wire / event envelope (lib) — contract
 │   ├── blazend-fabric/          # CRDT sync log (lib + appliance binary) — context
 │   ├── jessica-core/            # intent + routing + memory model — mind
-│   └── jessica-ffi/             # C ABI + JNI over jessica-core (iOS/Android)
+│   ├── jessica-ffi/             # C ABI + JNI over jessica-core (iOS/Android)
+│   └── llm-gate/                # Python, git submodule (public llm-gate): gateway, RAG, routing, LLM backends, owner notices
 ├── configs/                     # shared contract + appliance config
 │   ├── _schema/events/          #   authoritative JSON Schemas (shared)
 │   ├── intents/system.yaml      #   shared intent vocabulary (mobile reads it)
@@ -174,6 +175,16 @@ appliance crates live under `rpi5/<domain>/` but the workspace manifest stays at
 so the build invocations and `rpi5/crates/target/` are unchanged. The root
 `Makefile` orchestrates both workspaces and the venv; `rpi5/Makefile` forwards the
 appliance targets up.
+
+**Python root libraries.** `domains/` also holds Python packages that the venv
+installs editable (`mesh-registry`, `mesh-llm`, `audiobook-catalog`,
+`context-sync`, and since 2026-12-23 **`llm-gate`**). `domains/llm-gate` is a
+git submodule — the public llm-gate project, package `llm_gate` — and holds the
+LLM gateway, the knowledge base, the model router, the Claude spend ledger, the
+LLM backends (llama.cpp, Ollama, OpenAI-compatible, Claude) and the owner
+notices. The Pi's Python imports it (`llm_gate.{gateway,knowledge,llm,routing,owner}`)
+like any library; it is Python, so the split above is unchanged. It has its own
+`ruff` / `mypy` / `pytest` checks, run inside the submodule.
 
 > **Organized by capability domain (Phase 3 complete, 2026-06-29):** the shared
 > cores are the portable domain libraries at the repo root (`domains/`); the Pi's

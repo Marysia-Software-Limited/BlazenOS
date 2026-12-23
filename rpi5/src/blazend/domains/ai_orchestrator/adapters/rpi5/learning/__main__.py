@@ -97,7 +97,8 @@ def _deps(state: Path, whisper: WhisperHttp | None) -> Deps:
 
     chat = None
     try:
-        from blazend.domains.ai_orchestrator.core.model_router import Task
+        from llm_gate.routing.model_router import Task
+
         from blazend.domains.ai_orchestrator.core.registry import build_model_router
 
         router = build_model_router()
@@ -134,7 +135,8 @@ def _local_chat() -> Any:
     """The first LOCAL backend of the open-question chain (rachel's Bielik 11B,
     Bocian, …) — the digest of everything heard never leaves paul."""
     try:
-        from blazend.domains.ai_orchestrator.core.model_router import Task
+        from llm_gate.routing.model_router import Task
+
         from blazend.domains.ai_orchestrator.core.registry import build_model_router
 
         router = build_model_router()
@@ -152,6 +154,8 @@ def _day_review(state: Path, cfg: NightlyCfg, deps: Deps, rep: Any, now: datetim
                 before: dict[str, Any], stop: Any) -> None:
     """Local digest of everything heard → Claude (last) → RAG tuning (2026-12-22).
     Best-effort: any failure is a report note, never a failed night."""
+    from llm_gate.routing.cloud_budget import CloudBudget
+
     from blazend.config import load
     from blazend.domains.ai_orchestrator.adapters.rpi5.learning import day_review as dr
     from blazend.domains.ai_orchestrator.adapters.rpi5.learning.self_improve import (
@@ -162,7 +166,6 @@ def _day_review(state: Path, cfg: NightlyCfg, deps: Deps, rep: Any, now: datetim
         remote_events,
         snapshot,
     )
-    from blazend.domains.ai_orchestrator.core.cloud_budget import CloudBudget
 
     learn = state / "learning"
     try:
@@ -172,7 +175,7 @@ def _day_review(state: Path, cfg: NightlyCfg, deps: Deps, rep: Any, now: datetim
         budget = CloudBudget.from_config(llm_cfg) if llm_cfg.get("budget") else None
         knowledge = None
         if bool(load("rag").get("enabled", False)):
-            from blazend.domains.knowledge.adapters.rpi5.knowledge import Knowledge
+            from llm_gate.knowledge.knowledge import Knowledge
 
             knowledge = Knowledge()
         since = _ts(before.get("last_run")) if before.get("last_run") else None
@@ -249,7 +252,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.rollback:
         files = [learn / "command-examples.jsonl", learn / "lexicon-boost.yaml"]
         try:  # the night's RAG tuning (2026-12-22) rolls back with it
-            from blazend.domains.knowledge.adapters.rpi5.knowledge import Knowledge
+            from llm_gate.knowledge.knowledge import Knowledge
 
             files.append(Knowledge(load("rag")).root / "tuning.json")
         except Exception:  # noqa: BLE001

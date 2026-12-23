@@ -29,6 +29,8 @@ from pathlib import Path
 
 import numpy as np
 import numpy.typing as npt
+from llm_gate.llm.localllm import LocalLlm
+from llm_gate.llm.openai import OpenAiClient
 
 from blazend.config import load
 from blazend.domains.ai_orchestrator.adapters.rpi5.assistant.engine import (
@@ -37,10 +39,8 @@ from blazend.domains.ai_orchestrator.adapters.rpi5.assistant.engine import (
     detect_lang,
 )
 from blazend.domains.ai_orchestrator.adapters.rpi5.assistant.gemini import GeminiClient
-from blazend.domains.ai_orchestrator.adapters.rpi5.assistant.openai import OpenAiClient
 from blazend.domains.context.adapters.rpi5.embeddings import Embedder
 from blazend.domains.context.adapters.rpi5.memory import MemoryStore
-from blazend.domains.local_ai.adapters.rpi5.localllm import LocalLlm
 from blazend.domains.voice_input.adapters.rpi5.asr.engine import Transcriber, Transcript
 from blazend.domains.voice_input.adapters.rpi5.voice.runner import PiperSink
 
@@ -231,7 +231,7 @@ def _preflight(data_dir: Path, *, use_llm: bool, speak: bool) -> None:
     asr = load("asr")
     _log("CFG", "ASR model=%s lang=%s", asr.get("active", "?"), asr.get("language", "auto"))
     llm_cfg = load("llm")
-    from blazend.domains.local_ai.adapters.rpi5.localllm import resolve_model_path
+    from llm_gate.llm.localllm import resolve_model_path
     mp = resolve_model_path(llm_cfg)
     _log("CFG", "LLM model=%s path=%s exists=%s use_llm=%s",
          llm_cfg.get("active_model"), mp, mp.exists() if mp else False, use_llm)

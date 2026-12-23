@@ -5,7 +5,7 @@ from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
-from blazend.domains.ai_orchestrator.core.model_router import Task
+from llm_gate.routing.model_router import Task
 from mesh_registry import Mesh
 
 from jessica_linux.node import _NoLocalModel, build_router

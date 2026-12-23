@@ -81,8 +81,11 @@ tool-specific operational notes; when they disagree with this file, the
     code lives under a platform dir. The shared cores live in `domains/`; the Pi
     Rust adapters in `rpi5/<domain>/<crate>` (workspace manifest at
     `rpi5/crates/Cargo.toml`); the Pi Python adapters under
-    `rpi5/src/blazend/domains/`. See
-    [`docs/19-DOMAIN-ARCHITECTURE.md`](docs/19-DOMAIN-ARCHITECTURE.md).
+    `rpi5/src/blazend/domains/`. Since 2026-12-23 `domains/` also holds the
+    **`domains/llm-gate`** git submodule — the public **llm-gate** package
+    `llm_gate` (LLM gateway, knowledge base, model routing, Claude spend
+    ledger, LLM backends, owner notices), which blazen imports; see §5 rule 8.
+    See [`docs/19-DOMAIN-ARCHITECTURE.md`](docs/19-DOMAIN-ARCHITECTURE.md).
 
 ---
 
@@ -155,6 +158,19 @@ tool-specific operational notes; when they disagree with this file, the
    xcodebuild / TestFlight cut (because `xcodebuild` doesn't run on Linux).
    See [`docs/15-DEV-WORKFLOW.md`](docs/15-DEV-WORKFLOW.md)
    and [`docs/17-MOBILE-MONOREPO.md`](docs/17-MOBILE-MONOREPO.md).
+8. **`domains/llm-gate` is a public repository** (github.com/berecik/llm-gate,
+   AGPL-3.0-or-later, owner decision 2026-12-23), checked out here as a git
+   submodule (`git submodule update --init`). Gateway, knowledge-base,
+   routing, spend-ledger, backend and owner-notice code is changed **there**,
+   with its own checks (`ruff`, `mypy`, `pytest` in the submodule) and its
+   own history; blazen_os then commits the new submodule pointer. Nothing
+   private goes into it — no client or employer names, machine names or
+   addresses, home paths, tokens or keys, household transcripts or other
+   personal data; blazen's values stay in `configs/` and the site config.
+   Search the diff for such content before every commit there, and **every
+   push to llm-gate needs the owner's word** for that push. Voice-assistant
+   code (ASR, wake, TTS, orchestrator, brain, nightly learning) stays in
+   blazen_os.
 
 ---
 

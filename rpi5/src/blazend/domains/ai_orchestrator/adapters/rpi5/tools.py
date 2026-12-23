@@ -23,6 +23,11 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
+from llm_gate.llm.openai import (
+    OpenAiClient,
+    OpenAiError,
+)
+
 from blazend.domains.ai_orchestrator.adapters.rpi5.assistant.audiobook_progress import (
     AudiobookProgress,
 )
@@ -36,10 +41,6 @@ from blazend.domains.ai_orchestrator.adapters.rpi5.assistant.gemini import (
 )
 from blazend.domains.ai_orchestrator.adapters.rpi5.assistant.music import MusicDirectory
 from blazend.domains.ai_orchestrator.adapters.rpi5.assistant.news import NewsClient
-from blazend.domains.ai_orchestrator.adapters.rpi5.assistant.openai import (
-    OpenAiClient,
-    OpenAiError,
-)
 from blazend.domains.ai_orchestrator.adapters.rpi5.assistant.radio import RadioDirectory
 from blazend.domains.ai_orchestrator.adapters.rpi5.assistant.semantic import SemanticLibrary
 from blazend.domains.ai_orchestrator.adapters.rpi5.assistant.weather import (
@@ -599,9 +600,10 @@ class Tools:
         if self._local_llm is _UNSET:
             self._local_llm = None
             try:
-                from blazend.domains.ai_orchestrator.adapters.rpi5.assistant.ollama import (
+                from llm_gate.llm.ollama import (
                     OllamaLlm,
                 )
+
                 from blazend.domains.ai_orchestrator.core.registry import (
                     _ollama_url_from_mesh,
                 )

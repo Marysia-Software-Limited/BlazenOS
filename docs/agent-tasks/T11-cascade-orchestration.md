@@ -4,6 +4,17 @@ Read `00-CONTEXT.md` first, including "Iteration 2", and the README's
 "Subscription and API key" section. Needs T01 and T03 (local coding models
 behind the gateway); T06 gives it a way to be measured. Use plan mode.
 
+> **Code location (2026-12-23):** the gateway, knowledge base, router, spend
+> ledger and owner notices are in `domains/llm-gate` (package `llm_gate`, a
+> **public** git submodule), not under `rpi5/src/blazend/`. The MCP tools, the
+> served cascade model and its ledger purpose (way B) are gateway code and go
+> there, with its own checks. The coding CLI planned for llm-gate is meant to
+> use this cascade as its engine. Nothing private goes into llm-gate (client
+> names, machine names or addresses, home paths, secrets, transcripts); paul's
+> values go into blazen's `configs/` or paul's site config. Every push to
+> llm-gate needs the owner's word. See `00-CONTEXT.md`, "The repo and how it
+> is deployed".
+
 ## Why
 
 The owner has five kinds of compute and wants each used for what it is

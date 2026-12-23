@@ -20,7 +20,10 @@ Environment=BLAZEN_CONFIG_ROOT=@CONFIG_ROOT@
 Environment=BLAZEN_MESH=@MESH_FILE@
 EnvironmentFile=-@ENV_FILE@
 EnvironmentFile=-@SECRETS_FILE@
-ExecStart=@VENV_BIN@/python -m blazend.domains.ai_orchestrator.adapters.rpi5.gateway
+# The llm_gate package (domains/llm-gate, stage 2 2026-12-23); it reads the
+# BLAZEN_* variables above (config root, state beside BLAZEN_DATA_DIR, runtime,
+# mesh) and BLAZEN_GATEWAY_TOKEN from secrets.env.
+ExecStart=@VENV_BIN@/python -m llm_gate.gateway
 # The Tailscale address may come up after boot: binding it fails until then.
 Restart=on-failure
 RestartSec=10

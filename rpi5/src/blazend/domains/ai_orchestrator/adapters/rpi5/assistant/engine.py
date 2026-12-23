@@ -15,10 +15,13 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from typing import Any
 
+from llm_gate.llm.localllm import Llm, LlmError
+from llm_gate.llm.openai import OpenAiClient, OpenAiError
+from llm_gate.routing.model_router import ModelRouter, Task
+
 from blazend.domains.ai_orchestrator.adapters.rpi5.assistant import wake
 from blazend.domains.ai_orchestrator.adapters.rpi5.assistant.gemini import GeminiClient, GeminiError
 from blazend.domains.ai_orchestrator.adapters.rpi5.assistant.news import NewsClient, NewsError
-from blazend.domains.ai_orchestrator.adapters.rpi5.assistant.openai import OpenAiClient, OpenAiError
 from blazend.domains.ai_orchestrator.adapters.rpi5.assistant.prompts import (
     PromptLibrary,
     format_candidates,
@@ -34,11 +37,9 @@ from blazend.domains.ai_orchestrator.adapters.rpi5.assistant.weather import (
     WeatherError,
     describe_code,
 )
-from blazend.domains.ai_orchestrator.core.model_router import ModelRouter, Task
 from blazend.domains.context.adapters.rpi5.embeddings import EmbedderError, EmbedderLike
 from blazend.domains.context.adapters.rpi5.memory import MemoryStore, Note
 from blazend.domains.context.adapters.rpi5.timeparse import parse_when
-from blazend.domains.local_ai.adapters.rpi5.localllm import Llm, LlmError
 from blazend.i18n import msg, plural, table
 
 # Streaming hooks for sentence-sliced TTS. ``on_sentence(text, language)`` fires

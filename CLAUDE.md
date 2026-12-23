@@ -39,7 +39,11 @@ Whenever the user says "rules changed" or you modify a doc, refresh these.
   **by capability domain** — a domain is a **portable core library at the
   repo root** plus **per-platform adapters**. The repo root holds
   **`domains/`** (the shared Rust cores common to all three platforms:
-  `blazend-ipc`, `blazend-fabric`, `jessica-core`, `jessica-ffi`),
+  `blazend-ipc`, `blazend-fabric`, `jessica-core`, `jessica-ffi`; the
+  Python root libraries; and, since 2026-12-23, the **`domains/llm-gate`**
+  git submodule — the public **llm-gate** package `llm_gate`: LLM gateway,
+  knowledge base (RAG), model routing, Claude spend ledger, LLM backends,
+  owner notices — see rule 6.10),
   `configs/` (shared contract + appliance config), `docs/`, `scripts/`.
   The **Raspberry Pi 5 appliance** under **`rpi5/`** holds only Pi
   adapters: Python at `rpi5/src/blazend/domains/<domain>/`, Rust at
@@ -216,6 +220,19 @@ VM). Surface only the failures.
    `android/core/.../JessicaCoreNative.kt` AND the Swift seam in
    `ios/JessicaCore/Sources/JessicaCore/JessicaFFI.swift` in the same
    commit. The FFI is a three-way contract.
+10. **`domains/llm-gate` is a public repository** (github.com/berecik/llm-gate,
+    AGPL-3.0-or-later, owner decision 2026-12-23), checked out here as a git
+    submodule (`git submodule update --init`). Gateway, knowledge-base,
+    routing, spend-ledger, backend and owner-notice code is changed **there**,
+    with its own checks (`ruff`, `mypy`, `pytest` in the submodule) and its
+    own history; blazen_os then commits the new submodule pointer. Nothing
+    private goes into it — no client or employer names, machine names or
+    addresses, home paths, tokens or keys, household transcripts or other
+    personal data; blazen's values stay in `configs/` and the site config.
+    Search the diff for such content before every commit there, and **every
+    push to llm-gate needs the owner's word** for that push. Voice-assistant
+    code (ASR, wake, TTS, orchestrator, brain, nightly learning) stays in
+    blazen_os. See [`docs/19-DOMAIN-ARCHITECTURE.md`](docs/19-DOMAIN-ARCHITECTURE.md).
 
 ## 7. Voice-First Sanity Check
 

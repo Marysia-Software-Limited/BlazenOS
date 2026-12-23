@@ -12,7 +12,8 @@ Environment=BLAZEN_CONFIG_ROOT=@CONFIG_ROOT@
 Environment=BLAZEN_MESH=@MESH_FILE@
 EnvironmentFile=-@ENV_FILE@
 ExecCondition=@VENV_BIN@/python -c "import sys; from blazend.config import load; sys.exit(0 if load('rag').get('enabled') else 1)"
-ExecStart=@VENV_BIN@/python -m blazend.domains.knowledge.adapters.rpi5 index --refresh nightly --until 07:00
+# llm_gate package CLI (llm-gate-rag); state beside BLAZEN_DATA_DIR, config from BLAZEN_CONFIG_ROOT.
+ExecStart=@VENV_BIN@/python -m llm_gate.knowledge index --refresh nightly --until 07:00
 Nice=15
 IOSchedulingClass=idle
 TimeoutStartSec=4h10min

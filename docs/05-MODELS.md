@@ -118,7 +118,8 @@ Community License; Phi-3.5 MIT; TinyLlama Apache-2.0.
 ### Task-based routing (the brain's `ModelRouter`)
 
 The brain does **not** talk to one fixed model. A `ModelRouter`
-(`ai_orchestrator/core/model_router.py`, config in
+(`llm_gate.routing.model_router` in [`domains/llm-gate`](../domains/llm-gate/)
+since 2026-12-23, formerly `ai_orchestrator/core/model_router.py`; config in
 [`configs/llm.yaml`](../configs/llm.yaml) `routing:`) sends each request to the
 cheapest capable backend and falls back gracefully:
 

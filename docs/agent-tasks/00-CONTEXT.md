@@ -5,6 +5,13 @@ archives. Everything here was observed that day unless marked "unverified".
 Things drift: re-check a fact before you build on it, and say so in your
 report when reality differs from this file.
 
+> **Update 2026-12-23, evening.** The gateway, the knowledge base, the model
+> router, the spend ledger, the LLM backends and the owner notices moved out of
+> `rpi5/src/blazend/` into **`domains/llm-gate`**, a git submodule with the
+> public project llm-gate (package `llm_gate`). T04 is done. Paths in task
+> files written before this (T01–T06) that point at the old locations are
+> historical; the current map is in "The repo and how it is deployed" below.
+
 ## The goal
 
 The owner wants **his own LLM proxy on `paul`**: one front door for every
@@ -59,7 +66,7 @@ do not touch it in these tasks).
   "set / length / prefix". Do not read `~/.config/blazen/secrets.env`,
   settings files, `.mcp.json` or `~/.claude.json`.
 - **Claude API budget**: $200/month, about $2/day, enforced by the spend
-  ledger (`core/cloud_budget.py`, `~/.local/share/blazen/cloud-spend.jsonl`).
+  ledger (`llm_gate.routing.cloud_budget`, `~/.local/share/blazen/cloud-spend.jsonl`).
   Every cloud call you add goes through the ledger.
 - **Git**: commit only when the owner asks; never push without his explicit
   word for that push; never force-push. `reasume.sh` and
@@ -78,20 +85,42 @@ do not touch it in these tasks).
 ## The repo and how it is deployed
 
 - Repo: `~/dev/blazen_os` (GitHub `Marysia-Software-Limited/BlazenOS`, branch
-  `main`). Python lives under `rpi5/src/blazend/domains/<domain>/`.
-- Gateway: `ai_orchestrator/adapters/rpi5/gateway/` (`server.py` 676 lines,
-  `__main__.py`). Model chain: `ai_orchestrator/core/model_router.py`.
-  Budget: `ai_orchestrator/core/cloud_budget.py`. Backends:
-  `ai_orchestrator/adapters/rpi5/assistant/{anthropic_llm,openai,mesh_openai,ollama}.py`.
-- RAG: `knowledge/core/{sources,chunker,secrets,compute_pool}.py`,
-  `knowledge/adapters/rpi5/{knowledge,store,embed,system_state,__main__}.py`.
-  Design doc: `docs/22-KNOWLEDGE-RAG.md`.
-- Nightly learning: `ai_orchestrator/adapters/rpi5/learning/`.
-- Config defaults: `configs/{llm,rag,mesh,learning}.yaml`. paul's overrides:
+  `main`). Jessica's Python lives under `rpi5/src/blazend/domains/<domain>/`.
+- **llm-gate** (since 2026-12-23): `domains/llm-gate`, a git submodule
+  (github.com/berecik/llm-gate, **public**, AGPL), package
+  `domains/llm-gate/src/llm_gate/`, installed editable in the venv. After a
+  clone: `git submodule update --init`. Its own checks (`ruff`, `mypy`,
+  `pytest`) and docs (`domains/llm-gate/docs/`). Nothing private goes into it;
+  commit there, then commit the new pointer in blazen_os; every push to it
+  needs the owner's word.
+  - Gateway: `llm_gate/gateway/` (`server.py`, `passthrough.py`,
+    `anthropic.py`, `owner_doors.py`; command `llm-gate`). Formerly
+    `ai_orchestrator/adapters/rpi5/gateway/`.
+  - Model chain: `llm_gate/routing/model_router.py`; budget:
+    `llm_gate/routing/cloud_budget.py` (formerly `ai_orchestrator/core/`).
+  - Backends: `llm_gate/llm/{anthropic_llm,openai,mesh_openai,ollama,localllm,ports}.py`
+    (formerly `assistant/…` and `local_ai/`).
+  - RAG: `llm_gate/knowledge/{sources,chunker,code_chunker,secrets,compute_pool,
+    knowledge,store,embed,system_state,manifest,gitmeta,tuning,cli}.py`
+    (command `llm-gate-rag`; formerly `domains/knowledge/`, `blazen-rag`).
+  - blazen's wiring: `rpi5/src/blazend/llm_gate_host.py` (blazen's config
+    loader and directories for the package; `python -m blazend.llm_gate_host
+    rag|owner …` runs a package CLI with them).
+  - Owner notices: `llm_gate/owner/{notify,cli}.py` (command
+    `llm-gate-owner`; `scripts/jessica` wraps it; formerly
+    `systems/adapters/rpi5/{notify,jessica_cli}.py`).
+  - Design docs: `docs/22-KNOWLEDGE-RAG.md`, `docs/23-OWNER-NOTICES.md` (what
+    is specific to Jessica and paul) and the package's own docs.
+- Nightly learning stays in blazen: `ai_orchestrator/adapters/rpi5/learning/`.
+- Config defaults: `configs/{llm,rag,notify,mesh,learning}.yaml` (blazen's
+  complete files; the package reads them through `BLAZEN_CONFIG_ROOT`). paul's overrides:
   `~/.config/blazen/*.yaml` (back a file up before editing it:
   `cp x.yaml x.yaml.bak-YYYYMMDD-topic`).
-- Tests: `rpi5/tests/unit/` (`test_gateway_ide.py`, `test_knowledge_rag.py`,
-  `test_model_router.py`, ...). Gate: `make test-fast`.
+- Tests: blazen's in `rpi5/tests/unit/` (`test_assistant.py`,
+  `test_backend_registry.py`, ...); the gateway, knowledge and router tests
+  (formerly `test_gateway_*`, `test_knowledge_*`, `test_model_router.py`) are
+  in `domains/llm-gate/tests/`. Gate: `make test-fast` (it runs
+  `make llm-gate-check`, the submodule's own ruff, mypy and pytest).
 - Live copy on paul: `~/.local/share/blazen/` (user systemd units
   `blazend-llm-gateway`, `blazend-brain`, timers `blazen-rag-index-hourly`,
   `blazen-rag-index-nightly` 03:00, `blazend-self-improve` 02:00). Deploy:
@@ -102,13 +131,19 @@ do not touch it in these tasks).
   systemctl --user stop blazend-llm-gateway; sleep 3; systemctl --user start blazend-llm-gateway
   ```
 
-- RAG CLI on paul:
+  After the switch to llm-gate, paul's venv carries the package installed
+  editable from the submodule checkout, so a change under `domains/llm-gate`
+  needs no rsync, only the restart of the unit that uses it.
+
+- RAG CLI on paul (once the switch to the package is deployed there; until
+  then the deployed copy still has the old module
+  `blazend.domains.knowledge.adapters.rpi5`):
 
   ```bash
   cd ~/.local/share/blazen && BLAZEN_DATA_DIR=$PWD/data \
     BLAZEN_CONFIG_ROOT=$PWD/defaults:$HOME/.config/blazen \
     BLAZEN_MESH=$HOME/.config/blazen/mesh.yaml PYTHONPATH=$PWD \
-    venv/bin/python -m blazend.domains.knowledge.adapters.rpi5 {plan,index,search,status,collect}
+    venv/bin/python -m blazend.llm_gate_host rag {plan,index,search,status,collect}
   ```
 
   `plan` walks every source including the NAS and takes minutes; run it in
@@ -119,7 +154,7 @@ do not touch it in these tasks).
 
 | Port | Where | What | State |
 |---|---|---|---|
-| 18100 | paul, all addresses, Bearer token | blazen gateway: `/v1/chat/completions` (models `jessica-chat`, `paul-rag`), `/v1/rag/search`, `/mcp` (tool `search_knowledge`, shareable sources only) | live |
+| 18100 | paul, all addresses, Bearer token | the gateway (llm-gate since 2026-12-23): `/v1/chat/completions` (models `jessica-chat`, `paul-rag`), `/v1/rag/search`, `/mcp` (tool `search_knowledge`, shareable sources only) | live |
 | 11500 | paul, no token | gateway's Ollama-protocol door; private sources only for `private_from` networks | live |
 | 11434 / 11435 | paul | Ollama on the 3090 / on the 780M (Jessica) | live |
 | 18080 | paul | `jessica-bocian` (Jessica's command model) | live |

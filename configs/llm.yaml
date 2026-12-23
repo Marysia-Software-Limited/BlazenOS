@@ -44,6 +44,7 @@ keep_last_turns: 8
 # `active_model` above stays the default for anything unrouted.
 routing:
   single_local_model: true               # 8 GB: evict one local Bielik before loading another
+  ollama_probe_ttl_s: 30                 # reachability probe cache (network backends)
   tasks:
     # Decision 2026-07-13 (node-local processing): ALL command processing happens
     # on the Pi itself — every task routes to the on-device Bielik 1.5B only. No
@@ -115,7 +116,7 @@ routing:
 # rachel and the tailnet: allow_from: [127.0.0.0/8, 192.168.50.0/24,
 # 10.42.42.0/24, 100.64.0.0/10]. `private_from` takes networks too.
 #
-# Coding models (2026-12-23, gateway/passthrough.py): `code_models` names served
+# Coding models (2026-12-23, llm_gate.gateway.passthrough): `code_models` names served
 # models whose OpenAI requests are forwarded UNTOUCHED (tools, tool calls,
 # sampling, true SSE streaming) to `upstreams` — mesh.yaml `llm` resources of
 # `kind: openai` (url + fallback_urls), tried in order; failover only before
@@ -131,7 +132,7 @@ routing:
 # `passthrough`: connect / first-byte / between-chunks timeouts and how long a
 # URL whose connection failed is skipped.
 #
-# Anthropic Messages door (2026-12-23, gateway/anthropic.py): POST /v1/messages
+# Anthropic Messages door (2026-12-23, llm_gate.gateway.anthropic): POST /v1/messages
 # (+ /count_tokens, an estimate) for Claude Code and other Anthropic clients,
 # translated onto the coding models above. Auth: the gateway token as
 # `x-api-key` or `Authorization: Bearer`. `anthropic.models` maps a requested
@@ -142,6 +143,13 @@ routing:
 # paul (proposed): anthropic: { models: { "claude-haiku-*": paul-code-fast,
 #   "claude-*": paul-code } }
 gateway:
+  # Served conversation models (name → task chain), the names every client and
+  # IDE of this site already uses (llm_gate's own default is gate-*).
+  models:
+    jessica-command: command
+    jessica-chat: open_qa
+    paul-rag: code
+  language: pl                           # language of the passage header in prompts
   listen: [127.0.0.1]
   allow_from: []
   port: 18100

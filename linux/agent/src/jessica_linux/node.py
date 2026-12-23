@@ -8,14 +8,14 @@ reached via CLI/REPL.
 """
 from __future__ import annotations
 
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from pathlib import Path
 
 from blazend.domains.ai_orchestrator.adapters.rpi5.assistant.engine import Assistant
 from blazend.domains.ai_orchestrator.adapters.rpi5.assistant.gemini import GeminiClient
-from blazend.domains.ai_orchestrator.adapters.rpi5.assistant.ollama import OllamaLlm
-from blazend.domains.ai_orchestrator.adapters.rpi5.assistant.openai import OpenAiClient
-from blazend.domains.ai_orchestrator.core.model_router import ModelRouter
+from llm_gate.llm.ollama import OllamaLlm
+from llm_gate.llm.openai import OpenAiClient
+from llm_gate.routing.model_router import ModelRouter
 from mesh_registry import Mesh
 
 _NO_LOCAL = "no local model on this node — reason over the mesh (Ollama/cloud)"
@@ -45,10 +45,22 @@ class _NoLocalModel:
     def available(self) -> bool:
         return False
 
-    def chat(self, user: str, *, system: str | None = None) -> str:
+    def chat(
+        self,
+        user: str,
+        *,
+        system: str | None = None,
+        history: Sequence[tuple[str, str]] | None = None,
+    ) -> str:
         raise RuntimeError(_NO_LOCAL)
 
-    def chat_stream(self, user: str, *, system: str | None = None) -> Iterator[str]:
+    def chat_stream(
+        self,
+        user: str,
+        *,
+        system: str | None = None,
+        history: Sequence[tuple[str, str]] | None = None,
+    ) -> Iterator[str]:
         raise RuntimeError(_NO_LOCAL)
 
     def close(self) -> None:  # pragma: no cover - nothing to release

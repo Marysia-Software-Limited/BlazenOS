@@ -26,12 +26,13 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+from llm_gate.owner import notify as owner_notify
+
 from blazend.config import load as load_config
 from blazend.domains.ai_orchestrator.adapters.rpi5.assistant.audiobook_progress import (
     AudiobookProgress,
 )
 from blazend.domains.ai_orchestrator.adapters.rpi5.dispatch import IntentDispatcher, SettingsStore
-from blazend.domains.systems.adapters.rpi5 import notify as owner_notify
 from blazend.domains.systems.adapters.rpi5.led import PipelineLeds
 from blazend.domains.systems.adapters.rpi5.led_hw import open_status_led
 from blazend.domains.systems.adapters.rpi5.recovery import for_level as recovery_for_level

@@ -7,7 +7,7 @@ notes that are relevant to a question and inject them into the LLM prompt.
 
 Both heavy deps are imported lazily (only when a real backend is built), so
 ``make test-fast`` runs with neither installed and no model load — exactly like
-:mod:`blazend.domains.local_ai.adapters.rpi5.localllm`. Tests inject a fake via the ``EmbedderLike``
+:mod:`llm_gate.llm.localllm`. Tests inject a fake via the ``EmbedderLike``
 Protocol. If the model files or the runtime deps are absent the embedder reports
 :attr:`available` ``False`` and the engine degrades to lexical note recall — the
 CPU path is the contract, embeddings are a strict-improvement path.
@@ -40,7 +40,7 @@ class EmbedderLike(Protocol):
 
 
 def models_root() -> Path:
-    """On-disk model tree. Mirrors :func:`blazend.domains.local_ai.adapters.rpi5.localllm.models_root`."""
+    """On-disk model tree. Mirrors :func:`llm_gate.llm.localllm.models_root`."""
     env = os.environ.get("BLAZEN_MODELS_DIR")
     if env:
         return Path(env)

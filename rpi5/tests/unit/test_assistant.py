@@ -9,15 +9,16 @@ from __future__ import annotations
 from datetime import datetime, timedelta
 from pathlib import Path
 
+from llm_gate.llm.localllm import LocalLlm
+from llm_gate.llm.openai import OpenAiClient
+
 from blazend.domains.ai_orchestrator.adapters.rpi5.assistant import wake
 from blazend.domains.ai_orchestrator.adapters.rpi5.assistant.engine import Assistant, detect_lang
 from blazend.domains.ai_orchestrator.adapters.rpi5.assistant.gemini import GeminiClient, GeminiError
 from blazend.domains.ai_orchestrator.adapters.rpi5.assistant.news import NewsClient
-from blazend.domains.ai_orchestrator.adapters.rpi5.assistant.openai import OpenAiClient
 from blazend.domains.context.adapters.rpi5.embeddings import EmbedderError
 from blazend.domains.context.adapters.rpi5.memory import MemoryStore
 from blazend.domains.context.adapters.rpi5.timeparse import parse_when
-from blazend.domains.local_ai.adapters.rpi5.localllm import LocalLlm
 
 NOW = datetime(2026, 6, 12, 14, 0, 0)
 REPO = Path(__file__).resolve().parents[3]
@@ -832,7 +833,7 @@ def test_gemini_chat_fallback_is_denied_memories_by_default(tmp_path):
 def test_openai_retries_without_temperature_for_reasoning_models():
     """gpt-5.6-sol-style models 400 on any non-default `temperature`; the client
     must drop the param and retry once instead of failing the cloud path."""
-    from blazend.domains.ai_orchestrator.adapters.rpi5.assistant.openai import OpenAiError
+    from llm_gate.llm.openai import OpenAiError
 
     calls: list[dict] = []
 
@@ -851,7 +852,7 @@ def test_openai_retries_without_temperature_for_reasoning_models():
 
 
 def test_openai_does_not_retry_other_errors():
-    from blazend.domains.ai_orchestrator.adapters.rpi5.assistant.openai import OpenAiError
+    from llm_gate.llm.openai import OpenAiError
 
     def transport(_url, _headers, _body):  # noqa: ANN001, ANN202
         raise OpenAiError("OpenAI HTTP 401: bad key")

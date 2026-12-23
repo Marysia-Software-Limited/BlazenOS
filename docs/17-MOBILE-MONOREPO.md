@@ -43,6 +43,14 @@ domains/            # repo-root shared-core workspace — portable domain librar
     └── cbindgen.toml
 ```
 
+`domains/` also holds Python root libraries for the Pi and the desktop nodes,
+among them **`domains/llm-gate`** (since 2026-12-23): a git submodule with the
+public llm-gate project (LLM gateway, knowledge base, routing, Claude spend
+ledger, owner notices; package `llm_gate`). The mobile apps do not link it.
+Initialise it with
+`git submodule update --init`; see
+[`19-DOMAIN-ARCHITECTURE.md`](19-DOMAIN-ARCHITECTURE.md) for the rules.
+
 Three artifacts ship to three consumers from the same Rust source:
 
 | Artifact                       | Consumer                                                   |

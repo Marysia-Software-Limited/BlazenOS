@@ -416,7 +416,7 @@ async def test_low_priority_notice_waits_for_the_radio(tmp_path, monkeypatch):
 
 @pytest.mark.asyncio
 async def test_question_is_answered_by_the_owners_voice(tmp_path, monkeypatch):
-    from blazend.domains.systems.adapters.rpi5 import notify as owner_notify
+    from llm_gate.owner import notify as owner_notify
     orch, spoken, _ = _bilingual(tmp_path, monkeypatch)
     q = owner_notify.ask("Wdrożyć bramkę?")
     # another voice: ignored, the question stays open
@@ -439,7 +439,7 @@ async def test_question_is_answered_by_the_owners_voice(tmp_path, monkeypatch):
 
 @pytest.mark.asyncio
 async def test_cli_only_question_is_not_answered_by_voice(tmp_path, monkeypatch):
-    from blazend.domains.systems.adapters.rpi5 import notify as owner_notify
+    from llm_gate.owner import notify as owner_notify
     orch, spoken, _ = _bilingual(tmp_path, monkeypatch)
     q = owner_notify.ask("Usunąć stare kopie?", cli_only=True)
     assert await orch._answer_owner_question(_intent("wake_ack", "tak"))

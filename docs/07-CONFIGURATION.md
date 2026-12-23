@@ -521,16 +521,20 @@ whose `llm.yaml` system prompt lists the same functions so it can explain + advi
 
 ## Conversation engine — local LLM + cloud layers
 
-Freeform chat is **on-device first**: `blazend.domains.local_ai.adapters.rpi5.localllm.LocalLlm`
+Freeform chat is **on-device first**: `llm_gate.llm.localllm.LocalLlm` (the
+llm-gate package, [`domains/llm-gate`](../domains/llm-gate/); blazen's own copy
+under `domains/local_ai/` was removed 2026-12-23)
 loads the GGUF named by `llm.yaml active_model` (override `BLAZEN_LLM_MODEL`)
 and answers locally. Model files resolve to `<models>/llm/<active>/<file>`,
-where `<models>` is `BLAZEN_MODELS_DIR` (else `<repo>/models`) and `<file>` is
+where `<models>` is `BLAZEN_MODELS_DIR` (else `<repo>/models`, as
+`blazend.llm_gate_host` tells the package) and `<file>` is
 `models.<active>.cpu.file` from `llm.yaml` — the exact layout
 `scripts/install_models.py` writes. The runtime binding (`llama-cpp-python`,
 the `runtime` extra) is imported lazily, so a host without it (or without the
 GGUF) simply reports the local engine as unavailable and falls through.
 
-Backend selection is **task-based** via the brain's `ModelRouter`, configured in
+Backend selection is **task-based** via the brain's `ModelRouter`
+(`llm_gate.routing.model_router`), configured in
 `llm.yaml` `routing:`. **Decision 2026-07-13 — node-local processing:** every
 task (`command`, `recommend`, `open_qa`) routes to the on-device **Bielik 1.5B**
 only, which is also `active_model` (the unrouted default). No LLM hop leaves the
@@ -572,15 +576,25 @@ on paul only. Missing keys simply drop those backends from the chain.
   user name, history; notes only per `embeddings.yaml share_with_cloud`). The
   chain stops at the backend that already answered, so its reply is reused; a
   cloud reply that claims an unrun action is dropped.
-- **`claude` backend** (`assistant/anthropic_llm.py`): official `anthropic` SDK
+- **`claude` backend** (`llm_gate.llm.anthropic_llm`): official `anthropic` SDK
   (the `cloud` extra, hub only), model `claude-opus-5-5` at effort `low`
   (`BLAZEN_CLAUDE_MODEL` / `BLAZEN_CLAUDE_EFFORT`), server-side fallback on a
   refusal; any error or refusal moves on to the next backend.
 - **`cloud: true`** on a `routing.backends` entry marks a mesh backend as
   off-site for the notes privacy gate (e.g. a Pi's `paul-chat`).
-- **LLM gateway** (`blazend-llm-gateway`, the hub only — enable it by hand):
-  OpenAI-compatible `GET /v1/models` and `POST /v1/chat/completions`; model
-  `jessica-command` → the `command` chain, `jessica-chat` → the `open_qa` chain.
+- **LLM gateway** (`blazend-llm-gateway`, the hub only — enable it by hand;
+  since 2026-12-23 the unit runs llm-gate's `llm-gate` / `python -m
+  llm_gate.gateway`, generic reference
+  [`CONFIGURATION.md`](../domains/llm-gate/docs/CONFIGURATION.md) §3):
+  OpenAI-compatible `GET /v1/models` and `POST /v1/chat/completions`. The
+  served conversation names are **`llm.yaml gateway.models`** (name → task
+  chain); blazen sets `jessica-command: command`, `jessica-chat: open_qa`,
+  `paul-rag: code` (the package's own defaults are `gate-command`,
+  `gate-chat`, `gate-rag`). The command model is not offered on the Ollama door.
+  `gateway.language: pl` — language of the header put above knowledge
+  passages in prompts (`phrases.yaml prompts.knowledge_context`).
+  `routing.ollama_probe_ttl_s: 30` — how long a network backend's
+  reachability probe is cached.
   `llm.yaml gateway: {listen: [...], allow_from: [], port: 18100}` — `listen`
   addresses that can't be bound are skipped with a warning; `allow_from`
   (addresses or networks, both ports) drops every other caller, empty = no
@@ -596,7 +610,24 @@ on paul only. Missing keys simply drop those backends from the chain.
 
 ### Knowledge base, compute pool, Claude budget (2026-12-22)
 
-Full design: [`22-KNOWLEDGE-RAG.md`](22-KNOWLEDGE-RAG.md).
+Full design: [`22-KNOWLEDGE-RAG.md`](22-KNOWLEDGE-RAG.md). Since 2026-12-23 the
+code is the llm-gate package (`llm_gate.knowledge`, `llm_gate.routing`,
+`llm_gate.gateway`, `llm_gate.owner`). **Inside a blazen process**
+`blazend.llm_gate_host` (installed when `blazend` is imported) makes the
+package read `llm.yaml`, `rag.yaml`, `notify.yaml` and `phrases.yaml` through
+blazen's own loader (the layers above, or `BLAZEN_CONFIG_ROOT`) and use
+blazen's directories (state = parent of `BLAZEN_DATA_DIR`, else
+`/var/lib/blazen`; runtime = blazen's runtime dir; models =
+`BLAZEN_MODELS_DIR`, else `<repo>/models`; mesh = `BLAZEN_MESH`, else
+`/etc/blazen/mesh.yaml`). The package's defaults are then **not** merged
+underneath, so blazen's files in `configs/` are complete: they carry every key
+the package reads. The
+package's own programs run standalone (`python -m llm_gate.gateway`,
+`python -m llm_gate.knowledge`) read `BLAZEN_CONFIG_ROOT` and the `BLAZEN_*`
+directories their units set; `python -m blazend.llm_gate_host rag|owner …`
+runs a package CLI with blazen's wiring. Generic key reference: llm-gate's
+[`CONFIGURATION.md`](../domains/llm-gate/docs/CONFIGURATION.md) and
+[`KNOWLEDGE.md`](../domains/llm-gate/docs/KNOWLEDGE.md).
 
 - **`rag.yaml`** (new; `enabled: false` by default, paul site override on):
   `store` (`''` = `<state>/rag`), `embed: {category: embed, batch, night:
@@ -605,14 +636,31 @@ Full design: [`22-KNOWLEDGE-RAG.md`](22-KNOWLEDGE-RAG.md).
   re-tuned nightly into `<rag>/tuning.json`, within fixed bounds), `index:
   {chunk_chars, max_chunks_per_run}`, and `sources.<name>: {enabled, paths,
   private, refresh: hourly|nightly, include, exclude, max_kb, max_age_days,
-  collect: system, report_dirs, format, owner_sim}` (`report_dirs`: extra shareable report
-  folders; Jessica's learning reports are refused there — they are private). Defaults: `dev`, `jessica` (private),
-  `heard` (private, 30 days), `documents` (private), `nas` (private), `system`.
+  collect: system, units, report_dirs, private_dirs, format, owner_sim}`.
+  Sources in blazen's file: `dev`, `jessica` (private), `heard` (private, 30
+  days), `documents` (private), `nas` (private), `system`, `archive`,
+  `archive_private` (the package's own defaults have no `jessica` / `heard`;
+  blazen defines them in full).
   Files over `max_kb` are skipped with **one warning per run** (count and largest
-  file; `blazen-rag plan` prints it too). `heard` (2026-12-23): `max_kb: 16384`
-  (a day's `transcripts.jsonl` is ~1 MB), `format: transcripts` (passages of
-  consecutive segments, `HH:MM:SS [owner|other|media] text`, a 10-minute pause
-  starts a new passage) and `owner_sim: 0.45` (speaker-ID score marking the owner).
+  file; `llm-gate-rag plan` prints it too).
+  **`format: transcripts`** (2026-12-23): a `transcripts.jsonl` (one JSON line per segment) is
+  cut into passages of consecutive segments, `HH:MM:SS [owner|other|media]
+  text`, a 10-minute pause starts a new passage; `owner_sim: 0.45` is the
+  speaker-ID score that marks the owner. Set on `heard`, which also has
+  `max_kb: 16384` (a day's `transcripts.jsonl` is ~1 MB).
+  **The `system` source** (`collect: system`, an hourly redacted snapshot;
+  formerly hard-coded): `title` — heading of every snapshot file (blazen:
+  `Stan paula`); `units` — `systemctl --user` unit patterns listed with their
+  state (blazen: `["blazend*", "jessica*"]`); `report_dirs` — shareable report
+  folders, the newest file of each: a path, or `{path, pattern, title}` where
+  `path` may list several folders (blazen: sys-sentinel's newest report from
+  `/var/log/sys-sentinel` or `/var/lib/sys-sentinel`, `*report*`; a site that
+  sets its own `report_dirs` keeps that entry — lists are replaced, not
+  merged); `private_dirs` — report folders at or below these are never
+  included, an entry with `*`, `?` or `[` is a pattern matched against the
+  folder and each parent (blazen: any path with both a `blazen` and a
+  `learning` component — Jessica's learning reports carry the digest of heard
+  speech and live in the private `jessica` source).
   **Code-aware (2026-12-23):** `code` (cut code files on their definitions, each
   chunk headed `project/path:lines symbol`), `project_from` (`children` | `root` |
   `manifest`), `git_history` (the owner's commits as `commit` chunks),
@@ -653,7 +701,8 @@ Full design: [`22-KNOWLEDGE-RAG.md`](22-KNOWLEDGE-RAG.md).
   `commit_date`); `jessica-chat` answers carry
   `x_sources`.
 - **IDEs (2026-12-22)** — see [`22-KNOWLEDGE-RAG.md`](22-KNOWLEDGE-RAG.md) §4.1:
-  - gateway model `paul-rag` → `routing.tasks.code` (repo default
+  - gateway model `paul-rag` (`gateway.models: {paul-rag: code}`) →
+    `routing.tasks.code` (repo default
     `[bielik-1.5b]`; paul `[claude-ide, gpt-5.5, rachel-bielik-11b, bocian-s]`),
     streamed (`stream: true` → SSE), message parts accepted, body up to 4 MB;
   - any `routing.backends.<name>` with `kind: claude` is a Claude backend with
@@ -697,9 +746,11 @@ Full design: [`22-KNOWLEDGE-RAG.md`](22-KNOWLEDGE-RAG.md).
     reaches Anthropic's cloud. `max_tokens_cap` clamps the client's `max_tokens`.
     Images become a text note (the local models read text only), server and
     deferred tools are dropped, the upstream's reasoning comes back as `thinking`
-    blocks. paul (proposed): `models: {"claude-haiku-*": paul-code-fast,
-    "claude-*": paul-code}`. Routing Claude Code to non-Claude models is not
-    supported by Claude Code's docs — a convenience an update may break.
+    blocks; their hidden-thinking signature now starts `llm-gate:` (the old
+    `blazen-local:` prefix is still read). paul (proposed): `models:
+    {"claude-haiku-*": paul-code-fast, "claude-*": paul-code}`. Routing Claude
+    Code to non-Claude models is not supported by Claude Code's docs — a
+    convenience an update may break.
 - **Brain**: chat turns are appended to
   `<state>/learning/conversations/<day>.jsonl` (the day's history for the
   nightly review; indexed into the private `jessica` source).
@@ -709,7 +760,9 @@ Full design: [`22-KNOWLEDGE-RAG.md`](22-KNOWLEDGE-RAG.md).
 ### Owner notices and questions (`notify.yaml`, 2026-12-23)
 
 Spoken notices and closed questions from the coding proxy and the `jessica`
-CLI. See [`23-OWNER-NOTICES.md`](23-OWNER-NOTICES.md).
+CLI. See [`23-OWNER-NOTICES.md`](23-OWNER-NOTICES.md); the code and the generic
+reference are llm-gate's `llm_gate.owner` and
+[`OWNER-NOTICES.md`](../domains/llm-gate/docs/OWNER-NOTICES.md).
 
 | Key | Default | Meaning |
 |---|---|---|
@@ -721,6 +774,9 @@ CLI. See [`23-OWNER-NOTICES.md`](23-OWNER-NOTICES.md).
 | `questions.timeout_s` | `900` | When an unanswered question expires. |
 | `questions.voice_answers` | `true` | Allow „Dżesika, tak / nie / opcja druga / później”. |
 | `questions.max_options` | `4` | Most options a question may carry. |
+| `questions.wake_words` | `["d[żz]esik", "dziesik", "jessic", "jessik", "jesik"]` (package default `[]`) | Regular expressions matched inside each word of a spoken answer; matching words are dropped, so „Dżesika, tak” counts as „tak”. Formerly hard-coded. |
+| `speak.spool_dir` | `''` = `<runtime>/announce` | Where notices are queued for the orchestrator to speak. |
+| `speak.language_file` | `''` = `<runtime>/language` | The current-language marker the orchestrator keeps. |
 
 **Bilingual site** (`system.yaml`, site override only): with
 `languages.enabled: [pl, en]` the orchestrator keeps `<runtime>/language`

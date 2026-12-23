@@ -52,14 +52,15 @@ cp -R "$STAGE/blazen-src/blazend" "$INSTALL_DIR/blazend"
 # Local pure-python domain wheels (staged unconditionally by build-image.sh):
 # jessica-linux provides the `jessica` console script that
 # blazend-fabric-snapshot / blazend-pull-catalog ExecStart — without it those
-# units die with 203/EXEC. Only external dep in this closure is pyyaml
-# (installed above), so --no-index resolves. NO `|| true`: staged-but-broken
-# wheels must fail the build loudly.
+# units die with 203/EXEC. llm-gate is imported by blazend itself (model
+# router, LLM backends, knowledge base, owner notices). Only external deps in
+# this closure are pyyaml + numpy (installed above), so --no-index resolves.
+# NO `|| true`: staged-but-broken wheels must fail the build loudly.
 if [ -d "$STAGE/blazen-local-wheels" ]; then
   echo "=== blazend chroot: installing local domain wheels ==="
   "$INSTALL_DIR/.venv/bin/pip" install --no-cache-dir --no-index \
     --find-links "$STAGE/blazen-local-wheels" \
-    jessica-linux audiobook-catalog mesh-registry mesh-llm context-sync
+    llm-gate jessica-linux audiobook-catalog mesh-registry mesh-llm context-sync
 fi
 
 # --- Rust binaries (pre-cross-compiled on the host) ----------------------

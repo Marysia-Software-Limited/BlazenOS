@@ -462,14 +462,15 @@ def build_runner(
     passed in because they own hardware handles the caller sets up; the HAT's
     APA102 status LED is opened here (no-op when SPI is absent). `radio` is the
     caller's stream player (it owns the ALSA device); defaults to a no-op."""
+    from llm_gate.llm.localllm import LocalLlm
+    from llm_gate.llm.openai import OpenAiClient
+
     from blazend.config import load
     from blazend.domains.ai_orchestrator.adapters.rpi5.assistant.context_wiring import (
         notes_context_wiring,
     )
     from blazend.domains.ai_orchestrator.adapters.rpi5.assistant.gemini import GeminiClient
-    from blazend.domains.ai_orchestrator.adapters.rpi5.assistant.openai import OpenAiClient
     from blazend.domains.context.adapters.rpi5.memory import MemoryStore
-    from blazend.domains.local_ai.adapters.rpi5.localllm import LocalLlm
     from blazend.domains.systems.adapters.rpi5.led_hw import open_status_led
     from blazend.domains.voice_input.adapters.rpi5.asr.engine import Transcriber
 

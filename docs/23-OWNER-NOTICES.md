@@ -9,49 +9,54 @@ through Jessica's speaker: short **notices** ("the build failed", "rachel
 stopped responding") and closed **questions** he answers by voice or at the
 computer. Everything is also reachable from the command line.
 
-## 1. How it works
+**Code location (2026-12-23):** the rules, storage, HTTP/MCP doors and the
+owner CLI are part of the public package **llm-gate**
+([`domains/llm-gate`](../domains/llm-gate/), module `llm_gate.owner`, command
+`llm-gate-owner`). Its [`OWNER-NOTICES.md`](../domains/llm-gate/docs/OWNER-NOTICES.md)
+documents the spool format, priorities, rate limits, quiet hours, questions,
+the doors and the CLI. llm-gate does not speak by itself; in blazen_os
+**Jessica's orchestrator is the program that watches the spool and speaks**.
+This page keeps what is specific to Jessica.
 
-Plain files, no new IPC event:
+## 1. Where it lives in blazen_os
 
 | Piece | Where |
 |---|---|
 | Spoken text | the orchestrator's announce spool `<runtime>/announce/*.json` (the path `scripts/announce.py` already uses) |
-| Questions | `<state>/proxy/questions/<id>.json` |
-| History | `<state>/proxy/notices.jsonl` |
-| Held at night | `<state>/proxy/held/` |
+| Questions, history, held notices | `<state>/proxy/{questions/,notices.jsonl,held/}` (`<state>` = `~/.local/share/blazen` on paul) |
 | Current language | `<runtime>/language` (see [`13-LANGUAGES.md`](13-LANGUAGES.md) §3.6) |
+| Speaking and voice answers | `supervisor._process_announcements` / `_answer_owner_question` (blazen), calling `llm_gate.owner.notify` |
+| Phrases | `configs/phrases.yaml`, `proxy.*`, PL + EN |
+| The owner's command | `scripts/jessica`, a wrapper around `llm-gate-owner` (`python -m blazend.llm_gate_host owner …`) |
 
-Code: `blazend/domains/systems/adapters/rpi5/notify.py` (rules and storage),
-`.../gateway/owner_doors.py` (HTTP and MCP), `.../jessica_cli.py` (CLI),
-`supervisor._process_announcements` / `_answer_owner_question` (speaking and
-voice answers).
+Inside blazen's processes (the orchestrator, `scripts/jessica`)
+`blazend.llm_gate_host` gives the package blazen's config, runtime directory and
+state; the gateway, run as the package's own program, reads the same through
+the `BLAZEN_*` variables of its unit (`BLAZEN_CONFIG_ROOT`, `BLAZEN_DATA_DIR`,
+`BLAZEN_RUNTIME_DIR`). So the gateway, the orchestrator and the CLI see the
+same files. No new IPC event.
 
-## 2. Notices
-
-A notice has a `kind` (`info`, `done`, `failed`, `escalated`, `budget`, `node`)
-and a priority. Without an explicit priority, `failed` and questions are
-`high`; everything else is `low`.
+## 2. How Jessica speaks a notice
 
 - **low**: waits while the radio, music or an audiobook plays; held during
-  quiet hours and read as one summary afterwards; counted against the hourly
-  limit.
-- **normal**: stops a playing stream like an operator announcement; still held
-  at night and rate-limited.
+  quiet hours and read as one summary afterwards.
+- **normal**: stops a playing stream like an operator announcement (the book
+  position is saved, so „kontynuuj" resumes it); still held at night and
+  rate-limited.
 - **high**: spoken at once, day or night.
 
-Nothing is ever spoken over an intercom call. The same sentence within
-`dedupe_s` is dropped. Text is cut to `max_chars`, code blocks are removed and
-secrets are redacted (`knowledge.core.secrets.redact`) before it is stored or
-spoken: it is said aloud in a room.
+Nothing is ever spoken over an intercom call. A spool file is consumed before it
+is spoken, so a crash never replays it. Built-in phrases are spoken in the
+current language; free text from an agent is spoken as written. Text is cut,
+code blocks removed and secrets redacted before it is stored or spoken: it is
+said aloud in a room. A `set_language` request (`jessica lang en`) runs the same
+switch as the voice command, with its spoken confirmation; a language not
+enabled on the node is refused.
 
-Built-in phrases (`configs/phrases.yaml`, `proxy.*`, PL + EN) are spoken in the
-current language; free text from an agent is spoken as written.
-
-## 3. Questions
+## 3. Answering by voice
 
 A question is yes / no, or two to four options. Jessica reads it and says how
-to answer. It stays open until answered or until `questions.timeout_s`; the
-asker then sees `expired`. **An unanswered question is never consent.**
+to answer. **An unanswered question is never consent.**
 
 | Answer | By voice (after the wake word) | At the computer |
 |---|---|---|
@@ -59,30 +64,33 @@ asker then sees `expired`. **An unanswered question is never consent.**
 | an option | „Dżesika, opcja druga” — "Jessica, option two" | `jessica answer <id> 2` |
 | not now | „Dżesika, później” — "Jessica, later" | (leave it) |
 
-Voice answers need the wake word and are refused from a voice the speaker
-check marks as not the owner's. A question asked with `cli_only: true`
-(anything destructive or that spends money) is read aloud but can be answered
-only with `jessica answer`. With no question open, the `proxy_answer` command
-is ignored.
+- Voice answers need the wake word. blazen's `notify.yaml
+  questions.wake_words` lists the forms of „Dżesika" to ignore inside the
+  answer, so „Dżesika, tak" counts as „tak".
+- An answer from a voice the speaker check marks as not the owner's is refused
+  (Jessica says so).
+- A question asked with `cli_only: true` (anything destructive or that spends
+  money) is read aloud but can be answered only with `jessica answer`; Jessica
+  says so when someone answers it by voice.
+- With no question open, the `proxy_answer` command
+  (`configs/intents/system.yaml`, PL + EN triggers) is ignored, and an
+  utterance that is not an answer runs as an ordinary command.
 
-## 4. Doors
+## 4. Doors on paul
 
-On the gateway (bearer token, see [`22-KNOWLEDGE-RAG.md`](22-KNOWLEDGE-RAG.md)):
-
-| Door | Body | Result |
-|---|---|---|
-| `POST /v1/notify` | `{"text", "kind"?, "priority"?}` | `{"status": "queued" \| "held" \| "dropped"}` |
-| `POST /v1/ask` | `{"text", "options"?, "cli_only"?, "wait_s"?, "timeout_s"?}` | the question, with `status` and `answer` |
-| `GET /v1/ask/<id>` | | the question |
-| MCP `notify_owner`, `ask_owner`, `owner_answer` | same fields | same, as JSON text |
-
-The MCP tools are listed only when notices are enabled. `ask_owner` waits up
-to `wait_s` (default 120 s, at most 280 s); if the status is still `open`,
-call `owner_answer` later.
+On paul's gateway (bearer token, see [`22-KNOWLEDGE-RAG.md`](22-KNOWLEDGE-RAG.md)
+§4.2): `POST /v1/notify`, `POST /v1/ask`, `GET /v1/ask/<id>` and the MCP tools
+`notify_owner`, `ask_owner`, `owner_answer`, listed only when notices are
+enabled. Bodies and results:
+[`OWNER-NOTICES.md`](../domains/llm-gate/docs/OWNER-NOTICES.md) §4. The cascade
+of T11 uses `notify_owner` and `ask_owner` for escalations and decisions.
 
 ## 5. The `jessica` command
 
-`scripts/jessica` (link it into `~/.local/bin` on the node):
+`scripts/jessica` (link it into `~/.local/bin` on the node) runs the owner CLI
+with the same data, config and runtime directories the services use. Until
+2026-12-23 it ran blazen's own `jessica_cli`; it now wraps `llm-gate-owner`
+and keeps the same subcommands:
 
 ```
 jessica say "Build finished"      speak now, in the current language

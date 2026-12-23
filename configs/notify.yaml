@@ -18,3 +18,9 @@ questions:
   timeout_s: 900          # the asker gets "no answer" after this
   voice_answers: true     # "Dżesika, tak / nie / opcja druga / później"
   max_options: 4
+  # The wake word, dropped from a spoken answer (regular expressions matched
+  # inside each word): Dżesika and how whisper writes it.
+  wake_words: ["d[żz]esik", "dziesik", "jessic", "jessik", "jesik"]
+speak:
+  spool_dir: ""           # '' = <runtime>/announce, watched by the orchestrator
+  language_file: ""       # '' = <runtime>/language, kept by the orchestrator

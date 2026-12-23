@@ -11,8 +11,9 @@ from typing import Any
 
 import pytest
 import yaml
+from llm_gate.llm.anthropic_llm import AnthropicLlm
+from llm_gate.routing.cloud_budget import DAY, NIGHT, CloudBudget
 
-from blazend.domains.ai_orchestrator.adapters.rpi5.assistant.anthropic_llm import AnthropicLlm
 from blazend.domains.ai_orchestrator.adapters.rpi5.assistant.command_index import IntentMatcher
 from blazend.domains.ai_orchestrator.adapters.rpi5.learning import day_review as dr
 from blazend.domains.ai_orchestrator.adapters.rpi5.learning.self_improve import (
@@ -20,7 +21,6 @@ from blazend.domains.ai_orchestrator.adapters.rpi5.learning.self_improve import 
     ReviewItem,
     ReviewResult,
 )
-from blazend.domains.ai_orchestrator.core.cloud_budget import DAY, NIGHT, CloudBudget
 
 REPO = Path(__file__).resolve().parents[3]
 INTENTS = yaml.safe_load((REPO / "configs" / "intents" / "system.yaml").read_text(
@@ -79,7 +79,7 @@ def test_claude_is_skipped_when_over_budget_and_spend_is_recorded(tmp_path):
 
 
 def test_router_gives_claude_the_budget(tmp_path, monkeypatch):
-    from blazend.domains.ai_orchestrator.core.model_router import ModelRouter, Task
+    from llm_gate.routing.model_router import ModelRouter, Task
 
     monkeypatch.setenv("ANTHROPIC_API_KEY", "k")
     cfg = {"routing": {"tasks": {"open_qa": ["claude"]}},

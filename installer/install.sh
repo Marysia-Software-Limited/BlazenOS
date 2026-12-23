@@ -145,7 +145,12 @@ run "$VENV/bin/pip" install "pyyaml>=6.0" "pydantic>=2.9" "numpy>=1.26" "jsonsch
 run "$VENV/bin/pip" install faster-whisper onnxruntime piper-tts sounddevice soundfile tokenizers
 [ "$PROFILE" = cpu ] && run "$VENV/bin/pip" install llama-cpp-python
 [ "$PROFILE" = cuda ] && run "$VENV/bin/pip" install nvidia-cublas-cu12 nvidia-cudnn-cu12
+# llm-gate (git submodule): router, LLM backends, gateway, knowledge base, owner
+# notices. The hub adds its `cloud` extra (anthropic SDK) by hand, as before.
+[ -f "$REPO_ROOT/domains/llm-gate/pyproject.toml" ] \
+  || { echo "domains/llm-gate is empty — git submodule update --init domains/llm-gate" >&2; exit 1; }
 run "$VENV/bin/pip" install \
+  "$REPO_ROOT/domains/llm-gate" \
   "$REPO_ROOT/domains/audiobook-catalog" "$REPO_ROOT/domains/mesh-registry" \
   "$REPO_ROOT/domains/mesh-llm" "$REPO_ROOT/domains/context-sync" \
   "$REPO_ROOT/linux/agent"

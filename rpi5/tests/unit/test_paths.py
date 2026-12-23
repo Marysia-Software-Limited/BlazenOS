@@ -17,7 +17,7 @@ def test_repo_root_finds_monorepo():
 
 
 def test_models_root_uses_repo_when_env_unset(monkeypatch):
-    from blazend.domains.local_ai.adapters.rpi5.localllm import models_root
+    from llm_gate.llm.localllm import models_root
 
     monkeypatch.delenv("BLAZEN_MODELS_DIR", raising=False)
     assert models_root() == repo_root() / "models"

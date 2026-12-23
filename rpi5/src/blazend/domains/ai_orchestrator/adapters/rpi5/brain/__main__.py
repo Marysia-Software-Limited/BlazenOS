@@ -321,7 +321,7 @@ def _knowledge() -> object | None:
     try:
         if not bool(load("rag").get("enabled", False)):
             return None
-        from blazend.domains.knowledge.adapters.rpi5.knowledge import Knowledge
+        from llm_gate.knowledge.knowledge import Knowledge
 
         k = Knowledge()
         log.info("knowledge base: %s (%d sources)", k.root, len(k.sources))

@@ -21,16 +21,17 @@ import logging
 from collections.abc import Callable
 from pathlib import Path
 
+from llm_gate.llm.openai import (
+    OpenAiClient,
+    OpenAiError,
+)
+from llm_gate.llm.ports import LlmError, LlmPort
+
 from blazend.domains.ai_orchestrator.adapters.rpi5.assistant.gemini import (
     GeminiClient,
     GeminiError,
 )
-from blazend.domains.ai_orchestrator.adapters.rpi5.assistant.openai import (
-    OpenAiClient,
-    OpenAiError,
-)
 from blazend.domains.ai_orchestrator.core.registry import select_chat_llm
-from blazend.domains.local_ai.core.ports import LlmError, LlmPort
 from blazend.events import (
     TOPIC_BRAIN_REPLY,
     TOPIC_BRAIN_REQUEST,

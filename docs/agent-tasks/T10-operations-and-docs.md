@@ -3,6 +3,17 @@
 Read `00-CONTEXT.md` first. Run after T04, and again after T09. Mostly
 checking and writing; small fixes are fine, redesigns are not.
 
+> **Code location (2026-12-23):** the gateway, knowledge base, router, spend
+> ledger and owner notices are in `domains/llm-gate` (package `llm_gate`, a
+> **public** git submodule), not under `rpi5/src/blazend/`. Fixes to them and
+> their tests (step 2) go there, with its own checks. Their generic docs are
+> `domains/llm-gate/docs/` (`PRIVACY.md`, `KNOWLEDGE.md`, `CONFIGURATION.md`);
+> blazen's are the files step 7 names. Nothing private goes into llm-gate
+> (client names, machine names or addresses, home paths, secrets,
+> transcripts); paul's values go into blazen's `configs/` or paul's site
+> config. Every push to llm-gate needs the owner's word. See `00-CONTEXT.md`,
+> "The repo and how it is deployed".
+
 ## Why
 
 By now the proxy is the door to the owner's code, his private documents
