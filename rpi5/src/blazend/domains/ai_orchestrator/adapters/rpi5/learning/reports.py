@@ -65,3 +65,21 @@ def mark_spoken(day: str, state: Path | None = None) -> None:
         (d / f"{day}.spoken").touch()
     except OSError:
         pass
+
+
+def attach_scorecard(day: str, card: dict[str, Any] | None, section: list[str],
+                     clauses: list[dict[str, str]], state: Path | None = None) -> None:
+    """Add the scorecard (scorecard.py) to a written report: the section to the
+    .md, the card and the spoken ``{lang: sentence}`` clauses to the .json."""
+    path = reports_dir(state) / f"{day}.json"
+    rep = json.loads(path.read_text(encoding="utf-8"))
+    for lang, key in (("pl", "summary"), ("en", "summary_en")):
+        rep[key] = " ".join([str(rep.get(key, "")), *(c[lang] for c in clauses if c)]).strip()
+    rep["scorecard"] = card
+    path.write_text(json.dumps(rep, ensure_ascii=False, indent=1), encoding="utf-8")
+    md = path.with_suffix(".md")
+    lines = md.read_text(encoding="utf-8").rstrip().splitlines()
+    if lines and lines[-1].startswith("_"):  # the closing summary, now longer
+        lines.pop()
+    lines += [*section, "", f"_{rep['summary']}_", ""]
+    md.write_text("\n".join(lines), encoding="utf-8")

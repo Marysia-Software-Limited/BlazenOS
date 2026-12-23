@@ -800,6 +800,13 @@ messages:
   budget.none:
     pl: "Na tym urządzeniu nie liczę wydatków na Claude'a — liczy je paul."
     en: "I don't track Claude spending on this device — paul does."
+  # The scorecard's clause (learning.yaml nightly.scorecard); none when nothing changed.
+  learning.scorecard_better:
+    pl: "Nocny sprawdzian wypadł lepiej niż poprzedni."
+    en: "My nightly check went better than the last one."
+  learning.scorecard_worse:
+    pl: "Nocny sprawdzian wypadł gorzej niż poprzedni, szczegóły są w raporcie."
+    en: "My nightly check went worse than the last one; the details are in the report."
   learning.no_report:
     pl: "Jeszcze nie mam raportu z nocnej nauki. Uczę się w nocy, od drugiej."
     en: "I don't have a report from my night learning yet. I learn at night, from two o'clock."

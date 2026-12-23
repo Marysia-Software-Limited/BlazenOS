@@ -101,6 +101,18 @@ nightly:
   morning_summary:
     enabled: false
     after_hour: 8
+  # The scorecard (2026-12-24), last step of the night: is she better or worse
+  # than before? learning/scorecards/<day>.json + a report section; one clause
+  # in the morning summary when the verdict is not "same". It only reports —
+  # nothing is rolled back by it. `--scorecard`, `--compare DAY1 DAY2` print it.
+  scorecard:
+    enabled: true             # part of the nightly run, which is off by default
+    replay_drop: 0.0          # worse: replay accuracy falls by more than this
+    max_regressed: 0          # worse: more known examples than this get lost
+    min_events: 50            # a rate on fewer events than this never decides
+    rate_change: 0.15         # ...and it has to move by at least this much
+    health: true              # add `llm-gate health`'s sentence when it finds a problem
+    health_timeout_s: 30      # give up after this (the night goes on)
   wake:
     enabled: false
     repo: ""                  # repo checkout with .venv-train ('' = off)

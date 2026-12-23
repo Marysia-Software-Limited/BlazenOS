@@ -168,6 +168,9 @@ a daily report):
   sentence what she learned overnight ("W nocy przybyły mi trzy nowe
   sformułowania poleceń…"); "czego się nauczyłaś?" asks for it any time, "stop"
   cuts it. The full report is `learning/reports/<day>.md`.
+- **Checks herself** — a scorecard replays the known commands before and after
+  the night and counts the day's misses; the morning sentence says when it went
+  better or worse. It never undoes a night by itself.
 - The LLM's weights are **not** trained (drift, baked-in mistakes); it improves
   through examples and memory.
 

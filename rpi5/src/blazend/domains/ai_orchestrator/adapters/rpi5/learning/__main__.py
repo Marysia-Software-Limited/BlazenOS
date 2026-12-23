@@ -2,6 +2,7 @@
 
   python -m blazend.domains.ai_orchestrator.adapters.rpi5.learning [--dry-run]
       [--force] [--no-gpu] [--rollback YYYY-MM-DD]
+      [--scorecard [--day YYYY-MM-DD]] [--compare DAY1 DAY2]
 
 Guards: ``learning.yaml nightly.enabled`` (else exit 0), the time window
 (``nightly.window``, default 02:00-07:00; ``--force`` ignores both) and the
@@ -24,6 +25,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import urlparse
 
+from blazend.domains.ai_orchestrator.adapters.rpi5.learning import scorecard
 from blazend.domains.ai_orchestrator.adapters.rpi5.learning.self_improve import (
     Deps,
     NightlyCfg,
@@ -239,6 +241,10 @@ def main(argv: list[str] | None = None) -> int:
                     help="skip the GPU steps (daytime test: the 3090 is for nights)")
     ap.add_argument("--force", action="store_true", help="ignore enabled + time window")
     ap.add_argument("--rollback", metavar="DAY", help="undo the run of DAY (YYYY-MM-DD)")
+    ap.add_argument("--scorecard", action="store_true",
+                    help="print the scorecard of --day, or measure now (stores nothing)")
+    ap.add_argument("--day", metavar="DAY", help="with --scorecard: a stored day")
+    ap.add_argument("--compare", nargs=2, metavar="DAY", help="verdict between two scorecards")
     args = ap.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
 
@@ -246,6 +252,8 @@ def main(argv: list[str] | None = None) -> int:
 
     cfg = NightlyCfg.from_config(load("learning").get("nightly", {}))
     state = _state_root()
+    if args.scorecard or args.compare:
+        return scorecard.cli(args, state)
     learn = state / "learning"
     learn.mkdir(parents=True, exist_ok=True)
 
@@ -317,6 +325,7 @@ def main(argv: list[str] | None = None) -> int:
         print(rep.to_markdown())
     else:
         path = write_report(learn, rep)
+        scorecard.nightly(state, rep, deps, before)
         log.info("report: %s — %s", path, rep.summary_pl())
     return 0
 

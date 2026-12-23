@@ -233,6 +233,44 @@ that started today counts; `<day>.spoken` marks it said. The
 "what did you learn last night") reads it any time, or says there is no report
 yet. `enabled: false` in the appliance default; paul enables it.
 
+### Scorecard (`nightly.scorecard:`) — 2026-12-24
+
+The last step of the night asks whether Jessica got better or worse. It writes
+`learning/scorecards/<day>.json` and a "Karta wyników" section in the report. A
+card holds counts and ids (`learned:radio_play#1f2e3d4c`), never utterances.
+
+- **replay** — every example in `command-examples.yaml` and every one learned up
+  to the *previous* night, resolved as the brain does it (regex triggers, then the
+  command index), with the examples as they were `before` the night and as they are
+  `after` it. `regressed` lists the ids lost since the last card, or whose
+  parameters are no longer found. The LLM is not asked: an utterance it would
+  decide counts as recognised when the right command is the first candidate
+  (`by_route.llm` counts those). `held_out` asks the index with the example's
+  own sentence taken out, since an example always finds itself.
+- **events** — commands executed, not understood, confirmations asked, negative
+  reactions (and those within 30 s of a command), repeats after a prompt, with
+  rates and their denominators (`n`). `wakes` / `false_wakes` are `null` when
+  `events.jsonl` has no `wake_fired` / `wake_rejected` rows; a rejection with the
+  reason `below_threshold` is not a wake. There are no latencies: the events carry no timings.
+- **rag** — MRR after the retrieval tuning, hit@5 before it.
+- **tests** — empty at night (too slow); for a later step that changes code.
+
+The verdict (`better` / `same` / `worse`, with reasons) compares a card with the
+previous one, on the examples both have, and with its own `before`. It is `worse`
+when replay accuracy falls by more than `replay_drop` (0) or more than
+`max_regressed` (0) examples are lost. A rate decides only when both cards have at
+least `min_events` (50) behind it and it moved by `rate_change` (0.15). Nothing is
+rolled back automatically. `enabled: false` turns the card off.
+
+`… learning --scorecard --day DAY` prints a stored card, `--scorecard` alone
+measures the present state, `--compare DAY1 DAY2` prints the verdict (exit 1 =
+worse, 2 = no such card). None of them writes anything.
+
+The morning summary gets one clause when the verdict is not `same`. With `health`
+(true), it also gets the sentence of `llm-gate health` when that finds a problem;
+the check gives up after `health_timeout_s` (30), and is skipped where systemd
+cannot list its sockets, because it might then load an on-demand model.
+
 `push:` — an appliance that can't be pulled from (jessica-ts: GSM stick, NAT,
 offline for days) **pushes** its learning material to the learning host instead:
 `blazend-learn-push.timer` (01:30, `Persistent=true` so an offline node pushes
