@@ -1,0 +1,9 @@
+# Checks for work done on this repository through llm-gate (`llm-gate code
+# --cascade / --ladder`), above all Jessica's night workshop: the tasks she
+# gives herself after the nightly learning.
+# One fast Python gate per round; the workshop runs the whole `make test-fast`
+# on the integrated branch before anything is applied.
+checks:
+  - name: night-gate
+    command: make --no-print-directory check-night
+    timeout_s: 900

@@ -1,0 +1,28 @@
+# Files an unattended task may never change, and files it may only add to.
+# Honoured by `llm-gate code --ladder` (llm-gate docs/LADDER.md).
+never:
+  - ".llm-gate/**"                 # the checks and this list
+  - "CLAUDE.md"
+  - "AGENTS.md"
+  - "Makefile"
+  - "configs/system.yaml"          # appliance defaults: the owner's decision
+  - "configs/_schema/**"           # the IPC contract
+  - "models/**"
+  - "rpi5/tests/fixtures/**"       # audio fixtures are expensive to regenerate
+  - "rpi5/stage-blazen/**"         # the image build
+  - "rpi5/crates/**"               # Rust hot loops: audio, wake, TTS, watchdog
+  - "rpi5/voice-input/**"
+  - "rpi5/voice-output/**"
+  - "rpi5/systems/**"
+  - "rpi5/ai-orchestrator/**"
+  - "domains/**"                   # shared cores, the llm-gate submodule
+  - "android/**"
+  - "ios/**"
+  - "linux/**"
+  - ".github/**"
+# Tests and scenarios may gain cases; an existing one is never removed or
+# rewritten by a night task (CLAUDE.md: never weaken a failing test).
+append_only:
+  - "rpi5/tests/unit/**"
+  - "rpi5/tests/component/**"
+  - "rpi5/tests/scenarios/**"

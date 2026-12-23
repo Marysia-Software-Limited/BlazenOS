@@ -287,6 +287,14 @@ lint: venv ## Static hygiene: ruff + mypy (Python), fmt --check + clippy (Rust, 
 	cd domains && $(CARGO) clippy --workspace --all-targets -- -D warnings
 	cd rpi5/crates && $(CARGO) clippy --workspace --all-targets -- -D warnings
 
+# The gate for unattended night tasks (.llm-gate/checks.yaml): Python only and
+# about two minutes, so it can judge every round. Not a replacement for test-fast.
+.PHONY: check-night
+check-night: ## Fast Python gate for llm-gate night tasks: ruff, mypy, unit + component
+	$(RUFF) check rpi5 scripts
+	cd rpi5 && $(MYPY)
+	cd rpi5 && $(PY) -m pytest tests/unit tests/component -x -q --tb=short -p no:cacheprovider
+
 # llm-gate (domains/llm-gate) is a git submodule with its own public repository
 # and its own checks; blazen's lint/mypy/pytest targets never treat it as blazen
 # code. test-fast runs its gate here (ruff, ruff format, mypy strict, pytest).
