@@ -117,6 +117,24 @@ rust-aarch64: ## Cross-build Rust crates for Pi 5 (aarch64-unknown-linux-gnu)
 learn-sync: ## Pull jessica-ts learning labels + consume (lexicon boost, wake negatives, speaker profile)
 	$(PY) scripts/learn-sync.py --pull
 
+# Code eval smoke run (T06, paul only; docs/24-CODE-EVAL.md). The harness is llm-gate's
+# `llm_gate.eval` (domains/llm-gate/docs/EVAL.md): this target works only once the
+# llm-gate `eval` branch is merged and the submodule points at it. Needs the gateway token
+# (BLAZEN_GATEWAY_TOKEN) in the environment and task set $(EVAL_TASKSET) under
+# ~/.local/share/blazen/eval/tasks/ (found through the parent of BLAZEN_DATA_DIR).
+EVAL_MODEL   ?= paul-code-fast
+EVAL_TASKSET ?= v1
+EVAL_ARGS    ?=
+.PHONY: eval-smoke
+eval-smoke: venv ## Code eval smoke subset on one model (EVAL_MODEL, EVAL_TASKSET, EVAL_ARGS=--rag)
+	@test -n "$$BLAZEN_GATEWAY_TOKEN$$LLM_GATE_TOKEN" || { echo "BLAZEN_GATEWAY_TOKEN is not set"; exit 2; }
+	BLAZEN_DATA_DIR=$${BLAZEN_DATA_DIR:-$(HOME)/.local/share/blazen/data} \
+	  BLAZEN_EVAL_WORK=$${BLAZEN_EVAL_WORK:-$(CURDIR)/_test_projects/eval} \
+	  LLM_GATE_EVAL_MODELS=$${LLM_GATE_EVAL_MODELS:-paul-code,paul-code-fast} \
+	  LLM_GATE_EVAL_PAUSE_ON_GAMEMODE=$${LLM_GATE_EVAL_PAUSE_ON_GAMEMODE:-paul-code-fast} \
+	  $(PY) -m llm_gate.eval run --taskset $(EVAL_TASKSET) --model $(EVAL_MODEL) \
+	  --subset smoke --repeats 1 $(EVAL_ARGS)
+
 .PHONY: gen-events
 gen-events: python ## Regenerate IPC event types (Python + Rust) from JSON Schemas
 	$(PY) scripts/gen-event-types.py --schemas configs/_schema/events \

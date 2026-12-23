@@ -28,6 +28,7 @@ Read top-to-bottom on first contact. Afterwards, re-read only what changed.
 | 21  | [`21-TRANSLATIONS.md`](21-TRANSLATIONS.md) | Message catalogue (`configs/phrases.yaml`) and the translation workflow. |
 | 22  | [`22-KNOWLEDGE-RAG.md`](22-KNOWLEDGE-RAG.md) | **Knowledge base + compute pool** (2026-12-22) — how Jessica and paul use llm-gate's RAG: paul's sources (code + commit messages, Jessica's memory, heard transcripts, documents, NAS, system state; private sources local-only), the compute pool on paul (3090 when idle, 780M, rachel), paul's doors and ports, the nightly Claude review and the $200/month budget. Generic mechanics: `domains/llm-gate/docs/`. |
 | 23  | [`23-OWNER-NOTICES.md`](23-OWNER-NOTICES.md) | **Owner notices and questions** (2026-12-23) — the coding proxy speaks through Jessica, asks closed questions answered by voice or CLI; `/v1/notify`, `/v1/ask`, MCP `notify_owner` / `ask_owner`, the `jessica` command (wraps llm-gate's `llm-gate-owner`). |
+| 24  | [`24-CODE-EVAL.md`](24-CODE-EVAL.md) | **Code eval on paul** (2026-12-23, T06) — private companion of llm-gate's `llm-gate-eval` (`domains/llm-gate/docs/EVAL.md`): the held-out lock (repos + cut-off) training must respect, task set v1 from the owner's repos, the site model names, `make eval-smoke`, the first baselines per local coding model with and without `search_knowledge`, open decisions. |
 
 ## llm-gate (public submodule, `domains/llm-gate`)
 

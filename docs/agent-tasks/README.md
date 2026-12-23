@@ -174,3 +174,14 @@ starts without memory of the others.
 - Planned as a later step with its own plan: a coding CLI in llm-gate (a
   terminal coding agent on the local models through the gate, with the T11
   cascade as its engine).
+- **T06 done** (2026-12-23): the eval harness is built and the first smoke
+  baselines are in (`docs/24-CODE-EVAL.md`). Its code moved to llm-gate
+  before it was committed here: package `llm_gate.eval`, command
+  `llm-gate-eval`, generic doc `domains/llm-gate/docs/EVAL.md`, on the
+  llm-gate branch `eval` (not merged or pushed yet; until it is,
+  `make eval-smoke` fails). blazen_os keeps only the private companion doc
+  and the `eval-smoke` target with this site's values. The data (lock
+  `b5a8cd58a7dc`, task set v1, runs, the baseline report) stays in
+  `~/.local/share/blazen/eval/`. Open for the owner: confirm the held-out
+  repos and cut-off before T07, when to run the full set, and D2 for a
+  cloud reference run.
