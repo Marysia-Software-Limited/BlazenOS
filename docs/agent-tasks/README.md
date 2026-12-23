@@ -171,15 +171,17 @@ starts without memory of the others.
   it is **public**: nothing private goes into it, and every push needs the
   owner's word (`AGENTS.md` §5 rule 8). Site values (served model names,
   sources, machines) stay in blazen's `configs/` and paul's site config.
-- Planned as a later step with its own plan: a coding CLI in llm-gate (a
-  terminal coding agent on the local models through the gate, with the T11
-  cascade as its engine).
+- **The coding CLI is built** (2026-12-23, in llm-gate): `llm-gate code`
+  (a terminal coding agent on the local models), `llm-gate code --claude`
+  (Claude Code against the gate) and `llm-gate code --cascade` (T11's
+  cascade: checks, local levels, Claude on the subscription to supervise).
+  Docs: `domains/llm-gate/docs/CODING-AGENT.md`, `CLAUDE-CODE.md`, `CASCADE.md`.
 - **T06 done** (2026-12-23): the eval harness is built and the first smoke
   baselines are in (`docs/24-CODE-EVAL.md`). Its code moved to llm-gate
   before it was committed here: package `llm_gate.eval`, command
-  `llm-gate-eval`, generic doc `domains/llm-gate/docs/EVAL.md`, on the
-  llm-gate branch `eval` (not merged or pushed yet; until it is,
-  `make eval-smoke` fails). blazen_os keeps only the private companion doc
+  `llm-gate-eval`, generic doc `domains/llm-gate/docs/EVAL.md`; merged
+  into llm-gate's main and pushed the same day (dfad5e5), so
+  `make eval-smoke` works. blazen_os keeps only the private companion doc
   and the `eval-smoke` target with this site's values. The data (lock
   `b5a8cd58a7dc`, task set v1, runs, the baseline report) stays in
   `~/.local/share/blazen/eval/`. Open for the owner: confirm the held-out

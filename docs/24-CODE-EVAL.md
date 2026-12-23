@@ -11,11 +11,8 @@ held-out lock, task kinds, the fixed loop, the sandbox, result files,
 day before it was ever committed here; blazen_os keeps no copy of the code or
 its tests. This page holds only what is specific to the owner and paul.
 
-> **Until the llm-gate `eval` branch is merged** and the `domains/llm-gate`
-> submodule moves to that commit, `llm_gate.eval` is not installed in
-> blazen's `.venv` and `make eval-smoke` fails with "No module named
-> llm_gate.eval". The target calls `python -m llm_gate.eval`, so the editable
-> install picks the module up without reinstalling.
+> The harness is in `domains/llm-gate` since its commit `dfad5e5` (2026-12-23). The
+> `eval-smoke` target calls `python -m llm_gate.eval` from the editable install.
 
 ## Where the data is
 

@@ -118,8 +118,7 @@ learn-sync: ## Pull jessica-ts learning labels + consume (lexicon boost, wake ne
 	$(PY) scripts/learn-sync.py --pull
 
 # Code eval smoke run (T06, paul only; docs/24-CODE-EVAL.md). The harness is llm-gate's
-# `llm_gate.eval` (domains/llm-gate/docs/EVAL.md): this target works only once the
-# llm-gate `eval` branch is merged and the submodule points at it. Needs the gateway token
+# `llm_gate.eval` (domains/llm-gate/docs/EVAL.md). Needs the gateway token
 # (BLAZEN_GATEWAY_TOKEN) in the environment and task set $(EVAL_TASKSET) under
 # ~/.local/share/blazen/eval/tasks/ (found through the parent of BLAZEN_DATA_DIR).
 EVAL_MODEL   ?= paul-code-fast
