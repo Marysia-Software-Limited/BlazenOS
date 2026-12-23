@@ -191,7 +191,9 @@ def test_jessica_cli_keeps_its_subcommands(node: Path, capsys: pytest.CaptureFix
 
 def test_the_jessica_script_runs_the_owner_cli() -> None:
     text = (REPO / "scripts" / "jessica").read_text(encoding="utf-8")
-    assert "-m blazend.llm_gate_host owner" in text
+    # Imported and called (not `-m`): runpy warns when the package already imported it.
+    assert "from blazend.llm_gate_host import main" in text
+    assert ' owner "$@"' in text
 
 
 # -- the system snapshot: Jessica's learning reports stay out ---------------------------
