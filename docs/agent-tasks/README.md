@@ -138,4 +138,12 @@ starts without memory of the others.
 - T01 and T02 were started with Opus agents on 2026-12-23, about 11:50.
 - Iteration 2 (afternoon): T11 and T12 added, D5 answered, D8 to D10 added,
   after the owner described the cascade he wants.
-- These files are not committed.
+- 2026-12-23, 12:45: **T01 done** (both tiers live: `qwen-fast` on the 3090,
+  96K context; `qwen-big` on rachel, 131K). **T02 done** (manifest and summary
+  in `~/.local/share/blazen/corpus/`; client code is index no / train no until
+  D3). **T03 done, merged (7a6c027) and deployed on paul**: `paul-code` and
+  `paul-code-fast` are served on :18100; still to verify live: a 40-turn agent
+  session, failover with rachel stopped, a real IDE client. T05 is running.
+- Also live since 2026-12-23: owner notices and questions through Jessica
+  (`docs/23-OWNER-NOTICES.md`); the cascade of T11 should use `notify_owner`
+  and `ask_owner` for escalations and decisions.
