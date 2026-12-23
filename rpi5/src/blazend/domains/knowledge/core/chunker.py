@@ -12,6 +12,7 @@ heading as its title, so a hit reads "docs/07-CONFIGURATION.md › Gateway".
 
 from __future__ import annotations
 
+import json
 import re
 import shutil
 import subprocess
@@ -53,6 +54,13 @@ class Chunk:
     title: str
     text: str           # already redacted
     private: bool
+    # Metadata (schema v2, 2026-12-23); "" = unknown / not applicable.
+    project: str = ""   # project id (a top-level dir of ~/dev, a manifest id)
+    relpath: str = ""   # path relative to the project
+    lang: str = ""      # programming language of a code file
+    symbol: str = ""    # definition name(s) of a code chunk; short hash of a commit
+    kind: str = "text"  # text | code | transcript | commit
+    commit_date: str = ""  # last commit touching the file (ISO), or the commit's date
 
 
 def kind_of(path: Path) -> str:
@@ -144,4 +152,78 @@ def chunk_text(text: str, *, path: str, source: str, private: bool,
     return out
 
 
-__all__ = ["Chunk", "chunk_text", "kind_of", "read_document"]
+# A pause this long between two heard segments starts a new passage.
+TRANSCRIPT_GAP_S = 600
+
+
+def _clock(ts: str) -> tuple[str, float | None]:
+    """``2026-12-22T08:15:02.123+01:00`` → (``08:15:02``, seconds of the day)."""
+    m = re.search(r"T(\d{2}):(\d{2}):(\d{2})", ts)
+    if not m:
+        return "", None
+    h, mi, se = (int(x) for x in m.groups())
+    return f"{h:02d}:{mi:02d}:{se:02d}", float(h * 3600 + mi * 60 + se)
+
+
+def chunk_transcripts(text: str, *, path: str, source: str, private: bool,
+                      max_chars: int = 2400, label: str = "",
+                      owner_sim: float = 0.45) -> list[Chunk]:
+    """``heard/<day>/transcripts.jsonl`` (one JSON object per heard segment:
+    ``ts``, ``text``, ``speaker_sim``, ``playing``) → passages of consecutive
+    segments, one line each as ``HH:MM:SS [who] text``. ``who`` is ``owner``
+    when the speaker-ID score reaches ``owner_sim``, ``media`` while something
+    was playing, else ``other`` (an unscored segment is not the owner). A pause
+    of ``TRANSCRIPT_GAP_S`` starts a new passage; the title carries the day and
+    the time range, the line range points into the JSONL file."""
+    day = Path(path).parent.name
+    base = label or path
+    out: list[Chunk] = []
+    buf: list[str] = []
+    first = last = 0
+    t_first = t_last = ""
+    prev_s: float | None = None
+    size = 0
+
+    def flush() -> None:
+        nonlocal buf, size
+        if buf:
+            span = f"{t_first}–{t_last}" if t_first and t_last != t_first else t_first
+            out.append(Chunk(source=source, path=path, start=first, end=last,
+                             title=f"{base} › {day} {span}".rstrip(),
+                             text="\n".join(buf), private=private, kind="transcript"))
+        buf, size = [], 0
+
+    for n, raw in enumerate(text.splitlines(), 1):
+        try:
+            row = json.loads(raw)
+        except ValueError:
+            continue
+        if not isinstance(row, dict):
+            continue
+        said = _SPACES.sub(" ", str(row.get("text") or "")).strip()
+        if not said:
+            continue
+        clock, secs = _clock(str(row.get("ts") or ""))
+        sim = row.get("speaker_sim")
+        if row.get("playing"):
+            who = "media"
+        elif isinstance(sim, (int, float)) and sim >= owner_sim:
+            who = "owner"
+        else:
+            who = "other"
+        line = redact(f"{clock} [{who}] {said}".strip())
+        gap = secs is not None and prev_s is not None and secs - prev_s > TRANSCRIPT_GAP_S
+        if buf and (gap or size + len(line) + 1 > max_chars):
+            flush()
+        if not buf:
+            first, t_first = n, clock
+        buf.append(line[: max_chars])
+        size += len(line) + 1
+        last, t_last = n, clock or t_last
+        if secs is not None:
+            prev_s = secs
+    flush()
+    return out
+
+
+__all__ = ["Chunk", "chunk_text", "chunk_transcripts", "kind_of", "read_document"]

@@ -22,7 +22,7 @@ from typing import Any
 
 from blazend.domains.knowledge.adapters.rpi5.knowledge import Knowledge
 from blazend.domains.knowledge.core.chunker import kind_of
-from blazend.domains.knowledge.core.sources import Source, iter_files
+from blazend.domains.knowledge.core.sources import SizeSkips, Source, iter_files
 
 log = logging.getLogger("blazend.knowledge.cli")
 
@@ -49,7 +49,8 @@ def cmd_plan(k: Knowledge) -> int:
         files = size = 0
         kinds: dict[str, int] = {}
         t0 = time.monotonic()
-        for _root, path in iter_files(src):
+        too_big = SizeSkips()
+        for _root, path in iter_files(src, skipped=too_big):
             files += 1
             try:
                 size += path.stat().st_size
@@ -63,6 +64,9 @@ def cmd_plan(k: Knowledge) -> int:
         print(f"{src.name:10s} {'private' if src.private else 'shared ':7s} {files:7d} files "
               f"{size / 1e6:9.1f} MB ~{est:7d} chunks  {kinds}  [{time.monotonic() - t0:.0f}s] "
               f"{roots}")
+        if too_big.count:
+            print(f"{'':10s} {too_big.count} file(s) over {src.max_bytes // 1024} KB skipped, "
+                  f"largest {too_big.largest_path} ({too_big.largest / 1e6:.1f} MB)")
     # bge-m3 measured on paul: 3090 ~300 chunks/s, 780M ~25/s (order of magnitude)
     print(f"total ~{total_chunks} chunks: 3090 ≈ {total_chunks / 300 / 60:.0f} min, "
           f"780M alone ≈ {total_chunks / 25 / 3600:.1f} h")
@@ -110,19 +114,62 @@ def cmd_index(k: Knowledge, names: list[str], refresh: str, no_embed: bool,
 
 
 def cmd_search(k: Knowledge, query: str, top_k: int, no_private: bool, as_json: bool,
-               sources: list[str]) -> int:
+               sources: list[str], project: list[str] | None = None,
+               lang: list[str] | None = None, path: list[str] | None = None,
+               kind: list[str] | None = None) -> int:
     hits = k.search(query, top_k=top_k, include_private=not no_private,
-                    sources=sources or None)
+                    sources=sources or None, project=project or None, language=lang or None,
+                    path=path or None, kind=kind or None, caller="cli")
     if as_json:
         print(json.dumps([h.as_dict() for h in hits], ensure_ascii=False, indent=1))
         return 0
     for h in hits:
         cos = f"{h.cos:.3f}" if h.cos is not None else "  –  "
         flag = "P" if h.private else " "
-        print(f"{flag} {cos} {h.title}  ({h.path}:{h.start}-{h.end})")
+        where = f"{h.project}/{h.relpath}" if h.project and h.relpath else h.path
+        print(f"{flag} {cos} {h.title}  ({where}:{h.start}-{h.end})")
         print("    " + h.text[:240].replace("\n", " ⏎ "))
     if not hits:
         print("(nothing above the floor)")
+    return 0
+
+
+def cmd_code_eval(k: Knowledge, sources: list[str], rebuild: bool, per_lang: int) -> int:
+    """Local code retrieval test: build (or reuse) eval/code-questions.jsonl from the
+    indexed code files, then print recall@5 / MRR@10 per language."""
+    from blazend.domains.knowledge.adapters.rpi5 import code_eval  # noqa: PLC0415
+    from blazend.domains.knowledge.core.code_chunker import language_of  # noqa: PLC0415
+
+    path = k.root / "eval" / "code-questions.jsonl"
+    if rebuild or not path.exists():
+        names = sources or [s.name for s in k.sources if s.code and s.enabled]
+        files = [Path(str(r[0])) for r in k.store.db.execute(
+            f"SELECT path FROM files WHERE source IN ({','.join('?' * len(names))})",  # noqa: S608
+            names) if language_of(str(r[0]))]
+        code_eval.write(code_eval.build(files, per_lang=per_lang), path)
+    qs = [json.loads(x) for x in path.read_text(encoding="utf-8").splitlines() if x.strip()]
+    res = code_eval.evaluate(qs, lambda q: k.search(q, top_k=10, caller="code-eval"))
+    print(json.dumps(res, indent=1))
+    return 0
+
+
+def cmd_archive_plan(manifest: Path, host: str) -> int:
+    """Print what a read-only pull would copy (nothing is copied)."""
+    from blazend.domains.knowledge.core.manifest import (  # noqa: PLC0415
+        load_manifest,
+        pull_plan,
+    )
+
+    entries = load_manifest(manifest)
+    if not entries:
+        print(f"no manifest at {manifest} (T02 writes it)")
+        return 1
+    rows = pull_plan(entries, host=host)
+    total = sum(b for _e, b in rows)
+    for e, b in rows:
+        print(f"{b / 1e6:10.1f} MB  {e.rag:7s} {e.origin:9s} {e.id}  {e.path}")
+    print(f"{len(rows)} project(s), {total / 1e9:.2f} GB on {host} (manifest sizes; "
+          f"the pull copies indexable files only)")
     return 0
 
 
@@ -143,16 +190,34 @@ def main(argv: list[str] | None = None) -> int:
     ps.add_argument("--no-private", action="store_true")
     ps.add_argument("--source", action="append", default=[])
     ps.add_argument("--json", action="store_true")
+    ps.add_argument("--project", action="append", default=[])
+    ps.add_argument("--lang", action="append", default=[])
+    ps.add_argument("--path", action="append", default=[], help="glob or prefix")
+    ps.add_argument("--kind", action="append", default=[], help="text|code|commit|transcript")
+    pc = sub.add_parser("code-eval", help="local code retrieval test (recall@5, MRR@10)")
+    pc.add_argument("--source", action="append", default=[])
+    pc.add_argument("--rebuild", action="store_true")
+    pc.add_argument("--per-lang", type=int, default=60)
+    pa = sub.add_parser("archive-plan",
+                        help="what a read-only pull of a host's rag-allowed projects would copy")
+    pa.add_argument("--manifest", default="~/.local/share/blazen/corpus/manifest.jsonl")
+    pa.add_argument("--host", default="rachel")
     sub.add_parser("status")
     sub.add_parser("collect", help="write the system-state snapshot only")
     a = ap.parse_args(argv)
+    if a.cmd == "archive-plan":
+        return cmd_archive_plan(Path(a.manifest).expanduser(), a.host)
     k = Knowledge()
     if a.cmd == "plan":
         return cmd_plan(k)
     if a.cmd == "index":
         return cmd_index(k, a.source, a.refresh, a.no_embed, a.until)
     if a.cmd == "search":
-        return cmd_search(k, a.query, a.top_k, a.no_private, a.json, a.source)
+        return cmd_search(k, a.query, a.top_k, a.no_private, a.json, a.source,
+                          a.project, a.lang, a.path, a.kind)
+
+    if a.cmd == "code-eval":
+        return cmd_code_eval(k, a.source, a.rebuild, a.per_lang)
     if a.cmd == "status":
         print(json.dumps(k.status(), ensure_ascii=False, indent=1))
         return 0

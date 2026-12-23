@@ -42,10 +42,74 @@ question ─▶ BM25 (FTS5) + cosine ─▶ reciprocal-rank fusion ─▶ floor 
 
 * Store: `~/.local/share/blazen/rag/` (`rag.db`, `vectors/`, `system/`,
   `eval/questions.jsonl`, `tuning.json`, `last-index.json`).
+* `heard` transcripts (`heard/<day>/transcripts.jsonl`, one JSON line per
+  segment) are cut into passages of consecutive segments, one line each as
+  `HH:MM:SS [owner|other|media] text` (owner = speaker-ID ≥ `owner_sim`, media =
+  something was playing); a 10-minute pause starts a new passage. Until
+  2026-12-23 they were skipped: files over `max_kb` (512 KB) were dropped without
+  a word; now `heard` allows 16 MB and every skip for size is one warning per run.
 * Indexing is incremental (mtime/size); an unchanged chunk keeps its vector;
   a huge first index spreads over nights (`index.max_chunks_per_run`).
 * A voice turn waits at most `search.budget_ms` (400 ms) for the RAG, then
   answers without it. Commands and the fast path never query it.
+
+### 2.1 Code-aware chunks, filters, git history (2026-12-23, T05)
+
+* **Code files** of a source with `code: true` (`dev`, the archive sources) are
+  cut on their **definitions** — functions, methods, classes, impls, … found by
+  per-language heuristics (Python by indentation; Rust, Go, Dart, TypeScript /
+  JavaScript, Java, Kotlin, Swift, C/C++, shell by a definition pattern and brace
+  counting). Small neighbours are merged up to `chunk_chars`, a big class is
+  split into its members (`Class.method`), comments / doc comments / decorators
+  stay with their definition. Each chunk starts with
+  `project/path:12-40 symbol` (so BM25 and the vectors both see where it lives)
+  and carries `project`, `relpath`, `lang`, `symbol`, `kind` and the file's
+  last-commit date. Prose (Markdown, text, config) keeps the heading-aware
+  splitter and its vectors; it only gains `project`/`relpath`.
+  Measured on blazen_os + cityexplorer: 98–100 % of definitions land whole in one
+  chunk (old splitter 87–95 %); tree-sitter scored the same, so it is not a
+  dependency.
+* **Search filters**: `project`, `language`, `path` (glob or prefix of the
+  project-relative path) and `kind` (`code`, `text`, `commit`, `transcript`) —
+  in `Knowledge.search()`, `blazen-rag search --project/--lang/--path/--kind`,
+  `POST /v1/rag/search` and the MCP tool `search_knowledge`. They are applied
+  inside SQL / as an id mask on the vectors, so a narrow filter still gets a
+  full candidate pool. Without filters nothing changes.
+* **Git history** (`git_history: true`): every owner commit (`git_authors`, else
+  `git config --global user.email`) of every repository of the source is one
+  `commit` chunk — subject, body, date, short hash, touched files — answering
+  "when and why did I change X". Tracked per repository; unchanged commits keep
+  their vectors.
+* **Schema v2**: `chunks` gained `project, relpath, lang, symbol, kind,
+  commit_date` by `ALTER TABLE … ADD COLUMN` on first open — existing rows and
+  vectors stay (tested on a copy of paul's store: 83,737 rows, vectors
+  byte-identical, 0.3 s). A changed way of cutting a source
+  (`CHUNKER_VERSION`, `code`, `project_from`, `git_history`, `chunk_chars`)
+  re-cuts each of its files once; chunks whose title+text did not change keep
+  their vectors (prose), code chunks are re-embedded.
+
+### 2.2 The project archive (manifest-driven sources)
+
+T02's `~/.local/share/blazen/corpus/manifest.jsonl` (one line per project:
+`host`, `path`, origin class, canonical copy, secret findings, `rag: yes |
+private | no`) drives the `archive` (`rag: yes`, shareable) and
+`archive_private` (`rag: private`, local models only) sources. Duplicates are
+skipped, files with a secret finding are never read, an `own-fork` contributes
+only the files the owner touched. The index lives on paul; a project on rachel
+is read from a **local read-only copy** mapped by `host_roots` — never from a
+mount (rachel sleeps and travels) and never by writing to rachel.
+`blazen-rag archive-plan --host rachel` prints what such a pull would copy
+(canonical, rag-allowed projects with the manifest's sizes); copying itself is
+a separate, owner-approved step.
+
+### 2.3 Learning from use (groundwork)
+
+`search.log_usage: true` writes one metadata-only line per search to
+`<rag>/usage/<day>.jsonl`: time, caller, a salted hash and the length of the
+question, filters, and the offered chunk ids with rank, fused score, cosine and
+BM25 rank. Joined later with "this passage was used" signals (cited in the
+answer, followed by a tool call on its file, task outcome), it yields the pairs
+for reweighting and, later, a small local reranker (T09).
 
 ## 3. Compute pool
 
@@ -88,7 +152,10 @@ servers loaded the same models twice into the shared 96 GB); backups in
 ```sh
 blazen-rag plan                          # files/chunks/time per source (dry run)
 blazen-rag index [--source dev] [--refresh hourly]
-blazen-rag search "jak działa bramka LLM" [--no-private] [--json]
+blazen-rag search "jak działa bramka LLM" [--no-private] [--json] \
+           [--project blazen_os] [--lang python] [--path 'rpi5/src/*'] [--kind commit]
+blazen-rag archive-plan [--host rachel]  # what a read-only archive pull would copy
+blazen-rag code-eval [--rebuild]         # local code retrieval test (recall@5, MRR@10 per language)
 blazen-rag status                        # sizes + which workers are allowed now
 ```
 
@@ -129,8 +196,8 @@ server to every MCP-capable agent session):
     "headers": { "Authorization": "Bearer <T>" } } } }
 ```
 
-Tools: `search_knowledge(query, top_k?, sources?)` (passages with path and line
-range) and `knowledge_status()`. Claude Code: `claude mcp add --transport http
+Tools: `search_knowledge(query, top_k?, sources?, project?, language?, path?,
+kind?)` (passages with path, line range, project, language and symbol) and `knowledge_status()`. Claude Code: `claude mcp add --transport http
 paul-knowledge http://100.87.206.37:18100/mcp --header "Authorization: Bearer <T>"`.
 
 **AI Assistant**: Settings → Tools → AI Assistant → Providers & API keys →

@@ -605,9 +605,24 @@ Full design: [`22-KNOWLEDGE-RAG.md`](22-KNOWLEDGE-RAG.md).
   re-tuned nightly into `<rag>/tuning.json`, within fixed bounds), `index:
   {chunk_chars, max_chunks_per_run}`, and `sources.<name>: {enabled, paths,
   private, refresh: hourly|nightly, include, exclude, max_kb, max_age_days,
-  collect: system, report_dirs}` (`report_dirs`: extra shareable report
+  collect: system, report_dirs, format, owner_sim}` (`report_dirs`: extra shareable report
   folders; Jessica's learning reports are refused there — they are private). Defaults: `dev`, `jessica` (private),
   `heard` (private, 30 days), `documents` (private), `nas` (private), `system`.
+  Files over `max_kb` are skipped with **one warning per run** (count and largest
+  file; `blazen-rag plan` prints it too). `heard` (2026-12-23): `max_kb: 16384`
+  (a day's `transcripts.jsonl` is ~1 MB), `format: transcripts` (passages of
+  consecutive segments, `HH:MM:SS [owner|other|media] text`, a 10-minute pause
+  starts a new passage) and `owner_sim: 0.45` (speaker-ID score marking the owner).
+  **Code-aware (2026-12-23):** `code` (cut code files on their definitions, each
+  chunk headed `project/path:lines symbol`), `project_from` (`children` | `root` |
+  `manifest`), `git_history` (the owner's commits as `commit` chunks),
+  `git_authors` (`[]` = `git config --global user.email`); `dev` defaults to all
+  three on. Manifest sources `archive` (`select: "yes"`) and `archive_private`
+  (`select: private`, `private: true`) take `manifest` (T02's
+  `manifest.jsonl`) and `host_roots` (`{rachel: [{from: <path there>, to: <local
+  copy>}]}`); both off by default. `search.log_usage` (default `false`): a
+  metadata-only search log in `<rag>/usage/<day>.jsonl` (salted question hash,
+  filters, chunk ids/ranks/scores, latency — never question or passage text).
   Secret files are excluded and tokens redacted whatever is configured.
   `exclude` adds to a built-in list (VCS dirs, `target`, `node_modules`,
   `.venv*`/`venv*`, `site-packages`, `*.dist-info`, `models`, …); any directory
@@ -632,7 +647,10 @@ Full design: [`22-KNOWLEDGE-RAG.md`](22-KNOWLEDGE-RAG.md).
   max_usd_per_night: 0.6, max_history: 400, passages: 10, eval_chunks: 12}`:
   the last step of the night (local digest first). Needs `ANTHROPIC_API_KEY`.
 - **Gateway**: `POST /v1/rag/search {query, top_k?, sources?,
-  include_private?}` (Bearer token); `jessica-chat` answers carry
+  include_private?, project?, language?, path?, kind?}` (Bearer token; each
+  filter a string or a list; `path` a glob or prefix of the project-relative
+  path; results carry `project`, `relpath`, `language`, `symbol`, `kind`,
+  `commit_date`); `jessica-chat` answers carry
   `x_sources`.
 - **IDEs (2026-12-22)** — see [`22-KNOWLEDGE-RAG.md`](22-KNOWLEDGE-RAG.md) §4.1:
   - gateway model `paul-rag` → `routing.tasks.code` (repo default

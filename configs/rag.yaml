@@ -35,6 +35,11 @@ search:
   k_rrf: 60
   pool_n: 50                 # candidates each ranker contributes
   budget_ms: 400             # a voice turn waits at most this long for the RAG
+  # Metadata-only search log <store>/usage/<day>.jsonl (2026-12-23): caller,
+  # salted hash + length of the question, filters, the chunk ids/ranks/scores
+  # offered, latency. Never the question or passage text. Raw material for
+  # learning from use (which passages helped); off until that loop exists.
+  log_usage: false
 
 index:
   chunk_chars: 2400
@@ -45,7 +50,14 @@ index:
 # list: .git target node_modules .venv* venv* site-packages .pio third_party
 # CMakeFiles models build …;
 # any directory holding pyvenv.cfg or CACHEDIR.TAG is skipped too), max_kb (text files;
-# PDFs/office files may be 8×), max_age_days, collect (system).
+# PDFs/office files may be 8×; files over it are skipped with one warning per run),
+# max_age_days, collect (system), format (transcripts).
+# Code-aware (2026-12-23): code (cut code files on their definitions; each chunk
+# starts "project/path:lines symbol" and carries project, path, language, symbol,
+# last-commit date), project_from (children = every top-level folder is a
+# project | root | manifest), git_history (the owner's commits as `commit`
+# chunks), git_authors (owner identities; [] = `git config --global user.email`).
+# manifest / select / host_roots: roots taken from T02's project manifest.
 sources:
   dev:
     enabled: false
@@ -55,6 +67,10 @@ sources:
     # Upstream clones (not the owner's code): vllm, redox, OpenCPN + its libs.
     exclude: [vllm, redox, redox-images, OpenCPN, opencpn-libs, "*.svg", "*.csv",
               "*.log", "fixtures"]
+    code: true
+    project_from: children
+    git_history: true
+    git_authors: []
   jessica:
     enabled: false
     paths: [$BLAZEN_DATA_DIR, ~/.local/share/blazen/learning/reports,
@@ -70,6 +86,13 @@ sources:
     refresh: nightly
     include: ["transcripts.jsonl"]
     max_age_days: 30
+    # 2026-12-23: a day's transcripts.jsonl is ~1-1.2 MB; the 512 KB default
+    # skipped every one of them. Passages = consecutive heard segments
+    # ("HH:MM:SS [owner|other|media] text", a 10-min pause starts a new one);
+    # owner_sim = the speaker-ID score that marks the owner (learning.yaml owner_sim).
+    max_kb: 16384
+    format: transcripts
+    owner_sim: 0.45
   documents:
     enabled: false
     paths: [~/Documents]
@@ -91,6 +114,33 @@ sources:
     # trees and logs (~951k text files); PDF + office files are what to ask
     # about. Matched case-insensitively.
     include: ["*.pdf", "*.docx", "*.odt", "*.ods", "*.odp", "*.pptx", "*.xlsx"]
+  # The project archive (T02's manifest, T05 2026-12-23). `select: yes` takes the
+  # projects marked rag: yes (shareable), `select: private` those marked
+  # rag: private (local models only). Canonical copies only; files with a
+  # secret finding are never read; own-fork = only the files the owner
+  # changed. Projects on another host are read from a local copy mapped by
+  # host_roots (from: path on that host, to: local mirror); unmapped ones are
+  # skipped. Nothing is copied by the indexer.
+  archive:
+    enabled: false
+    manifest: ~/.local/share/blazen/corpus/manifest.jsonl
+    select: "yes"
+    private: false
+    refresh: nightly
+    code: true
+    git_history: true
+    git_authors: []
+    host_roots: {}
+  archive_private:
+    enabled: false
+    manifest: ~/.local/share/blazen/corpus/manifest.jsonl
+    select: private
+    private: true
+    refresh: nightly
+    code: true
+    git_history: true
+    git_authors: []
+    host_roots: {}
   system:
     enabled: false
     paths: [~/.local/share/blazen/rag/system]

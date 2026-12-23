@@ -267,7 +267,8 @@ class Gateway:
                                         and all(isinstance(x, str) for x in sources)):
             raise GatewayError(400, "sources must be a list of names")
         hits = self.knowledge.search(query, top_k=top_k, sources=sources or None,
-                                     include_private=bool(body.get("include_private", False)))
+                                     include_private=bool(body.get("include_private", False)),
+                                     **_rag_filters(body))
         return {"object": "list", "data": [h.as_dict() for h in hits]}
 
     # -- MCP ---------------------------------------------------------------------------
@@ -329,15 +330,28 @@ class Gateway:
             raise GatewayError(400, "sources must be a list of names")
         # Never private: an MCP result goes straight into a (cloud) agent's context.
         hits = self.knowledge.search(query, top_k=top_k, sources=sources or None,
-                                     include_private=False)
+                                     include_private=False, **_rag_filters(args))
         if not hits:
             return "No matching passages in the knowledge base."
         out = []
         for k, h in enumerate(hits, 1):
             body = h.text if len(h.text) <= MCP_PASSAGE_CHARS else (
                 h.text[:MCP_PASSAGE_CHARS] + " …")
-            out.append(f"[{k}] {h.path}:{h.start}-{h.end} ({h.source})\n{body}")
+            extra = "".join(f", {v}" for v in (getattr(h, "project", ""),
+                                                getattr(h, "lang", ""),
+                                                getattr(h, "symbol", "")) if v)
+            out.append(f"[{k}] {h.path}:{h.start}-{h.end} ({h.source}{extra})\n{body}")
         return "\n\n".join(out)
+
+
+# Optional search filters (2026-12-23): one string or a list of strings each.
+RAG_FILTERS: dict[str, str] = {
+    "project": "Limit to projects, e.g. \"blazen_os\" (a top-level folder of ~/dev).",
+    "language": "Limit to languages: python, rust, dart, typescript, javascript, go, java, "
+                "kotlin, swift, shell, c, cpp.",
+    "path": "Limit to paths inside the project: a glob (\"rpi5/src/**/*.py\") or a prefix.",
+    "kind": "Limit to chunk kinds: code, text, commit (the owner's commit messages).",
+}
 
 
 MCP_TOOLS: list[dict[str, Any]] = [
@@ -356,6 +370,9 @@ MCP_TOOLS: list[dict[str, Any]] = [
                           "default": 6},
                 "sources": {"type": "array", "items": {"type": "string"},
                             "description": "Limit to sources, e.g. [\"dev\", \"system\"]."},
+                **{name: {"anyOf": [{"type": "string"},
+                                    {"type": "array", "items": {"type": "string"}}],
+                          "description": desc} for name, desc in RAG_FILTERS.items()},
             },
             "required": ["query"],
         },
@@ -369,6 +386,22 @@ MCP_TOOLS: list[dict[str, Any]] = [
         "annotations": {"readOnlyHint": True, "openWorldHint": False},
     },
 ]
+
+
+def _rag_filters(body: dict[str, Any]) -> dict[str, Any]:
+    """The optional filters of a RAG search request (absent ones are left out,
+    so a knowledge object without filter support keeps working)."""
+    out: dict[str, Any] = {}
+    for name in RAG_FILTERS:
+        v = body.get(name)
+        if v is None:
+            continue
+        if isinstance(v, str):
+            v = [v]
+        if not (isinstance(v, list) and v and all(isinstance(x, str) and x for x in v)):
+            raise GatewayError(400, f"{name} must be a string or a list of strings")
+        out[name] = v
+    return out
 
 
 def _rpc_result(rid: Any, result: dict[str, Any]) -> dict[str, Any]:

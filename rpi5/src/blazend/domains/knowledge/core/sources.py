@@ -11,6 +11,7 @@ cannot be switched off.
 from __future__ import annotations
 
 import fnmatch
+import logging
 import os
 import time
 from collections.abc import Iterator
@@ -19,7 +20,15 @@ from pathlib import Path
 from typing import Any
 
 from blazend.domains.knowledge.core.chunker import kind_of
+from blazend.domains.knowledge.core.manifest import (
+    ProjectRoot,
+    load_manifest,
+    rag_flag,
+    select_projects,
+)
 from blazend.domains.knowledge.core.secrets import is_forbidden, root_forbidden
+
+log = logging.getLogger("blazend.knowledge")
 
 DEFAULT_EXCLUDES = (
     ".git", ".hg", ".svn", "target", "node_modules", ".venv*", "venv*", "__pycache__",
@@ -44,7 +53,53 @@ class Source:
     max_age_days: int = 0                    # 0 = keep forever (heard: 30)
     collect: str = ""                        # "system" → run the state collector first
     enabled: bool = True
+    fmt: str = ""                            # "transcripts" → heard/<day>/transcripts.jsonl
     attrs: dict[str, Any] = field(default_factory=dict)
+    # Code-aware indexing (2026-12-23).
+    code: bool = False                       # cut code files on definitions
+    project_from: str = ""                   # children | root | manifest | "" (none)
+    git_history: bool = False                # the owner's commits as `commit` chunks
+    git_authors: tuple[str, ...] = ()        # owner identities ("" = git config)
+    projects: dict[str, ProjectRoot] = field(default_factory=dict)  # root → manifest project
+
+    def project_of(self, root: Path, rel: str) -> str:
+        """Project id of a file (``rel`` relative to ``root``)."""
+        if self.project_from == "manifest":
+            pr = self.projects.get(str(root))
+            return pr.id if pr else root.name
+        if self.project_from == "children":
+            first = rel.split("/", 1)[0]
+            return first if "/" in rel else root.name
+        if self.project_from == "root":
+            return str(self.attrs.get("project") or root.name)
+        return ""
+
+    def project_relpath(self, root: Path, rel: str) -> str:
+        if self.project_from == "children" and "/" in rel:
+            return rel.split("/", 1)[1]
+        return rel
+
+
+@dataclass
+class SizeSkips:
+    """Files of a source left out for size during one walk (2026-12-23: the
+    512 KB limit once skipped every ``heard`` transcript without a word)."""
+
+    count: int = 0
+    largest: int = 0
+    largest_path: str = ""
+
+    def add(self, path: Path, size: int) -> None:
+        self.count += 1
+        if size > self.largest:
+            self.largest, self.largest_path = size, str(path)
+
+    def warn(self, source: str, limit_kb: int) -> None:
+        """One warning per walk (never one per file)."""
+        if self.count:
+            log.warning("%s: %d file(s) over the size limit (%d KB) skipped; largest %s "
+                        "(%.1f MB) — raise sources.%s.max_kb to index them", source,
+                        self.count, limit_kb, self.largest_path, self.largest / 1e6, source)
 
 
 def _tuple(v: Any) -> tuple[str, ...]:
@@ -62,6 +117,16 @@ def load_sources(cfg: Any) -> list[Source]:
             continue
         roots = tuple(Path(os.path.expandvars(os.path.expanduser(str(p))))
                       for p in _tuple(d.get("paths")))
+        projects: dict[str, ProjectRoot] = {}
+        if d.get("manifest"):
+            mpath = Path(os.path.expandvars(os.path.expanduser(str(d["manifest"]))))
+            sel = select_projects(load_manifest(mpath), want=rag_flag(d.get("select", "yes")),
+                                  host_roots=d.get("host_roots") or {})
+            roots = tuple(p for p, _pr in sel.roots)
+            projects = {str(p): pr for p, pr in sel.roots}
+            if sel.skipped_unmapped:
+                log.info("%s: %d manifest project(s) on another host without a local "
+                         "copy (host_roots) skipped", name, sel.skipped_unmapped)
         roots = tuple(r for r in roots if not root_forbidden(r))
         out.append(Source(
             name=str(name), roots=roots,
@@ -73,7 +138,14 @@ def load_sources(cfg: Any) -> list[Source]:
             max_age_days=int(d.get("max_age_days", 0)),
             collect=str(d.get("collect", "") or ""),
             enabled=bool(d.get("enabled", True)),
+            fmt=str(d.get("format", "") or ""),
             attrs=dict(d),
+            code=bool(d.get("code", False)),
+            project_from=str(d.get("project_from", "manifest" if d.get("manifest") else "")
+                             or ""),
+            git_history=bool(d.get("git_history", False)),
+            git_authors=_tuple(d.get("git_authors")),
+            projects=projects,
         ))
     return out
 
@@ -97,12 +169,16 @@ def _excluded(rel_parts: tuple[str, ...], rel: str, patterns: tuple[str, ...]) -
     return False
 
 
-def iter_files(src: Source, *, now: float | None = None) -> Iterator[tuple[Path, Path]]:
-    """Yield ``(root, file)`` for every indexable file of ``src``."""
+def iter_files(src: Source, *, now: float | None = None,
+               skipped: SizeSkips | None = None) -> Iterator[tuple[Path, Path]]:
+    """Yield ``(root, file)`` for every indexable file of ``src``. Files over the
+    size limit are counted in ``skipped`` (the caller warns once per walk)."""
     cutoff = ((now or time.time()) - src.max_age_days * 86400) if src.max_age_days else 0.0
     for root in src.roots:
         if not root.is_dir():
             continue
+        pr = src.projects.get(str(root))
+        never = pr.excludes if pr else frozenset()
         for dirpath, dirnames, filenames in os.walk(root, followlinks=False):
             d = Path(dirpath)
             rel_dir = d.relative_to(root)
@@ -119,6 +195,8 @@ def iter_files(src: Source, *, now: float | None = None) -> Iterator[tuple[Path,
                 rel = rel_dir / fn
                 if is_forbidden(rel) or _excluded(rel.parts, rel.as_posix(), src.exclude):
                     continue
+                if never and rel.as_posix() in never:
+                    continue
                 if src.include and not any(fnmatch.fnmatch(fn.lower(), p.lower())
                                            for p in src.include):
                     continue
@@ -132,11 +210,15 @@ def iter_files(src: Source, *, now: float | None = None) -> Iterator[tuple[Path,
                 if not path.is_file() or path.is_symlink():
                     continue
                 limit = src.max_bytes * (8 if kind_of(path) != "text" else 1)
-                if st.st_size == 0 or st.st_size > limit:
+                if st.st_size == 0:
+                    continue
+                if st.st_size > limit:
+                    if skipped is not None:
+                        skipped.add(path, st.st_size)
                     continue
                 if cutoff and st.st_mtime < cutoff:
                     continue
                 yield root, path
 
 
-__all__ = ["DEFAULT_EXCLUDES", "Source", "iter_files", "load_sources"]
+__all__ = ["DEFAULT_EXCLUDES", "SizeSkips", "Source", "iter_files", "load_sources"]

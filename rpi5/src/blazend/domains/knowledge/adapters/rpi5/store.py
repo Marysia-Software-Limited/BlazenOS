@@ -52,6 +52,92 @@ CREATE TRIGGER IF NOT EXISTS chunks_ad AFTER DELETE ON chunks BEGIN
   VALUES ('delete', old.id, old.title, old.text); END;
 """
 
+# Schema v2 (2026-12-23): chunk metadata for code-aware retrieval and filters.
+# Added with ALTER TABLE … ADD COLUMN: existing rows and their vectors stay as
+# they are (the new columns read "" until the file is re-indexed).
+SCHEMA_VERSION = 2
+_V2_COLUMNS = (("project", "TEXT NOT NULL DEFAULT ''"), ("relpath", "TEXT NOT NULL DEFAULT ''"),
+               ("lang", "TEXT NOT NULL DEFAULT ''"), ("symbol", "TEXT NOT NULL DEFAULT ''"),
+               ("kind", "TEXT NOT NULL DEFAULT 'text'"),
+               ("commit_date", "TEXT NOT NULL DEFAULT ''"))
+_V2_INDEXES = """
+CREATE INDEX IF NOT EXISTS chunks_project ON chunks(project);
+CREATE INDEX IF NOT EXISTS chunks_lang ON chunks(lang);
+"""
+
+
+def migrate(db: sqlite3.Connection) -> list[str]:
+    """Bring ``chunks`` to the current schema in place; returns the columns added.
+    Idempotent, keeps every row and vector."""
+    have = {str(r[1]) for r in db.execute("PRAGMA table_info(chunks)")}
+    added: list[str] = []
+    with db:
+        for col, decl in _V2_COLUMNS:
+            if col not in have:
+                try:
+                    db.execute(f"ALTER TABLE chunks ADD COLUMN {col} {decl}")
+                except sqlite3.OperationalError as exc:
+                    # The gateway and the brain open the store at the same time.
+                    if "duplicate column" not in str(exc):
+                        raise
+                    continue
+                added.append(col)
+        db.executescript(_V2_INDEXES)
+        db.execute("INSERT OR REPLACE INTO meta(key, value) VALUES ('schema_version', ?)",
+                   (str(SCHEMA_VERSION),))
+    return added
+
+
+_GLOB_CHARS = frozenset("*?[")
+
+
+def _as_list(v: str | Sequence[str] | None) -> list[str]:
+    if not v:
+        return []
+    return [v] if isinstance(v, str) else [str(x) for x in v if x]
+
+
+@dataclass(frozen=True)
+class Filters:
+    """Optional search filters (2026-12-23). Each takes one value or a list (OR).
+    ``path`` is a glob over the project-relative path or the absolute path; a
+    value without ``* ? [`` is a prefix."""
+
+    project: tuple[str, ...] = ()
+    language: tuple[str, ...] = ()
+    path: tuple[str, ...] = ()
+    kind: tuple[str, ...] = ()
+
+    @classmethod
+    def of(cls, project: str | Sequence[str] | None = None,
+           language: str | Sequence[str] | None = None,
+           path: str | Sequence[str] | None = None,
+           kind: str | Sequence[str] | None = None) -> Filters:
+        return cls(tuple(_as_list(project)), tuple(x.lower() for x in _as_list(language)),
+                   tuple(_as_list(path)), tuple(_as_list(kind)))
+
+    def __bool__(self) -> bool:
+        return bool(self.project or self.language or self.path or self.kind)
+
+    def sql(self, alias: str = "c") -> tuple[str, list[Any]]:
+        """``AND …`` conditions (parameterised) for these filters."""
+        conds: list[str] = []
+        args: list[Any] = []
+        for col, vals in (("project", self.project), ("lang", self.language),
+                          ("kind", self.kind)):
+            if vals:
+                conds.append(f"{alias}.{col} IN ({','.join('?' * len(vals))})")
+                args.extend(vals)
+        if self.path:
+            ors = []
+            for p in self.path:
+                g = p if _GLOB_CHARS & set(p) else p.rstrip("*") + "*"
+                ors.append(f"({alias}.relpath GLOB ? OR {alias}.path GLOB ?)")
+                args.extend([g, g if g.startswith("/") else "*/" + g])
+            conds.append("(" + " OR ".join(ors) + ")")
+        return ("".join(f" AND {c}" for c in conds), args)
+
+
 _WORD = re.compile(r"\w{3,}", re.UNICODE)
 
 
@@ -68,12 +154,20 @@ class Hit:
     score: float = 0.0          # fused RRF score
     cos: float | None = None    # cosine to the query, when a query vector was given
     lex_rank: int | None = None  # BM25 rank (0 = best), when it matched lexically
+    project: str = ""
+    relpath: str = ""
+    lang: str = ""
+    symbol: str = ""
+    kind: str = "text"
+    commit_date: str = ""
 
     def as_dict(self) -> dict[str, Any]:
         return {"id": self.id, "source": self.source, "path": self.path,
                 "lines": [self.start, self.end], "title": self.title, "text": self.text,
                 "private": self.private, "score": round(self.score, 5),
-                "cos": None if self.cos is None else round(self.cos, 4)}
+                "cos": None if self.cos is None else round(self.cos, 4),
+                "project": self.project, "relpath": self.relpath, "language": self.lang,
+                "symbol": self.symbol, "kind": self.kind, "commit_date": self.commit_date}
 
 
 # Polish inflects heavily ("komenda/komendy/komend"): a long word is matched by
@@ -106,6 +200,7 @@ class Store:
         self.db.execute("PRAGMA journal_mode=WAL")
         self.db.execute("PRAGMA synchronous=NORMAL")
         self.db.executescript(_SCHEMA)
+        migrate(self.db)
         self._mm: dict[str, tuple[float, npt.NDArray[np.float16], npt.NDArray[np.int64]]] = {}
         self._lock = threading.Lock()
 
@@ -128,10 +223,12 @@ class Store:
             ids: list[int] = []
             for c in chunks:
                 cur = self.db.execute(
-                    "INSERT INTO chunks(source, path, start, end_, title, text, private, vec) "
-                    "VALUES (?,?,?,?,?,?,?,?)",
+                    "INSERT INTO chunks(source, path, start, end_, title, text, private, vec, "
+                    "project, relpath, lang, symbol, kind, commit_date) "
+                    "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                     (source, c.path, c.start, c.end, c.title, c.text, int(c.private),
-                     old.get((c.title, c.text))))
+                     old.get((c.title, c.text)), c.project, c.relpath, c.lang, c.symbol,
+                     c.kind, c.commit_date))
                 ids.append(int(cur.lastrowid or 0))
             self.db.execute(
                 "INSERT OR REPLACE INTO files(path, source, mtime, size, chunks) "
@@ -234,10 +331,15 @@ class Store:
             return {}
         qmarks = ",".join("?" * len(ids))
         rows = self.db.execute(
-            f"SELECT id, source, path, start, end_, title, text, private FROM chunks "  # noqa: S608
-            f"WHERE id IN ({qmarks})", [int(i) for i in ids])
+            f"SELECT id, source, path, start, end_, title, text, private, project, relpath, "  # noqa: S608
+            f"lang, symbol, kind, commit_date FROM chunks WHERE id IN ({qmarks})",
+            [int(i) for i in ids])
         return {int(r[0]): Hit(int(r[0]), str(r[1]), str(r[2]), int(r[3] or 0), int(r[4] or 0),
-                               str(r[5] or ""), str(r[6]), bool(r[7])) for r in rows}
+                               str(r[5] or ""), str(r[6]), bool(r[7]),
+                               project=str(r[8] or ""), relpath=str(r[9] or ""),
+                               lang=str(r[10] or ""), symbol=str(r[11] or ""),
+                               kind=str(r[12] or "text"), commit_date=str(r[13] or ""))
+                for r in rows}
 
     def _cosines(self, ids: Sequence[int], q: npt.NDArray[np.float32]) -> dict[int, float]:
         if not ids:
@@ -255,17 +357,29 @@ class Store:
     def search(self, query: str, qvec: npt.NDArray[np.float32] | None = None, *,
                top_k: int = 6, sources: Sequence[str] | None = None,
                include_private: bool = True, w_vec: float = 1.0, w_fts: float = 1.0,
-               k_rrf: int = 60, pool_n: int = 50) -> list[Hit]:
+               k_rrf: int = 60, pool_n: int = 50,
+               filters: Filters | None = None) -> list[Hit]:
         allowed = set(sources) if sources else None
         fused: dict[int, float] = {}
         lex: dict[int, int] = {}
+        # Filters (project / language / path / kind) are applied inside SQL, so a
+        # narrow filter still gets a full pool of candidates.
+        fsql, fargs = filters.sql("c") if filters else ("", [])
+        keep_ids: set[int] | None = None
+        if fsql:
+            src_sql = ""
+            if allowed:
+                src_sql = f" AND c.source IN ({','.join('?' * len(allowed))})"
+            keep_ids = {int(r[0]) for r in self.db.execute(
+                f"SELECT c.id FROM chunks c WHERE 1=1{fsql}{src_sql}",  # noqa: S608
+                [*fargs, *sorted(allowed or ())])}
         # Lexical (BM25).
         fq = fts_query(query)
         if fq and w_fts > 0:
             sql = ("SELECT c.id, c.source, c.private FROM chunks_fts f JOIN chunks c "
-                   "ON c.id = f.rowid WHERE chunks_fts MATCH ? ORDER BY rank LIMIT ?")
+                   f"ON c.id = f.rowid WHERE chunks_fts MATCH ?{fsql} ORDER BY rank LIMIT ?")
             rank = 0
-            for cid, src, priv in self.db.execute(sql, (fq, pool_n * 3)):
+            for cid, src, priv in self.db.execute(sql, (fq, *fargs, pool_n * 3)):
                 if (allowed and src not in allowed) or (priv and not include_private):
                     continue
                 fused[int(cid)] = fused.get(int(cid), 0.0) + w_fts / (k_rrf + rank + 1)
@@ -285,6 +399,11 @@ class Store:
                 if m is None or m[0].shape[0] == 0:
                     continue
                 mat, ids = m
+                if keep_ids is not None:
+                    rows_i = np.nonzero(np.isin(ids, np.fromiter(keep_ids, dtype=np.int64)))[0]
+                    if rows_i.shape[0] == 0:
+                        continue
+                    mat, ids = mat[rows_i], ids[rows_i]
                 scores = np.empty(mat.shape[0], dtype=np.float32)
                 for s in range(0, mat.shape[0], 65536):
                     scores[s:s + 65536] = mat[s:s + 65536].astype(np.float32) @ q16
@@ -315,4 +434,4 @@ class Store:
         return out
 
 
-__all__ = ["DIM", "Hit", "Store", "fts_query"]
+__all__ = ["DIM", "SCHEMA_VERSION", "Filters", "Hit", "Store", "fts_query", "migrate"]
