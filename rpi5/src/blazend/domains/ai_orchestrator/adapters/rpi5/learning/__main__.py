@@ -193,7 +193,12 @@ def _day_review(state: Path, cfg: NightlyCfg, deps: Deps, rep: Any, now: datetim
         allowed = set((deps.seed.get("intents") or {}).keys())
         digest, out, rag = dr.review_day(
             learn=learn, day=rep.day, since=since, remote=remote, transcripts=transcripts,
-            verdicts=rep.reviews, report=rep.to_json(), deps=ddeps, ccfg=ccfg,
+            # Sections filled only after this step stay out: Claude gets the digest
+            # on its own, and an empty `digest: null` here read as a bug to it.
+            verdicts=rep.reviews,
+            report={k: v for k, v in rep.to_json().items()
+                    if k not in ("digest", "claude", "rag", "spend")},
+            deps=ddeps, ccfg=ccfg,
             owner_sim=cfg.owner_sim, allowed=allowed, stop=stop)
         rep.digest, rep.rag = digest, rag
         if out.examples:

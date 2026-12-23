@@ -109,11 +109,14 @@ def test_local_digest_counts_topics_without_quotes():
                            "niespelnione": ["pytanie o pogodę bez odpowiedzi"],
                            "propozycje": ["prognoza na weekend"]})
 
-    tr = [{"text": "Dżesika, jaka będzie pogoda w weekend?", "owner_sim": 0.8},
-          {"text": "gość mówi coś", "owner_sim": 0.1}]
+    # The real transcript row shape (self_improve writes `speaker_sim`).
+    tr = [{"text": "Dżesika, jaka będzie pogoda w weekend?", "speaker_sim": 0.8},
+          {"text": "gość mówi coś", "speaker_sim": 0.1},
+          {"text": "wykład o mechanice kwantowej z głośnika", "speaker_sim": None}]
     d = dr.local_digest(tr, chat=chat, owner_sim=0.45, day="2026-12-21",
                         search_heard=lambda t: 3)
     assert d["owner_segments"] == 1 and "gość" not in calls[0]
+    assert "kwantowej" not in calls[0]  # unscored ≠ owner
     assert d["topics"][0]["earlier_days"] == 3
     assert d["unmet"] == ["pytanie o pogodę bez odpowiedzi"]
     assert dr.local_digest(tr, chat=None, owner_sim=0.45, day="d")["note"]
@@ -241,7 +244,7 @@ def test_review_day_sends_no_heard_text_and_learns(tmp_path):
     claude = dr.ClaudeBatch(dr.ClaudeCfg(enabled=True), b,
                             client=SimpleNamespace(messages=SimpleNamespace(batches=batches)),
                             sleep=lambda s: None)
-    heard = [{"text": "rozmowa przy kolacji o wakacjach w górach", "owner_sim": 0.9}]
+    heard = [{"text": "rozmowa przy kolacji o wakacjach w górach", "speaker_sim": 0.9}]
     deps = dr.DayReviewDeps(
         seed=SEED, matcher=IntentMatcher(INTENTS),
         local_chat=lambda u, s: json.dumps({"tematy": ["wakacje"], "niespelnione": [],

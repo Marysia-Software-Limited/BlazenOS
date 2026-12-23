@@ -168,9 +168,17 @@ def local_digest(transcripts: Sequence[dict[str, Any]], *, chat: ChatFn | None,
                  owner_sim: float, day: str, search_heard: Callable[[str], int] | None = None,
                  batch_chars: int = 6000, max_batches: int = 20,
                  stop: Callable[[], bool] = lambda: False) -> dict[str, Any]:
+    # The night's transcripts carry the speaker-ID score as `speaker_sim` (asr /
+    # self_improve). A segment without a score is NOT the owner — until
+    # 2026-12-23 this read a key that never exists, so a podcast counted as the
+    # owner's speech (3292 "owner" segments vs 197 real ones).
+    def _sim(r: dict[str, Any]) -> float | None:
+        s = r.get("speaker_sim")
+        return float(s) if isinstance(s, (int, float)) else None
+
     owner = [str(r.get("text") or "").strip() for r in transcripts
              if str(r.get("text") or "").strip()
-             and (r.get("owner_sim") is None or float(r.get("owner_sim") or 0) >= owner_sim)]
+             and (sim := _sim(r)) is not None and sim >= owner_sim]
     digest: dict[str, Any] = {"day": day, "owner_segments": len(owner), "batches": 0,
                               "topics": [], "unmet": [], "local_proposals": [], "engine": ""}
     if not owner or chat is None:
