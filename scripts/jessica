@@ -21,4 +21,4 @@ else                                                     # this checkout
   root="$here/rpi5/src"; py="$here/.venv/bin/python"
 fi
 [ -x "$py" ] || py=python3
-PYTHONPATH="$root${PYTHONPATH:+:$PYTHONPATH}" exec "$py" -m blazend.llm_gate_host owner "$@"
+PYTHONPATH="$root${PYTHONPATH:+:$PYTHONPATH}" exec "$py" -c 'import sys; from blazend.llm_gate_host import main; sys.exit(main())' owner "$@"

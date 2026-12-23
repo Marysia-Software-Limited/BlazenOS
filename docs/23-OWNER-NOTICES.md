@@ -27,7 +27,7 @@ This page keeps what is specific to Jessica.
 | Current language | `<runtime>/language` (see [`13-LANGUAGES.md`](13-LANGUAGES.md) §3.6) |
 | Speaking and voice answers | `supervisor._process_announcements` / `_answer_owner_question` (blazen), calling `llm_gate.owner.notify` |
 | Phrases | `configs/phrases.yaml`, `proxy.*`, PL + EN |
-| The owner's command | `scripts/jessica`, a wrapper around `llm-gate-owner` (`python -m blazend.llm_gate_host owner …`) |
+| The owner's command | `scripts/jessica`, a wrapper around `llm-gate-owner` (`blazend.llm_gate_host owner …`) |
 
 Inside blazen's processes (the orchestrator, `scripts/jessica`)
 `blazend.llm_gate_host` gives the package blazen's config, runtime directory and
