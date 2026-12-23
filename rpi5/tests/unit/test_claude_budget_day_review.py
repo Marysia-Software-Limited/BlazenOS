@@ -65,7 +65,7 @@ def test_allowance_is_an_average_with_a_night_reserve(tmp_path):
 
 def test_claude_is_skipped_when_over_budget_and_spend_is_recorded(tmp_path):
     now = datetime(2026, 12, 1, 9)
-    b = _budget(tmp_path, now, daily_avg_usd=0.01, headroom_usd=0.0, night_reserve_usd=0.0)
+    b = _budget(tmp_path, now, daily_avg_usd=0.011, headroom_usd=0.0, night_reserve_usd=0.0)
     resp = SimpleNamespace(stop_reason="end_turn", model="claude-opus-5-5",
                            content=[SimpleNamespace(type="text", text="Hej.")],
                            usage={"input_tokens": 1000, "output_tokens": 600})
@@ -75,7 +75,7 @@ def test_claude_is_skipped_when_over_budget_and_spend_is_recorded(tmp_path):
     assert llm.available
     assert llm.chat("hej") == "Hej."
     assert b.today_spent() == pytest.approx((1000 * 4 + 600 * 20) / 1e6)
-    assert not llm.available  # $0.016 > the $0.01 allowance
+    assert not llm.available  # $0.016 > the $0.011 allowance
 
 
 def test_router_gives_claude_the_budget(tmp_path, monkeypatch):

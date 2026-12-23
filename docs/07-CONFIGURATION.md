@@ -685,7 +685,9 @@ runs a package CLI with blazen's wiring. Generic key reference: llm-gate's
 - **`llm.yaml budget`** (paul): `{monthly_usd: 200, daily_avg_usd: 2.0,
   headroom_usd: 2.0, night_reserve_usd: 0.6, ledger: '', prices: {}}` — every
   Claude call is checked and recorded (`<state>/cloud-spend.jsonl`); over the
-  allowance the `claude` backend is skipped. No `budget` block = no metering
+  allowance the `claude` backend is skipped. Running calls reserve their highest
+  possible cost first, so several at once can't pass a cap together; OpenAI calls
+  are recorded without a price and are not capped. No `budget` block = no metering
   (the Pi; paul spends for it).
 - **`llm.yaml` open_qa on paul**: `[claude, gpt-5.5, rachel-bielik-11b,
   bocian-s, ollama-11b]`. A turn whose best RAG passage is private uses only
@@ -717,7 +719,21 @@ runs a package CLI with blazen's wiring. Generic key reference: llm-gate's
     the `listen` addresses, **tokenless**; private sources only for
     `private_from` callers (addresses or networks; paul: loopback, its own
     Tailscale address, `192.168.50.0/24`, `10.42.42.0/24` and rachel's
-    Tailscale address).
+    Tailscale address);
+  - `gateway.ollama.allow_hosts: []` (2026-12-23) — that port refuses requests a
+    web page makes (a foreign `Origin`, or a public DNS name as `Host`: DNS
+    rebinding). Names of our own that clients use for it go here; IP addresses,
+    plain host names, `.local`, `.lan`, `.internal` and `.ts.net` need no entry.
+- **Gate tokens** (`secrets.env`, 2026-12-23): `BLAZEN_GATEWAY_TOKEN`; optional
+  `BLAZEN_GATEWAY_TOKEN_PREVIOUS` (also accepted while the token is being
+  changed; each use is logged with the caller's address) and
+  `BLAZEN_GATEWAY_TOKEN_SHAREABLE` (the same doors, never a private passage).
+  Procedure: [`paul/services.md`](paul/services.md) §4.
+- **`llm.yaml health`** (2026-12-23): `{index_max_age_h: 30, min_free_gb: 20,
+  mounts: [], units: []}` — what `scripts/llm-gate-health` asks for beyond the
+  rest of the configuration: the age of the last full index run, free disk, paths
+  that must be mounted, systemd user units that must run
+  ([`paul/services.md`](paul/services.md) §3).
 - **Coding models (2026-12-23)** — see
   [`22-KNOWLEDGE-RAG.md`](22-KNOWLEDGE-RAG.md) §4.2:
   - `gateway.code_models: {}` (default: none). Each entry is

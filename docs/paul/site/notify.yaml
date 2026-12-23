@@ -1,0 +1,7 @@
+# Site override (paul, 2026-12-23): the coding proxy may speak through Jessica
+# and ask questions (docs/23-OWNER-NOTICES.md).
+enabled: true
+# Stage 2 (2026-12-23): llm_gate reads the wake word to ignore in spoken
+# answers from config (the embedded copy had it hard-coded).
+questions:
+  wake_words: ["d[żz]esik", "dziesik", "jessic", "jessik", "jesik"]

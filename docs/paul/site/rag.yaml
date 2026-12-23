@@ -1,0 +1,69 @@
+# paul site override (2026-12-22, owner decision): the whole knowledge base on.
+# Private = local models only (Jessica's memory, heard, documents, NAS).
+#
+# Stage 2 (2026-12-23, llm_gate package): full definitions of the blazen
+# sources, so paul does not depend on which defaults directory is deployed
+# (the package's own defaults have no `jessica` / `heard`). Owner decisions
+# 2026-12-23: heard transcripts ARE indexed (private, local models only) and
+# the owner's commit messages ARE indexed (`git_history: true` on `dev`,
+# shareable like the code).
+version: 1
+enabled: true
+store: ~/.local/share/blazen/rag
+sources:
+  dev:
+    enabled: true
+    paths: [~/dev]
+    private: false
+    refresh: nightly
+    exclude: [vllm, redox, redox-images, OpenCPN, opencpn-libs, "*.svg", "*.csv",
+              "*.log", "fixtures", _test_projects]
+    code: true
+    project_from: children
+    git_history: true
+    # paul has no ~/.gitconfig, so [] (= git config --global user.email) would
+    # match nobody and index no commit at all. The owner's identity in every
+    # repository of ~/dev (matched as a fixed string in "name <email>").
+    git_authors: [OWNER_GIT_EMAIL]
+  jessica:
+    enabled: true
+    paths: [$BLAZEN_DATA_DIR, ~/.local/share/blazen/learning/reports,
+            ~/.local/share/blazen/learning/conversations]
+    private: true
+    refresh: hourly
+    include: ["*.json", "*.jsonl", "*.md", "*.txt"]
+    exclude: [clips, speaker, "note_embeddings.json", "progress.json"]
+  heard:
+    enabled: true
+    paths: [~/.local/share/blazen/heard]
+    private: true
+    refresh: nightly
+    include: ["transcripts.jsonl"]
+    max_age_days: 30
+    max_kb: 16384
+    format: transcripts
+    owner_sim: 0.45
+  documents:
+    enabled: true
+    paths: [~/Documents]
+    private: true
+    refresh: nightly
+    max_kb: 2048
+    include: ["*.pdf", "*.docx", "*.odt", "*.ods", "*.odp", "*.pptx", "*.xlsx",
+              "*.md", "*.txt"]
+    exclude: [libraries, Syncfusion]
+  nas:                             # /data from pipe — skipped while not mounted
+    enabled: true
+    paths: [/data]
+    private: true
+    refresh: nightly
+    max_kb: 2048
+    include: ["*.pdf", "*.docx", "*.odt", "*.ods", "*.odp", "*.pptx", "*.xlsx"]
+  system:
+    enabled: true
+    paths: [~/.local/share/blazen/rag/system]
+    private: false
+    refresh: hourly
+    collect: system
+    title: Stan paula
+    units: ["blazend*", "jessica*"]

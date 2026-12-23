@@ -1,0 +1,13 @@
+# paul site config for the coding command (`llm-gate code`), 2026-12-23.
+# Served names on this gate; the package defaults name gate-code(-fast).
+gate_urls: ["http://127.0.0.1:18100"]
+token_file: ~/.config/blazen/secrets.env
+model: paul-code-fast
+fallback_models: [paul-code]
+cascade:
+  models:
+    fast: paul-code-fast
+    deep: paul-code
+eval:
+  models: [paul-code-fast, paul-code]
+  pause_on_gamemode: [paul-code-fast]

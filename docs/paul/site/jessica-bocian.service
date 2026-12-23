@@ -1,0 +1,17 @@
+[Unit]
+Description=Jessica LLM — Bocian-S 1.01 (patched llama.cpp, Vulkan on the 780M iGPU) :18080
+# 2026-12-21: replaces Bielik 11B (ollama-cpu :11435) as Jessica's brain on paul.
+After=default.target
+
+[Service]
+WorkingDirectory=%h/models/bocian-gguf
+Environment=VK_DRIVER_FILES=/usr/share/vulkan/icd.d/radeon_icd.json
+# Wait (max 120 s) for the iGPU to be on amdgpu — at boot ollama-cpu once raced
+# it and ran on CPU all day (see igpu-host / wait-igpu.conf).
+ExecStartPre=/bin/sh -c 'i=0; while [ $i -lt 120 ]; do for d in /sys/class/drm/renderD*/device/driver; do [ "$(basename $(readlink -f $d))" = amdgpu ] && exit 0; done; sleep 1; i=$((i+1)); done; exit 0'
+ExecStart=%h/src/llama.cpp-bocian/build/bin/llama-server -m Bocian-S-1.01-IQ3_S.gguf --ple Bocian-S-1.01-ple-Q4_0.gguf -ngl 99 -fa on -c 8192 --jinja --reasoning off --temp 0.6 --min-p 0.1 --top-k 0 --top-p 1.0 --host 127.0.0.1 --port 18080
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=default.target

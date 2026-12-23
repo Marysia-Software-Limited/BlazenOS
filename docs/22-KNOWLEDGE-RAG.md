@@ -166,6 +166,11 @@ servers loaded the same models twice into the shared 96 GB); backups in
 
 ### 4.2 Doors on paul (IDEs and agents)
 
+The owner's one-page guide to connecting a client is
+[`25-USING-THE-GATE.md`](25-USING-THE-GATE.md); units, ports, token rotation and
+restore are in [`paul/services.md`](paul/services.md). This section keeps the
+decisions behind the doors.
+
 Owner decision 2026-12-22: paul's knowledge base in the owner's IDEs, reachable
 from any tailnet device, the home LAN (`192.168.50.102`) and rachel over
 Thunderbolt (`10.42.42.1`) — paul listens on every address and `gateway.allow_from`
@@ -255,6 +260,9 @@ steps:
 ## 6. Claude budget
 
 `llm.yaml budget` (paul): **$200/month, about $2/day on average.**
+Before a gateway or brain call its highest possible cost is reserved, so parallel
+calls cannot pass a cap together (2026-12-23); ChatGPT calls through the gateway
+are recorded with tokens only and have no cap.
 Every Claude call (gateway, brain, night) records its tokens and dollars in
 `~/.local/share/blazen/cloud-spend.jsonl` (the ledger is `llm_gate.routing.cloud_budget`).
 Month-to-date spend may not pass `daily_avg_usd × day + headroom_usd` (never

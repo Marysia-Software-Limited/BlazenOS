@@ -167,6 +167,18 @@ gateway:
     enabled: false
     port: 11500
     private_from: [127.0.0.1, "::1"]
+    # This port has no token, so requests a web page makes are refused (a
+    # foreign Origin, or a public DNS name as Host). Names of our own that
+    # clients use for it; IP addresses, plain names, .local/.lan/.internal
+    # and .ts.net need no entry.
+    allow_hosts: []
+
+# What `llm-gate health` (scripts/llm-gate-health) asks for beyond the rest.
+health:
+  index_max_age_h: 30           # the last full index run may be this old
+  min_free_gb: 20               # free space where the state lives
+  mounts: []                    # paths that must be mounted (paul: /data)
+  units: []                     # systemd user units that must run
 
 system_prompt: |
   You are Dżesika (the Polish spelling of "Jessica" — always write your name

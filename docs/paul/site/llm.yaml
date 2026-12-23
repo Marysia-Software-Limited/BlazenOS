@@ -1,0 +1,71 @@
+# Site override (GPU desktop): route every task to the local Ollama Bielik 11B
+# — the on-device llama.cpp tier is absent on a desktop install; open questions
+# may escalate to the cloud when a key is present (same policy as the Pi).
+version: 1
+routing:
+  single_local_model: false
+  tasks:
+    command:   [bocian-s, ollama-11b]   # 2026-12-21: Bocian-S on iGPU; Bielik only if Bocian is down
+    recommend: [bocian-s, ollama-11b]
+    # 2026-12-21 (owner opt-in): conversation → Claude → ChatGPT → Bocian; the
+    # command decision stays on `command` (Bocian). Keys in secrets.env.
+    # 2026-12-22: rachel's Bielik 11B (when awake) answers before Bocian —
+    # it is also first for turns whose RAG evidence is private (no cloud).
+    open_qa:   [claude, gpt-5.5, rachel-bielik-11b-tb, rachel-bielik-11b, bocian-s, ollama-11b]
+    # 2026-12-22 (owner): the IDEs (gateway model paul-rag) — Claude under its own
+    # daily cap (budget.ide_daily_usd), then ChatGPT, then local.
+    code:      [claude-ide, gpt-5.5, rachel-bielik-11b-tb, rachel-bielik-11b, bocian-s]
+  chat_task: open_qa
+  backends:
+    bocian-s:   { max_tokens: 512 }
+    ollama-11b: { max_tokens: 512 }
+    claude:     { max_tokens: 512 }
+    claude-ide: { kind: claude, max_tokens: 8192, effort: medium, purpose: ide }
+    gpt-5.5:    { max_tokens: 512 }
+    rachel-bielik-11b-tb: { max_tokens: 512 }   # Thunderbolt first, Tailscale next
+    rachel-bielik-11b: { max_tokens: 512 }
+# LLM gateway for all clients (jessica-ts over Tailscale) — 2026-12-21.
+gateway:
+  # Stage 2 (2026-12-23): served names, now config in llm_gate (was hard-coded).
+  # Also in the blazen defaults; repeated here so paul keeps its names whatever
+  # defaults directory is deployed.
+  models:
+    jessica-command: command
+    jessica-chat: open_qa
+    paul-rag: code
+  # 2026-12-22 (owner): shared with the home LAN, rachel over Thunderbolt and the
+  # tailnet — every address, anyone else is dropped by allow_from.
+  listen: [0.0.0.0]
+  allow_from: [127.0.0.0/8, 192.168.50.0/24, 10.42.42.0/24, 100.64.0.0/10]
+  port: 18100
+  # Coding models (2026-12-23): rachel's Qwen4 first when she is reachable
+  # (Thunderbolt, then Tailscale), paul's 3090 otherwise. Never a cloud model.
+  private_from: [127.0.0.0/8, "::1", 100.87.206.37, 192.168.50.0/24, 10.42.42.0/24, 100.81.130.35]
+  code_models:
+    paul-code:      { upstreams: [qwen-big, qwen-fast] }
+    paul-code-fast: { upstreams: [qwen-fast, qwen-big] }
+  # Anthropic protocol (2026-12-23): Claude model names → local coding models.
+  # Local only; haiku is NOT sent to the 3090 first, so background calls do
+  # not wake the gaming card.
+  anthropic:
+    models:
+      "claude-*": paul-code
+    max_tokens_cap: 32768
+  # Ollama protocol for IDEs (tokenless). Private sources for paul, the LAN and
+  # rachel (Thunderbolt + its Tailscale address); other tailnet devices get
+  # shareable sources only.
+  ollama:
+    enabled: true
+    port: 11500
+    private_from: [127.0.0.0/8, "::1", 100.87.206.37, 192.168.50.0/24, 10.42.42.0/24, 100.81.130.35]
+# Owner's Claude API budget (2026-12-22): $200/month, ~$2/day on average.
+# Month-to-date spend may not pass daily_avg × day + headroom (never monthly);
+# daytime calls keep night_reserve for the nightly Claude review. Over it,
+# Claude is skipped (ChatGPT / local models answer). Ledger:
+# ~/.local/share/blazen/cloud-spend.jsonl
+budget:
+  monthly_usd: 200
+  daily_avg_usd: 2.0
+  headroom_usd: 2.0
+  night_reserve_usd: 0.6
+  ide_daily_usd: 1.0             # the IDEs' own cap inside the month (2026-12-22)

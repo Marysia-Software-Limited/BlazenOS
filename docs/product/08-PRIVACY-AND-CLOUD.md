@@ -89,6 +89,25 @@ it (`rag_private`, off by default) **and** the caller is in
 `gateway.private_from`, because the caller may itself be a cloud agent that
 reads the answer. The gateway logs metadata only.
 
+**How the gate enforces this (2026-12-23, T10).** The contract above did not
+change; an adversarial check found places where the code fell short of it, fixed
+in llm-gate's `ops` work (deployed only when the owner merges it):
+
+* an answer made from private passages is recognised when a client sends it back
+  as history, and that conversation stays on local models (in memory; a gate
+  restart forgets it);
+* a source counts as private, or as switched off, from the moment the
+  configuration says so, not from its next indexing;
+* more secret shapes are redacted (authorization headers, passwords in URLs,
+  command-line flags), also in passages stored earlier;
+* a web page open in a browser at home cannot use the tokenless port;
+* an optional second token never yields private passages, for cloud agents and
+  for a Pi that could be stolen.
+
+**Known gap, not fixed:** Jessica's own brain (`assistant/engine.py`) keeps its
+recent turns itself. After she has answered from the owner's notes, that answer
+is part of the history of the next question, which may go to Claude.
+
 Every Claude call is metered (`llm.yaml budget`; the IDE under its own
 `ide_daily_usd`); over the allowance Claude is skipped. Removing `ANTHROPIC_API_KEY` stops both the daytime and the nightly
 Claude use; `learning.yaml nightly.claude.enabled: false` stops only the night.
