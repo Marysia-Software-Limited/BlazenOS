@@ -651,6 +651,23 @@ Full design: [`22-KNOWLEDGE-RAG.md`](22-KNOWLEDGE-RAG.md).
     `private_from` callers (addresses or networks; paul: loopback, its own
     Tailscale address, `192.168.50.0/24`, `10.42.42.0/24` and rachel's
     Tailscale address).
+- **Coding models (2026-12-23)** — see
+  [`22-KNOWLEDGE-RAG.md`](22-KNOWLEDGE-RAG.md) §4.2:
+  - `gateway.code_models: {}` (default: none). Each entry is
+    `<name>: {upstreams: [...], rag: off|first, rag_private: false}`.
+    `upstreams` are mesh `llm` resources of `kind: openai`, tried in order;
+    a `cloud: true` resource is refused. Requests are forwarded untouched
+    (tools, streaming), and `<name>+rag` or `x_rag` asks for passages. paul:
+    `paul-code: {upstreams: [qwen-big, qwen-fast]}`,
+    `paul-code-fast: {upstreams: [qwen-fast, qwen-big]}`;
+  - `gateway.private_from: [127.0.0.1, "::1"]` — the token port's callers whose
+    coding requests may carry private passages (only for a model with
+    `rag_private: true`). The Ollama door keeps its own list;
+  - `gateway.passthrough: {connect_timeout_s: 3, first_byte_timeout_s: 600,
+    idle_timeout_s: 300, down_ttl_s: 30}`;
+  - mesh `llm` resources may carry `fallback_urls` (tried in order when `url`
+    refuses; rachel: Thunderbolt `10.42.42.2`, then Tailscale), `token_env` and
+    `cloud: true`.
 - **Brain**: chat turns are appended to
   `<state>/learning/conversations/<day>.jsonl` (the day's history for the
   nightly review; indexed into the private `jessica` source).

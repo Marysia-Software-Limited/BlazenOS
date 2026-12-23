@@ -42,6 +42,12 @@ nodes:
         # It stays here because paul's own agent resolves its local Ollama
         # through this entry (jessica_linux node.py).
         ollama-11b: { kind: openai, url: "http://192.168.50.102:11434", model: bielik-11b, unit: ollama.service }
+        # Coding upstreams (2026-12-23) are site config, not shipped: the gateway
+        # serves them only when llm.yaml gateway.code_models names them. paul:
+        #   qwen-fast: { kind: openai, url: "http://127.0.0.1:12000", model: qwen-fast }
+        # Optional keys of an openai llm resource: `fallback_urls` (tried in
+        # order when `url` refuses), `token_env` (Bearer token from that env
+        # var), `cloud: true` (an off-site service — never a coding upstream).
       asr:
         whisper-remote: { kind: faster-whisper, url: "http://192.168.50.102:8090/transcribe", model: large-v3, unit: blazen-whisper.service }
       tts:
@@ -73,6 +79,9 @@ nodes:
         # Deep tier: the flagship Polish brain the 24 GB GPU can't host (~5.5 tok/s,
         # submit-and-wait — recommend / open_qa). ~42 GB resident; org.blazen.mlx-deep.
         mlx-qwen72b: { kind: openai, url: "http://192.168.50.186:11436", model: "mlx-community/Qwen2.5-72B-Instruct-4bit" }
+        # Coding deep tier (site config on paul, 2026-12-23; Thunderbolt first):
+        #   qwen-big: { kind: openai, url: "http://10.42.42.2:12000",
+        #               fallback_urls: ["http://100.81.130.35:12000"], model: qwen-big }
       # Compute node when awake (2026-12-22): one Ollama (LaunchAgent
       # pl.blazen.ollama) on every address — the Thunderbolt link to paul
       # (10.42.42.2) first, Tailscale when the cable is out — embeddings + a

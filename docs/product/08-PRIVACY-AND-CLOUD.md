@@ -80,6 +80,15 @@ and callers outside `allow_from` can't connect at all. Private passages still
 never leave for the cloud: a turn whose best passage is private is answered by
 a local model.
 
+**Coding models (2026-12-23):** `paul-code` and the other
+`gateway.code_models` forward a coding agent's request to the owner's own
+model servers (paul's 3090, rachel). A model server marked `cloud: true` is
+refused, so nothing on this path reaches a cloud model. Knowledge passages are
+added only on request. Private passages are added only when the model allows
+it (`rag_private`, off by default) **and** the caller is in
+`gateway.private_from`, because the caller may itself be a cloud agent that
+reads the answer. The gateway logs metadata only.
+
 Every Claude call is metered (`llm.yaml budget`; the IDE under its own
 `ide_daily_usd`); over the allowance Claude is skipped. Removing `ANTHROPIC_API_KEY` stops both the daytime and the nightly
 Claude use; `learning.yaml nightly.claude.enabled: false` stops only the night.

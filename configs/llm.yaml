@@ -114,10 +114,33 @@ routing:
 # (2026-12-22) listens on 0.0.0.0 and allows its LAN, the Thunderbolt link to
 # rachel and the tailnet: allow_from: [127.0.0.0/8, 192.168.50.0/24,
 # 10.42.42.0/24, 100.64.0.0/10]. `private_from` takes networks too.
+#
+# Coding models (2026-12-23, gateway/passthrough.py): `code_models` names served
+# models whose OpenAI requests are forwarded UNTOUCHED (tools, tool calls,
+# sampling, true SSE streaming) to `upstreams` — mesh.yaml `llm` resources of
+# `kind: openai` (url + fallback_urls), tried in order; failover only before
+# the first byte reaches the client. A `cloud: true` resource is refused.
+# `rag`: off | first (passages appended to the first user message, the same on
+# every turn so the upstream's prompt cache holds); a client asks for it with
+# the model name `<name>+rag` or the request field `x_rag`. `rag_private: true`
+# lets private passages in for callers in `private_from` (the token port; the
+# Ollama door has its own list and serves no coding models). Default: none.
+# paul (proposed): code_models:
+#   paul-code:      { upstreams: [qwen-big, qwen-fast] }   # rachel first
+#   paul-code-fast: { upstreams: [qwen-fast, qwen-big] }
+# `passthrough`: connect / first-byte / between-chunks timeouts and how long a
+# URL whose connection failed is skipped.
 gateway:
   listen: [127.0.0.1]
   allow_from: []
   port: 18100
+  private_from: [127.0.0.1, "::1"]
+  code_models: {}
+  passthrough:
+    connect_timeout_s: 3
+    first_byte_timeout_s: 600
+    idle_timeout_s: 300
+    down_ttl_s: 30
   ollama:
     enabled: false
     port: 11500

@@ -146,6 +146,61 @@ streamed, metered under its own `budget.ide_daily_usd` (default $1/day) inside
 the same $200 month. Over the cap the chain moves on to ChatGPT and local
 models; Jessica's conversation money is untouched.
 
+### 4.2 Coding models for agents (`paul-code`, 2026-12-23)
+
+A coding agent (tool calls, long sessions) needs the request to reach the model
+as it was sent, so `llm.yaml gateway.code_models` serves models on a second
+path (`gateway/passthrough.py`), next to the conversation path:
+
+- **Untouched**: `tools`, `tool_choice`, tool-call and tool-result messages,
+  sampling fields, `stream_options`; the answer's `tool_calls`,
+  `reasoning_content`, `usage` and every SSE line come back byte for byte. Only
+  `model` becomes the upstream's alias, and `x_rag` is dropped. A stream is
+  relayed line by line as it is made; a client that disconnects closes the
+  upstream connection, which stops generation.
+- **Upstreams**: mesh `llm` resources of `kind: openai` (llama-server), in the
+  model's order: on paul `paul-code` = rachel's `qwen-big` (Thunderbolt, then
+  Tailscale), then paul's `qwen-fast`; `paul-code-fast` = paul first, then
+  rachel. A `cloud: true` resource is refused: no cloud model on this path.
+- **Failover only before the first byte**: a refused or timed-out connection
+  (`connect_timeout_s` 3), an HTTP 404/408/429/5xx, or a stream that ends
+  before its first line moves on. A URL whose connection failed is skipped for
+  `down_ttl_s` (30 s), so a sleeping rachel costs one timeout. Once the client
+  has a byte, a break becomes an SSE `error` event, also when the stream closes
+  without `data: [DONE]`; it is never re-asked elsewhere. There is no separate
+  probe: a socket-activated server accepts the connection and answers once it
+  has loaded (`first_byte_timeout_s` 600).
+- **No locks shared with Jessica**: coding requests never wait for her turns
+  and she never waits for them.
+- **RAG is opt-in**. The main route for agents is the MCP tool
+  `search_knowledge`, which they call when they need it. Passages are injected
+  only with the model name `<model>+rag`, the request field `x_rag: true`, or
+  `rag: first` in the model's config (`x_rag: false` switches it off). They are
+  appended to the **first** user message, retrieved for its last 1500
+  characters, and remembered for the session (12 h, sliding), so every turn
+  sends the same bytes and the model server's prompt cache keeps its prefix.
+  Measured on rachel's `qwen-big`, 3 turns, 12 passages (≈ 515 tokens):
+
+  | Injection | turn 1 computed | turn 2 computed | turn 3 computed |
+  |-----------|-----------------|-----------------|-----------------|
+  | none | 749 | 25 | 22 |
+  | first message (this design) | 1264 | 25 | 22 |
+  | latest message each turn (naive) | 1263 | 549 | 547 |
+
+  Naive injection recomputes everything after the previous user message on
+  every turn, and that grows with the session's history.
+- **Privacy**: upstreams are the owner's machines. Private passages are added
+  only when the model has `rag_private: true` **and** the caller is in
+  `gateway.private_from` (default loopback). The default is off because a cloud
+  agent (the Opus/Fable cascade) may be the caller and would read the answer.
+- Logged per request: client, model, upstream and host, status, prompt /
+  completion / cached tokens, time to first byte, duration, passages,
+  failovers. Never text.
+
+Use: OpenAI-compatible URL `http://100.87.206.37:18100/v1`, key `T`, model
+`paul-code` (or `paul-code-fast`, `paul-code+rag`). The Ollama door does not
+serve coding models.
+
 ## 5. Nightly: local first, Claude last
 
 `blazend-self-improve` (02:00) after its existing steps:

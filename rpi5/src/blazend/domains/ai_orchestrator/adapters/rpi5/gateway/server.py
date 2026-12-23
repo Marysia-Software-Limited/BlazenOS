@@ -35,6 +35,7 @@ from typing import Any
 
 from blazend.domains.ai_orchestrator.adapters.rpi5.assistant.openai import OpenAiError
 from blazend.domains.ai_orchestrator.adapters.rpi5.gateway import owner_doors
+from blazend.domains.ai_orchestrator.adapters.rpi5.gateway.passthrough import Passthrough, relay
 from blazend.domains.ai_orchestrator.core.model_router import Task
 from blazend.domains.local_ai.adapters.rpi5.localllm import LlmError
 
@@ -139,8 +140,12 @@ class Gateway:
     """Route one request through paul's :class:`ModelRouter`."""
 
     def __init__(self, router: Any, knowledge: Any = None, *,
-                 knowledge_header: str = "", knowledge_budget_ms: float = 1500.0) -> None:
+                 knowledge_header: str = "", knowledge_budget_ms: float = 1500.0,
+                 code: Passthrough | None = None) -> None:
         self.router = router
+        # Coding models (2026-12-23, passthrough.py): forwarded untouched to
+        # their own upstreams, outside the locks below. None = none served.
+        self.code = code
         # paul's knowledge base (RAG, 2026-12-22): `jessica-chat` and `paul-rag`
         # get passages (private ones only for local backends) and
         # `/v1/rag/search` + MCP serve any project. None = off.
@@ -156,7 +161,8 @@ class Gateway:
     def models(self) -> dict[str, Any]:
         return {
             "object": "list",
-            "data": [{"id": name, "object": "model", "owned_by": "paul"} for name in MODELS],
+            "data": [{"id": name, "object": "model", "owned_by": "paul"}
+                     for name in [*MODELS, *(self.code.names() if self.code else [])]],
         }
 
     # -- answering ---------------------------------------------------------------------
@@ -414,6 +420,7 @@ class GatewayServer(ThreadingHTTPServer):
     (2026-12-22: paul listens on every address; the list says who may talk)."""
 
     daemon_threads = True
+    request_queue_size = 64  # agents open several connections at once (default 5)
 
     def __init__(self, addr: tuple[str, int], handler: type[BaseHTTPRequestHandler], *,
                  allow_from: Sequence[str] | None = None) -> None:
@@ -491,8 +498,13 @@ def _sse(answer: Answer) -> Iterator[bytes]:
     yield b"data: [DONE]\n\n"
 
 
-def make_handler(gateway: Gateway, token: str) -> type[BaseHTTPRequestHandler]:
-    """A request handler bound to ``gateway`` and the shared ``token``."""
+def make_handler(gateway: Gateway, token: str, *,
+                 private_from: Sequence[str] = ("127.0.0.1", "::1"),
+                 ) -> type[BaseHTTPRequestHandler]:
+    """A request handler bound to ``gateway`` and the shared ``token``.
+    ``private_from``: callers whose coding-model requests may carry private
+    passages (when the model allows it)."""
+    trusted = NetSet(private_from)
 
     class Handler(_Base):
         server_version = "blazend-llm-gateway"
@@ -566,6 +578,10 @@ def make_handler(gateway: Gateway, token: str) -> type[BaseHTTPRequestHandler]:
                     log.info("gateway %s rag → %d hit(s) in %.2f s", client,
                              len(result["data"]), time.monotonic() - started)
                     self._send(200, result)
+                    return
+                if gateway.code and gateway.code.resolve(served_model(body.get("model"))):
+                    relay(self, gateway.code, body, client=client, trusted=client in trusted,
+                          query_of=lambda c: content_text(c)[-RETRIEVAL_TAIL_CHARS:])
                     return
                 if body.get("stream"):
                     answer = gateway.answer(body, stream=True)
