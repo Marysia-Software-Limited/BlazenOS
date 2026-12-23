@@ -134,6 +134,15 @@ Since 2026-12-21 every command that actually runs is also logged, as outcome
 `executed` (with `speaker_owner` and the clip), so the nightly run can learn
 from successes, not only failures. `learning/clips` keeps the newest 2000.
 
+Since 2026-12-24 every wake decision is a row too: outcome `wake_fired`
+(reason `command`, or `no_command` when she answers "Słucham?") or
+`wake_rejected`, with `ts` of the detection, `score`, `reason` and, when the
+window was scored, `speaker_sim`. Reasons: `below_threshold` (a near-miss;
+`blazend-wake` publishes it as `system.event kind=wake_near_miss`),
+`no_wake_word`, `hallucination`, `no_words`, `low_confidence`, `too_quiet`,
+`too_short`, `self_speech`, `stale`, `other_capture`. The rows carry no text;
+the ASR writes them, on every node.
+
 ## Continuous learning (`learning.yaml`) — 2026-12-21
 
 `listen:` drives **`blazend-listen`**, a read-only consumer of the audio ring
@@ -184,7 +193,12 @@ step is best-effort and the run writes `learning/reports/<day>.md` + `.json`:
    (`scripts/whisper_server.py`; when it is down and `whisper.server_cmd` is
    set, the run starts it and stops it afterwards) and score each with the
    owner speaker-ID → `heard/<day>/transcripts.jsonl`. Skipped when other
-   processes hold more than `gpu_guard_mib` of VRAM (a game).
+   processes hold more than `gpu_guard_mib` of VRAM (a game). Order
+   (2026-12-24): segments where the wake detector fired or nearly did, then
+   those with a command scored as the owner's voice, then the rest, oldest
+   first; the report counts done and waiting per kind. (The segment's own
+   owner score exists only after transcription.) What `max_segments` or the
+   window leaves over is learned from on the night it is transcribed.
 2. **Executed commands** (`events.jsonl` outcome `executed`) become examples
    of their intent unless a `negative_reaction` / `not_understood` / `denied`
    / `repeat_after_prompt` follows within 30 s.
@@ -211,7 +225,8 @@ learns nothing (transcripts are still cached), `--no-gpu` skips the GPU steps.
 `eval-wake.py` from `repo/.venv-train`) harvests wake material from the
 transcripts: an owner-voiced segment that **starts** with the name gives its
 first 1.5 s as a positive (`<samples>/auto-positives/`, every 5th to
-`auto-holdout/`, never trained on); speech that never names Jessica, cut to
+`auto-holdout/`, never trained on), unless the detector stayed silent (below);
+speech that never names Jessica, cut to
 12 s, becomes a negative (`auto-negatives/`, `negatives_per_night`, oldest
 dropped past `negatives_cap`). With `min_new_positives` new positives, ≥ 1 h
 of window left and the GPU free, a candidate is trained on curated + auto
@@ -221,6 +236,25 @@ the held-out positives (`auto-holdout/` + `live-positives/`, at least
 no worse on both and better on one; the old one stays as
 `jessica.onnx.bak-<day>` and only `blazend-wake` restarts. The report lists
 both scores.
+
+The report also counts the segments that name Jessica by what the detector did:
+fired, rejected (per reason), or nothing (`mentions`; `unlogged` = recorded
+before the first wake row). An **owner-voiced** one the detector did not fire
+on is a missed wake, or a transcript that is wrong: it is never trained on by
+itself. The run lists it in `learning/wake-candidates.jsonl` (clip reference,
+no text) and the report says how many wait. The owner listens to the clip under
+`heard/` and decides:
+
+```bash
+L="python -m blazend.domains.ai_orchestrator.adapters.rpi5.learning"
+$L --wake-candidates                                  # list
+$L --confirm-wake 2026-12-22/181500-000000.flac       # name at the start
+$L --confirm-wake 2026-12-22/181500-000000.flac@3.5   # name starts at 3.5 s
+$L --reject-wake 2026-12-22/181500-000000.flac
+```
+
+A confirmed clip joins `auto-positives/` / `auto-holdout/`. Candidates expire
+with their recording (`listen.retention_days`).
 
 `nightly.morning_summary:` (phase 5) — the report's one-sentence summary
 (`summary` / `summary_en` in `reports/<day>.json`, numbers spelled out with
@@ -492,7 +526,7 @@ outranks the radio.
   length in seconds. Env override: `BLAZEN_CAPTURE_S`.
 - `BLAZEN_WAKE_THRESHOLD` (unit env, default `0.8`) — the wake score threshold,
   overridable per site in `blazen.env` (2026-08-27). Rooms/mics differ; the
-  detector logs `wake near-miss` at info for scores in `[0.6·thr, thr)`, so a
+  detector logs `wake near-miss` at info (and in `learning/events.jsonl`) for scores in `[0.6·thr, thr)`, so a
   real "dżesika" landing under the threshold is visible in the journal and the
   site value can be calibrated from evidence instead of guessed.
 - `wake-word.yaml require_wake` / `conversation_window_s` — wake gating: each

@@ -37,12 +37,22 @@ from typing import Any
 from blazend.domains.ai_orchestrator.adapters.rpi5.assistant.command_index import (
     IntentMatcher,
 )
-from blazend.domains.ai_orchestrator.adapters.rpi5.assistant.wake import strip_wake
+from blazend.domains.ai_orchestrator.adapters.rpi5.assistant.wake import (
+    is_wake_fuzzy,
+    strip_wake,
+)
+from blazend.domains.ai_orchestrator.adapters.rpi5.learning.heard import (
+    jsonl as _jsonl,
+)
+from blazend.domains.ai_orchestrator.adapters.rpi5.learning.heard import (
+    owner_voiced,
+)
+from blazend.domains.ai_orchestrator.adapters.rpi5.learning.heard import (
+    parse_ts as _ts,
+)
 from blazend.domains.ai_orchestrator.adapters.rpi5.learning.self_improve import (
     Example,
     ReviewResult,
-    _jsonl,
-    _ts,
     learnable,
 )
 
@@ -143,13 +153,31 @@ def shareable_turns(turns: Sequence[Turn], verdicts: Sequence[ReviewResult]
 DIGEST_SYSTEM = (
     "Jesteś lokalnym analitykiem domowej asystentki Dżesiki. Dostajesz transkrypcje "
     "tego, co mówił właściciel w domu w ciągu dnia (nie tylko do Dżesiki). Odpowiedz "
-    "WYŁĄCZNIE jednym obiektem JSON: {\"tematy\": [\"…\"], \"niespelnione\": [\"…\"], "
-    "\"propozycje\": [\"…\"]}. tematy = o czym była mowa, 2–5 słów każdy, ogólnie; "
-    "niespelnione = prośby lub pytania do asystentki, które zostały bez odpowiedzi, "
-    "opisane ogólnie; propozycje = co Dżesika mogłaby umieć, żeby pomóc. NIGDY nie "
+    "WYŁĄCZNIE jednym obiektem JSON: {\"tematy\": [\"…\"], \"propozycje\": [\"…\"]}. "
+    "tematy = o czym była mowa, 2–5 słów każdy, ogólnie; "
+    "propozycje = co Dżesika mogłaby umieć, żeby pomóc. NIGDY nie "
     "cytuj wypowiedzi, nie podawaj imion, adresów, liczb ani szczegółów prywatnych — "
     "tylko ogólne opisy. Najwyżej 8 pozycji na listę."
 )
+
+# Asked separately, over the addressed segments only: from the whole day the
+# model listed questions of a recorded lecture as "unmet requests" (2026-12-22).
+UNMET_SYSTEM = (
+    "Jesteś lokalnym analitykiem domowej asystentki Dżesiki. Dostajesz wypowiedzi "
+    "właściciela, w których padło jej imię albo które padły tuż po jej odpowiedzi, i po "
+    "których nie wykonała polecenia. Odpowiedz WYŁĄCZNIE jednym obiektem JSON: "
+    "{\"niespelnione\": [\"…\"]}. niespelnione = prośby i pytania skierowane DO DŻESIKI, "
+    "opisane ogólnie. Pomiń rozmowę między ludźmi, mówienie o Dżesice do kogoś innego "
+    "oraz pytania z nagrania, wykładu, radia lub telewizji. Gdy nie ma pewności, że "
+    "ktoś mówił do Dżesiki, pomiń; pusta lista jest dobrą odpowiedzią. NIGDY nie cytuj "
+    "wypowiedzi, nie podawaj imion, adresów, liczb ani szczegółów prywatnych — tylko "
+    "ogólne opisy. Najwyżej 8 pozycji."
+)
+
+# After Jessica spoke, an utterance without her name still counts as said to her.
+FOLLOWUP_WINDOW_S = 30.0
+# An executed command this soon after the words is their answer.
+_ANSWERED_S = 20.0
 
 _WORDS = re.compile(r"\w+", re.UNICODE)
 
@@ -189,53 +217,88 @@ def _parse_obj(reply: str) -> dict[str, Any] | None:
     return d if isinstance(d, dict) else None
 
 
+def addressed_unmet(transcripts: Sequence[dict[str, Any]], turns: Sequence[Turn],
+                    owner_sim: float) -> list[str]:
+    """Owner-voiced utterances put to Jessica that no command answered: they
+    name her, or start within ``FOLLOWUP_WINDOW_S`` of her last turn on this
+    node while nothing was playing."""
+    here = [(t, turn.outcome) for turn in turns
+            if turn.node == "paul" and turn.outcome != "foreign" and (t := _ts(turn.ts)) is not None]
+    out = []
+    for r in transcripts:
+        text = str(r.get("text") or "").strip()
+        end = _ts(r.get("ts"))
+        if not text or not owner_voiced(r, owner_sim):
+            continue
+        # `ts` is the end of the segment; the window counts to its start.
+        gaps = [] if end is None else [
+            ((end - t).total_seconds(), outcome) for t, outcome in here]
+        dur = float(r.get("dur") or 0.0)
+        if not is_wake_fuzzy(text) and (r.get("playing") or not any(
+                0 <= g - dur <= FOLLOWUP_WINDOW_S for g, _ in gaps)):
+            continue
+        if any(o in ("executed", "chat", "confirmed", "corrected")
+               and -_ANSWERED_S <= g <= dur for g, o in gaps):
+            continue
+        out.append(text)
+    return out
+
+
+def _batches(texts: Sequence[str], chars: int) -> list[list[str]]:
+    out: list[list[str]] = [[]]
+    size = 0
+    for t in texts:
+        if size + len(t) > chars and out[-1]:
+            out.append([])
+            size = 0
+        out[-1].append(t)
+        size += len(t) + 1
+    return out
+
+
 def local_digest(transcripts: Sequence[dict[str, Any]], *, chat: ChatFn | None,
                  owner_sim: float, day: str, search_heard: Callable[[str], int] | None = None,
                  batch_chars: int = 6000, max_batches: int = 20,
-                 stop: Callable[[], bool] = lambda: False) -> dict[str, Any]:
-    # The night's transcripts carry the speaker-ID score as `speaker_sim` (asr /
-    # self_improve). A segment without a score is NOT the owner — until
-    # 2026-12-23 this read a key that never exists, so a podcast counted as the
-    # owner's speech (3292 "owner" segments vs 197 real ones).
-    def _sim(r: dict[str, Any]) -> float | None:
-        s = r.get("speaker_sim")
-        return float(s) if isinstance(s, (int, float)) else None
-
+                 stop: Callable[[], bool] = lambda: False,
+                 turns: Sequence[Turn] = ()) -> dict[str, Any]:
+    """Topics and ideas from everything the owner said; unmet requests only from
+    what was put to Jessica (:func:`addressed_unmet`)."""
     owner = [str(r.get("text") or "").strip() for r in transcripts
-             if str(r.get("text") or "").strip()
-             and (sim := _sim(r)) is not None and sim >= owner_sim]
-    digest: dict[str, Any] = {"day": day, "owner_segments": len(owner), "batches": 0,
+             if str(r.get("text") or "").strip() and owner_voiced(r, owner_sim)]
+    addressed = addressed_unmet(transcripts, turns, owner_sim)
+    digest: dict[str, Any] = {"day": day, "owner_segments": len(owner),
+                              "addressed_segments": len(addressed), "batches": 0,
                               "topics": [], "unmet": [], "local_proposals": [], "engine": ""}
     if not owner or chat is None:
         if chat is None and owner:
             digest["note"] = "brak lokalnego LLM — digest pominięty"
         return digest
-    batches: list[list[str]] = [[]]
-    size = 0
-    for t in owner:
-        if size + len(t) > batch_chars and batches[-1]:
-            batches.append([])
-            size = 0
-        batches[-1].append(t)
-        size += len(t) + 1
     topics: Counter[str] = Counter()
     unmet: list[str] = []
     props: list[str] = []
-    for b in batches[:max_batches]:
-        if stop():
-            break
+
+    def ask(b: list[str], system: str) -> dict[str, Any] | None:
         try:
-            d = _parse_obj(chat("Transkrypcje:\n" + "\n".join(f"- {t}" for t in b),
-                                DIGEST_SYSTEM))
+            d = _parse_obj(chat("Transkrypcje:\n" + "\n".join(f"- {t}" for t in b), system))
         except Exception as exc:  # noqa: BLE001 — local LLM down: report, go on
             log.warning("digest LLM failed: %s", exc)
-            continue
+            return None
         digest["batches"] += 1
+        return d
+
+    # The few addressed ones first: they must not wait behind a long day.
+    for b in _batches(addressed, batch_chars)[:max_batches] if addressed else []:
+        if stop():
+            break
+        unmet += scrub((ask(b, UNMET_SYSTEM) or {}).get("niespelnione") or [], b)
+    for b in _batches(owner, batch_chars)[:max_batches]:
+        if stop():
+            break
+        d = ask(b, DIGEST_SYSTEM)
         if not d:
             continue
         for t in scrub(d.get("tematy") or [], b):
             topics[t.lower()] += 1
-        unmet += scrub(d.get("niespelnione") or [], b)
         props += scrub(d.get("propozycje") or [], b)
     top = topics.most_common(12)
     digest["topics"] = [{"topic": t, "batches": n,
@@ -644,9 +707,12 @@ def review_day(*, learn: Path, day: str, since: Any, remote: dict[str, list[dict
                transcripts: Sequence[dict[str, Any]], verdicts: Sequence[ReviewResult],
                report: dict[str, Any], deps: DayReviewDeps, ccfg: ClaudeCfg,
                owner_sim: float, allowed: set[str],
-               stop: Callable[[], bool] = lambda: False) -> tuple[dict[str, Any], ClaudeOutcome,
-                                                                 dict[str, Any] | None]:
-    """Digest (local) → Claude (last) → RAG tuning. Returns (digest, outcome, rag)."""
+               stop: Callable[[], bool] = lambda: False,
+               on_digest: Callable[[dict[str, Any]], None] = lambda d: None,
+               ) -> tuple[dict[str, Any], ClaudeOutcome, dict[str, Any] | None]:
+    """Digest (local) → Claude (last) → RAG tuning. Returns (digest, outcome, rag).
+    ``on_digest`` gets the digest as soon as it exists, so a failure in a later
+    step cannot lose it from the night report."""
     k = deps.knowledge
 
     def search_heard(topic: str) -> int:
@@ -659,7 +725,9 @@ def review_day(*, learn: Path, day: str, since: Any, remote: dict[str, list[dict
         return len({Path(h.path).parent.name for h in hits} - {day})
 
     digest = local_digest(transcripts, chat=deps.local_chat, owner_sim=owner_sim, day=day,
-                          search_heard=search_heard if k is not None else None, stop=stop)
+                          search_heard=search_heard if k is not None else None, stop=stop,
+                          turns=load_history(learn, None, {}))
+    on_digest(digest)
     (learn / "digest").mkdir(parents=True, exist_ok=True)
     (learn / "digest" / f"{day}.json").write_text(
         json.dumps(digest, ensure_ascii=False, indent=1), encoding="utf-8")

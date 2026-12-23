@@ -43,6 +43,7 @@ commands:
 # Nightly self-improvement (2026-12-21) — blazend-self-improve.timer, 02:00:
 #   python -m blazend.domains.ai_orchestrator.adapters.rpi5.learning
 # 1) transcribes new heard/ segments with the big whisper + owner-voice score,
+#    those near a wake decision or an owner's command first,
 # 2) takes every executed command (no bad reaction within 30 s) as an example,
 # 3) asks the LLM about every not-understood turn and every owner "Dżesika, …"
 #    that got no reaction; an answer counts only if its command sentence passes
@@ -63,6 +64,7 @@ nightly:
     min_logprob: -1.0       # less certain transcripts are not reviewed
   max_segments: 4000        # per run; the rest waits for the next night
   owner_sim: 0.45           # speaker-ID similarity that counts as the owner
+                            # (the only definition: report, digest, wake material)
   examples_per_intent: 60   # learned examples kept per intent (newest)
   review_limit: 200         # LLM reviews per run
   lexicon_cap: 200
@@ -90,7 +92,8 @@ nightly:
   # Wake word from the heard material (dev rig only: needs the repo's
   # scripts/train-wake.py + .venv-train). Owner "Dżesika, …" openings become
   # positives (every 5th held out, never trained), speech that never names
-  # Jessica becomes negatives. A retrain needs min_new_positives new ones and
+  # Jessica becomes negatives. An opening the detector did not fire on waits
+  # for the owner instead (`--wake-candidates`). A retrain needs min_new_positives new ones and
   # >= 1 h of window left; the candidate replaces `model` only if, at
   # `threshold` on held-out data, it fires no more per hour AND misses no more
   # positives, and is better on one (old model kept as .bak-<day>, only

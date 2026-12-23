@@ -10,6 +10,8 @@ hermetic. The seams mocked here are exactly the ones the units degrade through.
 from __future__ import annotations
 
 import asyncio
+import json
+from datetime import datetime
 from pathlib import Path
 
 import pytest
@@ -713,3 +715,60 @@ class _NoopThread:
 
     def start(self) -> None:
         pass
+
+
+def _wake_rows(tmp_path):
+    f = tmp_path / "learning" / "events.jsonl"
+    return [json.loads(x) for x in f.read_text(encoding="utf-8").splitlines()]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("text", "conf", "outcome", "reason"), [
+    ("Dżesika, włącz dwójkę", 0.9, "wake_fired", "command"),
+    ("Rosja nadal zwiększa eksport złota do Chin, które stały się rynkiem.", 0.9,
+     "wake_rejected", "no_wake_word"),
+    ("Kraków Kraków Kraków Kraków Kraków", 0.47, "wake_rejected", "hallucination"),
+    ("Dżesika, włącz dwójkę", 0.1, "wake_rejected", "low_confidence"),
+    ("", 0.0, "wake_rejected", "no_words"),
+])
+async def test_every_wake_decision_is_a_learning_event(
+        monkeypatch, tmp_path, text, conf, outcome, reason):
+    """2026-12-24: the nightly job joins transcripts to these rows. No text in them."""
+    monkeypatch.setenv("BLAZEN_DATA_DIR", str(tmp_path / "data"))
+    await _run_one_wake(monkeypatch, tmp_path, text, conf)
+    rows = _wake_rows(tmp_path)
+    assert [(r["outcome"], r["reason"]) for r in rows] == [(outcome, reason)]
+    assert "text" not in rows[0] and "score" in rows[0]
+    assert datetime.fromisoformat(rows[0]["ts"]).tzinfo is not None
+
+
+@pytest.mark.asyncio
+async def test_near_miss_and_self_speech_are_logged_as_rejections(monkeypatch, tmp_path):
+    import blazend.domains.voice_input.adapters.rpi5.asr.engine as engine
+
+    monkeypatch.setenv("BLAZEN_DATA_DIR", str(tmp_path / "data"))
+    monkeypatch.setattr(engine, "Transcriber", _FakeTranscriber)
+    monkeypatch.setattr(asr_main, "runtime_dir", lambda: tmp_path)
+    (tmp_path / "speaking").touch()
+    subs = [_OneShotSub([
+        Envelope(topic="system.event", source="blazend-wake", ts_ms=3000,
+                 data={"kind": "wake_near_miss", "detail": "0.612"}),
+        Envelope(topic="wake.detected", source="blazend-wake", ts_ms=4000,
+                 data={"model": "jessica", "score": 0.93, "language": "pl"})])]
+
+    async def fake_open_ring(_path, timeout=30.0):  # noqa: ANN001
+        return _FakeRing()
+
+    async def fake_connect(_sock):  # noqa: ANN001
+        if not subs:
+            raise asyncio.CancelledError
+        return subs.pop()
+
+    monkeypatch.setattr(asr_main, "_open_ring", fake_open_ring)
+    monkeypatch.setattr(asr_main, "_connect", fake_connect)
+    pub = FakePublisher(tmp_path / "asr.sock")
+    with pytest.raises(asyncio.CancelledError):
+        await asr_main._real_loop(pub)
+    assert not pub.published  # nothing acts on a near-miss
+    assert [(r["outcome"], r["reason"], r["score"]) for r in _wake_rows(tmp_path)] == [
+        ("wake_rejected", "below_threshold", 0.612), ("wake_rejected", "self_speech", 0.93)]

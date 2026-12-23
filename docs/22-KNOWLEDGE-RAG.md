@@ -242,7 +242,12 @@ steps:
    everything heard (owner voice) in batches and writes
    `learning/digest/<day>.json`: topics (with how many earlier days the `heard`
    index saw them), unmet requests, ideas. No quotes: any entry repeating 5+
-   consecutive words of a transcript is dropped.
+   consecutive words of a transcript is dropped. Unmet requests are asked for
+   separately and only from what was put to Jessica (2026-12-24): owner-voiced,
+   naming her or within 30 s of her last turn with nothing playing, and not
+   followed by an executed command. "Owner voice" is one definition for the
+   report and the digest: a speaker score ≥ `nightly.owner_sim`; unscored is
+   not the owner.
 2. **Claude** (`learning.yaml nightly.claude`) — one **Message Batches**
    request (half price; the batch is deleted right after reading) with the
    day's history of what was said **to** Jessica, the Bocian verdicts, the

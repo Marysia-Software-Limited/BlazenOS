@@ -4,7 +4,9 @@ One run (02:00, ``blazend-self-improve.timer``), each step best-effort:
 
 1. **Transcribe** every new segment of ``<state>/heard/`` (blazend-listen)
    with the big whisper on the GPU and stamp it with the owner-voice
-   similarity → ``heard/<day>/transcripts.jsonl``. Skipped when the GPU is
+   similarity → ``heard/<day>/transcripts.jsonl``. Segments where the wake
+   detector fired or nearly did go first, then those with an owner-voiced
+   command, then the rest, oldest first. Skipped when the GPU is
    busy with something else (a game) — the 3090 is Jessica's only at night.
 2. **Executed commands** (``learning/events.jsonl`` outcome ``executed``) are
    examples of their intent — unless the user reacted badly right after.
@@ -35,7 +37,7 @@ import subprocess
 import urllib.error
 import urllib.request
 from collections import Counter
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -56,12 +58,25 @@ from blazend.domains.ai_orchestrator.adapters.rpi5.assistant.wake import (
     is_wake_fuzzy,
     strip_wake,
 )
+from blazend.domains.ai_orchestrator.adapters.rpi5.learning import wake_candidates
+from blazend.domains.ai_orchestrator.adapters.rpi5.learning.heard import (
+    WakeHistory,
+    night_rows,
+    owner_voiced,
+)
+from blazend.domains.ai_orchestrator.adapters.rpi5.learning.heard import (
+    jsonl as _jsonl,
+)
+from blazend.domains.ai_orchestrator.adapters.rpi5.learning.heard import (
+    parse_ts as _ts,
+)
 from blazend.domains.ai_orchestrator.adapters.rpi5.learning.wake_retrain import (
     WakeCfg,
     WakeReport,
     harvest,
     retrain,
 )
+from blazend.domains.voice_input.adapters.rpi5.asr.wake_log import WAKE_OUTCOMES
 
 log = logging.getLogger(__name__)
 
@@ -206,20 +221,6 @@ def read_audio(path: Path) -> npt.NDArray[np.int16] | None:
     return arr if sr == 16000 else None
 
 
-def _jsonl(path: Path) -> list[dict[str, Any]]:
-    rows: list[dict[str, Any]] = []
-    if not path.is_file():
-        return rows
-    for line in path.read_text(encoding="utf-8").splitlines():
-        try:
-            row = json.loads(line)
-        except ValueError:
-            continue
-        if isinstance(row, dict):
-            rows.append(row)
-    return rows
-
-
 @dataclass
 class TranscribeStats:
     days: int = 0
@@ -229,67 +230,104 @@ class TranscribeStats:
     owner: int = 0
     wake_mentions: int = 0
     skipped_budget: int = 0
+    # by kind (wake | owner | other): transcribed tonight / left for later
+    done: dict[str, int] = field(default_factory=dict)
+    waiting: dict[str, int] = field(default_factory=dict)
 
 
 def _never() -> bool:
     return False
 
 
+_KINDS = ("wake", "owner", "other")  # the order they are transcribed in
+
+
+def pending_segments(heard: Path, history: WakeHistory
+                     ) -> list[tuple[str, Path, dict[str, Any]]]:
+    """(kind, day dir, index row) of every segment without a transcript, the
+    ones most likely to matter first, oldest first within a kind. Before
+    transcription a segment has no speaker score of its own, so ``owner`` comes
+    from the commands logged while it was recorded."""
+    out = []
+    for day in sorted(p for p in heard.iterdir() if p.is_dir()) if heard.is_dir() else []:
+        done = {str(r.get("file")) for r in _jsonl(day / "transcripts.jsonl")}
+        out += [(history.priority(r), day, r) for r in _jsonl(day / "index.jsonl")
+                if str(r.get("file")) not in done]
+    return sorted(out, key=lambda x: _KINDS.index(x[0]))  # stable: time order stays
+
+
+def _sort_transcripts(path: Path) -> None:
+    """Back to time order: the ``heard`` index of the knowledge base reads
+    consecutive lines as one conversation."""
+    rows = _jsonl(path)
+    ordered = sorted(rows, key=lambda r: str(r.get("file")))  # HHMMSS-ffffff
+    if ordered != rows:
+        tmp = path.with_suffix(".tmp")
+        tmp.write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in ordered),
+                       encoding="utf-8")
+        tmp.replace(path)
+
+
 def transcribe_heard(heard: Path, whisper: Transcriber, voice: Voice | None,
-                     cfg: NightlyCfg, stop: Callable[[], bool] = _never) -> TranscribeStats:
-    """Transcribe every not-yet-transcribed segment, oldest day first;
-    ``stop()`` true (the window closed) leaves the rest for the next night."""
+                     cfg: NightlyCfg, stop: Callable[[], bool] = _never, *,
+                     events: Sequence[dict[str, Any]] = (),
+                     now: datetime | None = None) -> TranscribeStats:
+    """Transcribe every not-yet-transcribed segment in the order of
+    :func:`pending_segments`; ``stop()`` true (the window closed) or an
+    exhausted budget leaves the rest for the next night. ``now`` is the run's
+    start: rows stamped with it belong to this night (:func:`night_rows`)."""
     st = TranscribeStats()
     budget = cfg.max_segments
-    for day in sorted(p for p in heard.iterdir() if p.is_dir()) if heard.is_dir() else []:
-        out = day / "transcripts.jsonl"
-        done = {str(r.get("file")) for r in _jsonl(out)}
-        todo = [r for r in _jsonl(day / "index.jsonl") if str(r.get("file")) not in done]
-        if not todo:
-            continue
-        st.days += 1
-        with out.open("a", encoding="utf-8") as fh:
-            for row in todo:
-                if budget <= 0 or stop():
-                    st.skipped_budget += 1
-                    continue
-                pcm = read_audio(day / str(row.get("file")))
-                if pcm is None:
-                    continue
-                budget -= 1
-                try:
-                    text, lp = whisper.transcribe(pcm)
-                except Exception as exc:  # noqa: BLE001 — one bad segment ≠ a lost night
-                    log.warning("whisper failed on %s: %s", row.get("file"), exc)
-                    continue
-                st.segments += 1
-                st.seconds += float(row.get("dur", 0.0) or 0.0)
-                sim = None
-                if text and voice is not None:
-                    sim = voice.similarity(pcm)
-                if text:
-                    st.speech += 1
-                if sim is not None and sim >= cfg.owner_sim:
-                    st.owner += 1
-                if text and is_wake_fuzzy(text):
-                    st.wake_mentions += 1
-                fh.write(json.dumps({
-                    "file": row.get("file"), "ts": row.get("ts"), "text": text,
-                    "logprob": round(lp, 3), "speaker_sim": sim,
-                    "playing": bool(row.get("playing", False)),
-                }, ensure_ascii=False) + "\n")
+    stamp = (now or datetime.now().astimezone()).isoformat()
+    todo = pending_segments(heard, WakeHistory(events, cfg.owner_sim))
+    st.days = len({day for _, day, _ in todo})
+    done: Counter[str] = Counter()
+    waiting: Counter[str] = Counter()
+    touched: set[Path] = set()
+    try:
+        for kind, day, row in todo:
+            if budget <= 0 or stop():
+                st.skipped_budget += 1
+                waiting[kind] += 1
+                continue
+            pcm = read_audio(day / str(row.get("file")))
+            if pcm is None:
+                continue
+            budget -= 1
+            try:
+                text, lp = whisper.transcribe(pcm)
+            except Exception as exc:  # noqa: BLE001 — one bad segment ≠ a lost night
+                log.warning("whisper failed on %s: %s", row.get("file"), exc)
+                continue
+            st.segments += 1
+            done[kind] += 1
+            st.seconds += float(row.get("dur", 0.0) or 0.0)
+            sim = None
+            if text and voice is not None:
+                sim = voice.similarity(pcm)
+            new = {
+                "file": row.get("file"), "ts": row.get("ts"), "dur": row.get("dur"),
+                "text": text, "logprob": round(lp, 3), "speaker_sim": sim,
+                "playing": bool(row.get("playing", False)), "transcribed_at": stamp,
+            }
+            if text:
+                st.speech += 1
+            if owner_voiced(new, cfg.owner_sim):
+                st.owner += 1
+            if text and is_wake_fuzzy(text):
+                st.wake_mentions += 1
+            out = day / "transcripts.jsonl"
+            with out.open("a", encoding="utf-8") as fh:
+                fh.write(json.dumps(new, ensure_ascii=False) + "\n")
+            touched.add(out)
+    finally:
+        for out in touched:
+            _sort_transcripts(out)
+    st.done, st.waiting = dict(done), dict(waiting)
     return st
 
 
 # -- step 2/3: what to learn -----------------------------------------------------
-
-
-def _ts(value: Any) -> datetime | None:
-    try:
-        t = datetime.fromisoformat(str(value))
-    except ValueError:
-        return None
-    return t if t.tzinfo is not None else t.astimezone()
 
 
 @dataclass(frozen=True)
@@ -343,20 +381,24 @@ class ReviewItem:
 
 
 def review_items(events: list[dict[str, Any]], transcripts: list[dict[str, Any]],
-                 cfg: NightlyCfg) -> list[ReviewItem]:
+                 cfg: NightlyCfg,
+                 all_events: list[dict[str, Any]] | None = None) -> list[ReviewItem]:
     """Misses worth a second look: not-understood turns + owner-voiced heard
-    segments that name Jessica with no reaction around them."""
+    segments that name Jessica with no reaction around them. A segment left
+    over from an earlier night had its reaction before ``events`` begin, so
+    ``all_events`` (default: ``events``) is searched for it. A wake decision
+    alone is not a reaction."""
     items: list[ReviewItem] = []
     for e in events:
         if e.get("outcome") == "not_understood":
             t = strip_wake(str(e.get("text", "")))
             if t and learnable(t):
                 items.append(ReviewItem(t, "not_understood", str(e.get("ts", ""))))
-    reacted = [t for t in (_ts(e.get("ts")) for e in events) if t is not None]
+    reacted = [t for t in (_ts(e.get("ts")) for e in (all_events or events)
+                           if e.get("outcome") not in WAKE_OUTCOMES) if t is not None]
     for r in transcripts:
         text = str(r.get("text", ""))
-        sim = r.get("speaker_sim")
-        if not text or not is_wake(text) or sim is None or float(sim) < cfg.owner_sim:
+        if not text or not is_wake(text) or not owner_voiced(r, cfg.owner_sim):
             continue
         if float(r.get("logprob", -10.0)) < cfg.whisper_min_logprob:
             continue
@@ -544,6 +586,26 @@ def rebuild_index(base: Path, seed: dict[str, Any], learned: Path, embedder: Emb
     return len(pairs)
 
 
+# -- the name in the transcripts vs the detector ------------------------------------
+
+
+def mention_outcomes(transcripts: Iterable[dict[str, Any]],
+                     history: WakeHistory) -> dict[str, Any]:
+    """Segments that name Jessica, by what the detector did: ``fired``,
+    ``rejected`` (per reason), ``none`` (silent: a miss, or talk about her) and
+    ``unlogged`` (recorded before wake decisions were logged)."""
+    out: dict[str, Any] = {"fired": 0, "rejected": {}, "none": 0, "unlogged": 0}
+    for r in transcripts:
+        if not is_wake_fuzzy(str(r.get("text") or "")):
+            continue
+        outcome, reason = history.outcome(r)
+        if outcome == "rejected":
+            out["rejected"][reason] = out["rejected"].get(reason, 0) + 1
+        else:
+            out[outcome] += 1
+    return out
+
+
 # -- step 5: report ---------------------------------------------------------------
 
 
@@ -567,6 +629,17 @@ def _pl_noun(n: int) -> str:
     return "nowe sformułowania" if _pl_few(n) else "nowych sformułowań"
 
 
+_KIND_PL = {"wake": "przy wybudzeniu", "owner": "przy poleceniu właściciela", "other": "inne"}
+
+
+def _kinds_pl(t: TranscribeStats) -> list[str]:
+    def say(counts: dict[str, int]) -> str:
+        return ", ".join(f"{_KIND_PL[k]}: {counts.get(k, 0)}" for k in _KINDS)
+
+    return ([f"- kolejność — przepisane {say(t.done)}"] if t.done else []) + (
+        [f"- czekają — {say(t.waiting)}"] if t.waiting else [])
+
+
 @dataclass
 class Report:
     day: str
@@ -582,6 +655,10 @@ class Report:
     notes: list[str] = field(default_factory=list)
     dry_run: bool = False
     wake: WakeReport | None = None
+    # 2026-12-24: the name in tonight's transcripts vs the detector's decisions,
+    # and the missed wakes that wait for the owner (wake_candidates)
+    mentions: dict[str, Any] | None = None
+    wake_candidates: dict[str, int] | None = None
     # 2026-12-22: local digest of everything heard, the Claude step, RAG tuning
     digest: dict[str, Any] | None = None
     claude: dict[str, Any] | None = None
@@ -635,6 +712,7 @@ class Report:
             "added": self.added, "lexicon_added": self.lexicon_added,
             "index_size": self.index_size, "notes": self.notes,
             "wake": vars(self.wake) if self.wake else None,
+            "mentions": self.mentions, "wake_candidates": self.wake_candidates,
             "digest": self.digest, "claude": self.claude, "rag": self.rag,
             "spend": self.spend,
             "summary": self.summary_pl(),
@@ -651,6 +729,7 @@ class Report:
             f"- przepisane segmenty: {t.segments} ({t.seconds / 3600:.1f} h), z mową: {t.speech}, "
             f"głos właściciela: {t.owner}, wzmianki „Dżesika”: {t.wake_mentions}"
             + (f", pominięte (limit): {t.skipped_budget}" if t.skipped_budget else ""),
+            *_kinds_pl(t),
             "", "## Rozmowy z Dżesiką",
             "- " + (", ".join(f"{k}: {v}" for k, v in sorted(self.outcomes.items())) or "brak"),
             f"- wykonane polecenia jako przykłady: {self.executed_examples}", "",
@@ -668,6 +747,19 @@ class Report:
             lines.append("- brak nowych przykładów")
         lines += [f"- leksykon: +{self.lexicon_added}",
                   f"- indeks poleceń: {self.index_size} przykładów"]
+        if self.mentions is not None:
+            m = self.mentions
+            rejected = ", ".join(f"{k}: {v}" for k, v in sorted(m["rejected"].items()))
+            lines += ["", "## Wzmianki „Dżesika” a detektor",
+                      f"- zadziałał: {m['fired']}, odrzucone: {sum(m['rejected'].values())}"
+                      + (f" ({rejected})" if rejected else "")
+                      + f", bez reakcji detektora: {m['none']}"
+                      + (f", sprzed zapisu decyzji: {m['unlogged']}" if m["unlogged"] else "")]
+        if self.wake_candidates is not None:
+            wc = self.wake_candidates
+            lines.append(f"- przegapione wybudzenia czekające na potwierdzenie właściciela: "
+                         f"{wc['waiting']} (nowe: {wc['new']})"
+                         + ("; lista: … learning --wake-candidates" if wc["waiting"] else ""))
         if self.wake is not None:
             w = self.wake
             lines += ["", "## Słowo „Dżesika” (wake)",
@@ -685,8 +777,10 @@ class Report:
                       f"paczek LLM: {d.get('batches', 0)}"]
             for t in d.get("topics") or []:
                 earlier = t.get("earlier_days")
-                lines.append(f"- temat: {t.get('topic')}"
-                             + (f" (wcześniej w {earlier} dniach)" if earlier else ""))
+                lines.append(f"- temat: {t.get('topic')} (paczek: {t.get('batches', 0)}"
+                             + (f", wcześniej w {earlier} dniach" if earlier else "") + ")")
+            lines.append(f"- wypowiedzi do Dżesiki bez wykonanego polecenia: "
+                         f"{d.get('addressed_segments', 0)}")
             lines += [f"- bez odpowiedzi: {u}" for u in d.get("unmet") or []]
             lines += [f"- pomysł lokalny: {u}" for u in d.get("local_proposals") or []]
         if self.claude is not None:
@@ -794,30 +888,38 @@ def run(state: Path, cfg: NightlyCfg, deps: Deps, now: datetime, *,
         mstate = json.loads(marker.read_text(encoding="utf-8"))
     since = _ts(mstate.get("last_run")) if mstate.get("last_run") else None
 
+    all_events = _jsonl(learn / "events.jsonl")
+    history = WakeHistory(all_events, cfg.owner_sim)
+
     # 1. transcribe
     if deps.whisper is not None:
-        rep.transcribe = transcribe_heard(heard, deps.whisper, deps.voice, cfg, stop)
+        rep.transcribe = transcribe_heard(heard, deps.whisper, deps.voice, cfg, stop,
+                                          events=all_events, now=now)
         if rep.transcribe.skipped_budget:
             rep.notes.append(f"{rep.transcribe.skipped_budget} segmentów czeka na kolejną noc")
     else:
         rep.notes.append("transkrypcja pominięta (GPU zajęte albo whisper niedostępny)")
-    transcripts = []
-    seg_rows: list[tuple[Path, dict[str, Any]]] = []
-    for d in sorted(heard.glob("*/transcripts.jsonl")) if heard.is_dir() else []:
-        for r in _jsonl(d):
-            t = _ts(r.get("ts"))
-            if since is None or (t is not None and t > since):
-                transcripts.append(r)
-                seg_rows.append((d.parent / str(r.get("file")), r))
+        rep.transcribe.waiting = dict(Counter(k for k, _, _ in pending_segments(heard, history)))
+    seg_rows = night_rows(heard, since)
+    transcripts = [r for _, r in seg_rows]
+    # The same rows and the same definition as the digest: the report must not
+    # show two different numbers of owner segments.
+    rep.transcribe.owner = sum(owner_voiced(r, cfg.owner_sim) for r in transcripts)
+    rep.transcribe.wake_mentions = sum(
+        is_wake_fuzzy(str(r.get("text") or "")) for r in transcripts)
+    rep.mentions = mention_outcomes(transcripts, history)
 
     # 2. executed commands
-    events = events_since(learn / "events.jsonl", since)
+    events = [e for e in events_since(learn / "events.jsonl", since)
+              if e.get("outcome") not in WAKE_OUTCOMES]
     rep.outcomes = dict(Counter(str(e.get("outcome", "?")) for e in events))
     allowed = set((deps.seed.get("intents") or {}).keys())
     new = executed_examples(events, allowed)
     # Other nodes' turns (jessica-ts pushes to learning/remote-<node>/,
     # 2026-12-21) — same intents, same rules; by offset, they arrive late.
     remote, offsets = remote_events(learn, mstate.get("remote_offsets", {}))
+    remote = {node: [e for e in rows if e.get("outcome") not in WAKE_OUTCOMES]
+              for node, rows in remote.items()}
     for node, rows in remote.items():
         if rows:
             rep.notes.append(f"{node}: {len(rows)} zdarzeń " + ", ".join(
@@ -827,7 +929,7 @@ def run(state: Path, cfg: NightlyCfg, deps: Deps, now: datetime, *,
     rep.executed_examples = len(new)
 
     # 3. review
-    items = review_items(events, transcripts, cfg)
+    items = review_items(events, transcripts, cfg, all_events)
     for rows in remote.values():
         items += [i for i in review_items(rows, [], cfg)
                   if i.text.lower() not in {x.text.lower() for x in items}]
@@ -844,6 +946,10 @@ def run(state: Path, cfg: NightlyCfg, deps: Deps, now: datetime, *,
     examples_path = learn / "command-examples.jsonl"
     lexicon_path = learn / "lexicon-boost.yaml"
     seed_texts = {(i, t.strip().lower()) for i, t in load_examples(deps.seed, None)}
+    missed = wake_candidates.find(seg_rows, history, owner_sim=cfg.owner_sim,
+                                  min_logprob=cfg.whisper_min_logprob)
+    rep.wake_candidates = {"new": wake_candidates.add(learn, missed, dry_run=dry_run),
+                           "waiting": len(wake_candidates.waiting(learn, heard))}
     if not dry_run:
         snapshot(learn, day, [examples_path, lexicon_path])
         added = merge_examples(examples_path, new, seed_texts, cfg.examples_per_intent, now)
@@ -857,7 +963,8 @@ def run(state: Path, cfg: NightlyCfg, deps: Deps, now: datetime, *,
             rep.index_size = len(load_examples(deps.seed, examples_path))
         if deps.wake is not None and deps.wake.enabled:
             rep.wake = harvest(seg_rows, read_audio, deps.wake, cfg.owner_sim,
-                               cfg.whisper_min_logprob)
+                               cfg.whisper_min_logprob,
+                               unconfirmed={c["clip"] for c in missed})
             if gpu_ok:
                 wr = retrain(deps.wake, day, enough_time=enough_time)
                 wr.new_positives, wr.new_holdout, wr.new_negatives = (

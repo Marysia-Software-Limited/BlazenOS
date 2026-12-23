@@ -25,6 +25,12 @@ import numpy as np
 
 from blazend.config import load
 from blazend.domains.context.adapters.rpi5.memory import data_dir
+from blazend.domains.voice_input.adapters.rpi5.asr.wake_log import (
+    BELOW_THRESHOLD,
+    WAKE_FIRED,
+    WAKE_REJECTED,
+    record_wake,
+)
 from blazend.domains.voice_input.adapters.rpi5.audio import RingReader
 from blazend.events import Envelope, system_event
 from blazend.ipc import Publisher, Subscriber, runtime_dir
@@ -145,6 +151,19 @@ async def _publish_false_wake(pub: Publisher, message: str) -> None:
             data={"code": "asr.false_wake", "message": message},
         )
     )
+
+
+def _log_wake(env: Envelope, ring: RingReader, outcome: str, reason: str,
+              speaker: dict[str, float | bool] | None = None) -> None:
+    """One learning event per wake decision (see :mod:`wake_log`), timed by the
+    detection's place in the ring, not by when the verdict came."""
+    raw = env.data.get("score") if env.topic == "wake.detected" else env.data.get("detail")
+    try:
+        score = None if raw is None else float(raw)
+    except (TypeError, ValueError):
+        score = None
+    age = ring.write_pos / ring.sample_rate - int(env.ts_ms) / 1000
+    record_wake(outcome, reason, score=score, age_s=age, speaker=speaker)
 
 
 def _write_wav(pcm: np.typing.ArrayLike, sample_rate: int, path: Path) -> None:
@@ -461,6 +480,7 @@ class _WakeVerdict:
     speaker: dict[str, float | bool] = field(default_factory=dict)
     message: str = ""  # error-envelope message
     reason: str = ""  # "low_conf" feeds the repeat-to-learn chain
+    why: str = ""  # rejection reason for the wake log
     harvest: str = ""  # wake-negative kind to keep the audio as ("" = none)
 
 
@@ -554,7 +574,7 @@ def _judge_wake_window(
     text = result.text
     if not text:
         return _WakeVerdict("no_text", message="no speech recognised",
-                            harvest="notext")
+                            harvest="notext", why="no_words")
     has_wake = _wake_like(text)
     loop = _looks_hallucinated(text)
     if loop and has_wake and cfg.verify_wake_word:
@@ -571,11 +591,12 @@ def _judge_wake_window(
             log.info("asr: false wake — hallucination without wake word %r",
                      text[:60])
             return _WakeVerdict("false_wake", text=text, harvest="notext",
-                                message="hallucination without wake word")
+                                message="hallucination without wake word",
+                                why="hallucination")
         # The window holds a REAL wake word: ask again, no harvest.
         log.info("asr: hallucinated transcript dropped %r", text[:80])
         return _WakeVerdict("no_text", text=text, has_wake=has_wake,
-                            message="hallucinated transcript")
+                            message="hallucinated transcript", why="hallucination")
     words = len(re.findall(r"\w+", text))
     sim = _speaker_sim(speaker_id, pcm)
     strict_owner = None if sim is None else sim >= cfg.speaker_thr
@@ -602,7 +623,7 @@ def _judge_wake_window(
                  "" if owner is True else ", not the owner", text[:60])
         return _WakeVerdict("false_wake", text=text, speaker=sp,
                             harvest="speech",
-                            message="speech without wake word")
+                            message="speech without wake word", why="no_wake_word")
     floor = cfg.min_final_conf_wake if has_wake else cfg.min_final_conf
     if result.confidence < floor:
         if cfg.enabled and not has_wake and owner is False:
@@ -610,7 +631,8 @@ def _judge_wake_window(
                      "owner: %r (conf=%.2f)", text[:60], result.confidence)
             return _WakeVerdict("false_wake", text=text, speaker=sp,
                                 harvest="speech",
-                                message="low-confidence speech without wake word")
+                                message="low-confidence speech without wake word",
+                                why="no_wake_word")
         # Whisper this unsure is decoding noise, not a command — observed
         # garbage sat at 0.31-0.49 while real commands score 0.6+. Acting
         # on it is how "Kraków ×3" (conf 0.47) started a radio in a silent
@@ -618,7 +640,7 @@ def _judge_wake_window(
         log.info("asr: final below min conf %.2f dropped %r (conf=%.2f)",
                  floor, text[:60], result.confidence)
         return _WakeVerdict("no_text", text=text, has_wake=has_wake,
-                            speaker=sp, reason="low_conf",
+                            speaker=sp, reason="low_conf", why="low_confidence",
                             message="transcript below confidence floor")
     if has_wake and result.confidence < cfg.min_final_conf:
         log.info("asr: low-conf transcript kept — wake word present (conf=%.2f)",
@@ -875,6 +897,14 @@ async def _real_loop(pub: Publisher) -> None:
             env = await asyncio.wait_for(sub.next(), timeout=0.2)
         except TimeoutError:
             got_frame = False  # just a poll tick
+        if env is not None and (env.topic, env.data.get("kind")) == (
+                "system.event", "wake_near_miss"):
+            _log_wake(env, ring, WAKE_REJECTED, BELOW_THRESHOLD)
+        if env is not None and env.topic == "wake.detected" and any(
+                m.exists() for m in (followup_marker, followup_hot_marker, enroll_marker,
+                                     stopcheck_marker, memo_marker)):
+            # Another capture is due now; the branches below drop this wake.
+            _log_wake(env, ring, WAKE_REJECTED, "other_capture")
         if followup_marker.exists() or followup_hot_marker.exists():
             # HOT variant (2026-09-08): the LLM reply awaits an answer — the
             # user IS about to speak, so capture more sensitively: longer
@@ -938,6 +968,7 @@ async def _real_loop(pub: Publisher) -> None:
         # voice control of a playing stream still works.
         if (rt / "speaking").exists():
             log.info("asr: ignoring wake during self-speech (TTS echo)")
+            _log_wake(env, ring, WAKE_REJECTED, "self_speech")
             continue
         wake_pos = int(env.ts_ms) * ring.sample_rate // 1000
         # Skip stale wakes (ASR backed up under a burst): if the window start is
@@ -945,6 +976,7 @@ async def _real_loop(pub: Publisher) -> None:
         pre = 2 * ring.sample_rate  # a bit before the reported wake position
         if ring.write_pos - (wake_pos - pre) > ring.capacity:
             log.warning("asr: dropping stale wake (ring overwritten; backlog)")
+            _log_wake(env, ring, WAKE_REJECTED, "stale")
             continue
         # Wait for the command to be spoken after the wake word, then read from
         # just-before-wake up to the CURRENT write head — so the window contains
@@ -983,6 +1015,7 @@ async def _real_loop(pub: Publisher) -> None:
             # then rode the chat fallback into an LLM greeting. Say so
             # instead — the orchestrator prompts "Słucham?" on this code.
             log.info("asr: no command after wake — prompting instead of transcribing")
+            _log_wake(env, ring, WAKE_FIRED, "no_command")  # she answers "Słucham?"
             # Keep the audio: it holds whatever fired the wake model (a real
             # bare "Dżesika" or a room transient) — evidence for the retrain
             # screening, which until now had none for this case.
@@ -997,6 +1030,7 @@ async def _real_loop(pub: Publisher) -> None:
             )
             continue
         if len(pcm) < ring.sample_rate // 2:  # < 0.5 s captured — nothing to do
+            _log_wake(env, ring, WAKE_REJECTED, "too_short")
             continue
         # Capture level: gate on the PEAK over ~200 ms frames, not the whole-window
         # average. A short command ("ciszej"/"stop"/"inny") is ~0.4 s of speech in a
@@ -1016,6 +1050,7 @@ async def _real_loop(pub: Publisher) -> None:
         floor = min_rms_playing if speaker_busy.exists() else min_rms
         if peak < floor:
             log.info("fixed-window peak=%.0f below floor %.0f — dropping (false wake)", peak, floor)
+            _log_wake(env, ring, WAKE_REJECTED, "too_quiet")
             if harvest and (saved := _save_false_wake(pcm, ring.sample_rate, "empty")):
                 log.info("harvested false-wake clip %s", saved.name)
             # Wake fired but the window came back empty — no command spoken (or too
@@ -1035,6 +1070,10 @@ async def _real_loop(pub: Publisher) -> None:
             speaker_id, judge_cfg)
         verdict = await asyncio.to_thread(
             _rescue_language_switch, pcm, ring.sample_rate, transcriber, verdict)
+        if verdict.action == "final":
+            _log_wake(env, ring, WAKE_FIRED, "command", verdict.speaker)
+        else:
+            _log_wake(env, ring, WAKE_REJECTED, verdict.why, verdict.speaker)
         if harvest and verdict.harvest and verdict.action != "final":
             if saved := _save_false_wake(pcm, ring.sample_rate, verdict.harvest):
                 log.info("harvested false-wake clip %s", saved.name)

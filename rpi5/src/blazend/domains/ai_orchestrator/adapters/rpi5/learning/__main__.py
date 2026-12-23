@@ -3,6 +3,7 @@
   python -m blazend.domains.ai_orchestrator.adapters.rpi5.learning [--dry-run]
       [--force] [--no-gpu] [--rollback YYYY-MM-DD]
       [--scorecard [--day YYYY-MM-DD]] [--compare DAY1 DAY2]
+      [--wake-candidates] [--confirm-wake CLIP[@SECONDS] …] [--reject-wake CLIP …]
 
 Guards: ``learning.yaml nightly.enabled`` (else exit 0), the time window
 (``nightly.window``, default 02:00-07:00; ``--force`` ignores both) and the
@@ -31,6 +32,7 @@ from blazend.domains.ai_orchestrator.adapters.rpi5.learning.self_improve import 
     NightlyCfg,
     WhisperHttp,
     foreign_gpu_mib,
+    read_audio,
     rebuild_index,
     rollback,
     run,
@@ -160,9 +162,11 @@ def _day_review(state: Path, cfg: NightlyCfg, deps: Deps, rep: Any, now: datetim
 
     from blazend.config import load
     from blazend.domains.ai_orchestrator.adapters.rpi5.learning import day_review as dr
+    from blazend.domains.ai_orchestrator.adapters.rpi5.learning.heard import (
+        night_rows,
+        parse_ts,
+    )
     from blazend.domains.ai_orchestrator.adapters.rpi5.learning.self_improve import (
-        _jsonl,
-        _ts,
         merge_examples,
         merge_lexicon,
         remote_events,
@@ -180,15 +184,9 @@ def _day_review(state: Path, cfg: NightlyCfg, deps: Deps, rep: Any, now: datetim
             from llm_gate.knowledge.knowledge import Knowledge
 
             knowledge = Knowledge()
-        since = _ts(before.get("last_run")) if before.get("last_run") else None
+        since = parse_ts(before.get("last_run")) if before.get("last_run") else None
         remote, _ = remote_events(learn, before.get("remote_offsets", {}))
-        transcripts = []
-        heard = state / "heard"
-        for f in sorted(heard.glob("*/transcripts.jsonl")) if heard.is_dir() else []:
-            for r in _jsonl(f):
-                t = _ts(r.get("ts"))
-                if since is None or (t is not None and t > since):
-                    transcripts.append(r)
+        transcripts = [r for _, r in night_rows(state / "heard", since)]
         ddeps = dr.DayReviewDeps(
             seed=deps.seed, matcher=deps.matcher, local_chat=_local_chat(),
             knowledge=knowledge, budget=budget,
@@ -204,7 +202,8 @@ def _day_review(state: Path, cfg: NightlyCfg, deps: Deps, rep: Any, now: datetim
             report={k: v for k, v in rep.to_json().items()
                     if k not in ("digest", "claude", "rag", "spend")},
             deps=ddeps, ccfg=ccfg,
-            owner_sim=cfg.owner_sim, allowed=allowed, stop=stop)
+            owner_sim=cfg.owner_sim, allowed=allowed, stop=stop,
+            on_digest=lambda d: setattr(rep, "digest", d))
         rep.digest, rep.rag = digest, rag
         if out.examples:
             from blazend.domains.ai_orchestrator.adapters.rpi5.assistant.command_index import (
@@ -233,6 +232,24 @@ def _day_review(state: Path, cfg: NightlyCfg, deps: Deps, rep: Any, now: datetim
         rep.notes.append(f"przegląd dnia (digest/Claude/RAG) nieudany: {exc}")
 
 
+def _wake_candidates(state: Path, cfg: WakeCfg, confirm: list[str], reject: list[str]) -> int:
+    """List the missed wakes, or apply the owner's verdicts."""
+    from blazend.domains.ai_orchestrator.adapters.rpi5.learning import wake_candidates as wc
+
+    learn, heard = state / "learning", state / "heard"
+    for spec in confirm:
+        print(wc.confirm(learn, heard, cfg, spec, read_audio))
+    for clip in reject:
+        print(wc.reject(learn, clip))
+    left = wc.waiting(learn, heard)
+    print(f"waiting for the owner: {len(left)}")
+    if not confirm and not reject:
+        for r in left:
+            where = "" if r.get("opens_with_name") else "  (name not at the start: @SECONDS)"
+            print(f"  {r['clip']}  wake score: {r.get('score')}{where}")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="blazend-self-improve")
     ap.add_argument("--dry-run", action="store_true",
@@ -241,6 +258,12 @@ def main(argv: list[str] | None = None) -> int:
                     help="skip the GPU steps (daytime test: the 3090 is for nights)")
     ap.add_argument("--force", action="store_true", help="ignore enabled + time window")
     ap.add_argument("--rollback", metavar="DAY", help="undo the run of DAY (YYYY-MM-DD)")
+    ap.add_argument("--wake-candidates", action="store_true",
+                    help="list the missed wakes waiting for the owner's verdict")
+    ap.add_argument("--confirm-wake", metavar="CLIP[@SECONDS]", nargs="+", default=[],
+                    help="CLIP is the owner saying the name: use it for training")
+    ap.add_argument("--reject-wake", metavar="CLIP", nargs="+", default=[],
+                    help="CLIP is not the owner saying the name")
     ap.add_argument("--scorecard", action="store_true",
                     help="print the scorecard of --day, or measure now (stores nothing)")
     ap.add_argument("--day", metavar="DAY", help="with --scorecard: a stored day")
@@ -273,7 +296,8 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     now = datetime.now().astimezone()
-    if not args.force:
+    verdicts = args.wake_candidates or args.confirm_wake or args.reject_wake
+    if not args.force and not verdicts:
         if not cfg.enabled:
             log.info("nightly learning disabled (learning.yaml nightly.enabled)")
             return 0
@@ -287,6 +311,10 @@ def main(argv: list[str] | None = None) -> int:
     except BlockingIOError:
         log.info("another run is in progress")
         return 0
+
+    if verdicts:
+        return _wake_candidates(state, WakeCfg.from_config(load("learning").get(
+            "nightly.wake", {})), args.confirm_wake, args.reject_wake)
 
     foreign = 0 if args.no_gpu else foreign_gpu_mib()
     whisper, proc = None, None

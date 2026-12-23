@@ -20,7 +20,8 @@
             "sleep", "resume", "reboot_requested", "shutdown_requested",
             "recovery_entered", "recovery_exited",
             "thinking",
-            "memo_recorded"
+            "memo_recorded",
+            "wake_near_miss"
           ]
         },
         "detail": { "type": ["string", "null"] },

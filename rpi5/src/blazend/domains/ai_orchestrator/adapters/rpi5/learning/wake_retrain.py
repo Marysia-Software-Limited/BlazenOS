@@ -3,7 +3,8 @@
 Material comes from the transcribed ``heard/`` segments:
 
 - **positives** — owner-voiced segments whose transcript *starts* with the
-  name ("Dżesika, puść…"): the first ``POS_S`` seconds (the word itself, as
+  name ("Dżesika, puść…") and where the detector fired (a missed one waits for
+  the owner, see ``wake_candidates``): the first ``POS_S`` seconds (the word itself, as
   the curated ``dzesika/`` clips are). Every 5th one (by name hash) goes to a
   held-out set that is never trained on — the gate's honest positives.
 - **negatives** — speech that never names Jessica (TV, radio, talk), up to
@@ -28,7 +29,7 @@ import subprocess
 import tempfile
 import wave
 import zlib
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Container, Iterable
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
@@ -41,6 +42,7 @@ from blazend.domains.ai_orchestrator.adapters.rpi5.assistant.wake import (
     _WAKE_RE,
     is_wake_fuzzy,
 )
+from blazend.domains.ai_orchestrator.adapters.rpi5.learning.heard import owner_voiced
 
 log = logging.getLogger(__name__)
 
@@ -112,10 +114,29 @@ def _write_wav(path: Path, pcm: npt.NDArray[np.int16]) -> None:
         w.writeframes(pcm.astype("<i2").tobytes())
 
 
+def store_positive(cfg: WakeCfg, seg_path: Path, pcm: npt.NDArray[np.int16],
+                   start_s: float = 0.0) -> str:
+    """Cut the name out of a segment into the sample dirs: ``positive``,
+    ``holdout`` (every 5th by name hash, never trained on), or "" when there is
+    no audio there or the sample already exists."""
+    _root, pos, hold, _neg = cfg.dirs()
+    name = f"heard-{seg_path.parent.name}-{seg_path.stem}.wav"
+    held = zlib.crc32(name.encode()) % 5 == 0
+    dest = (hold if held else pos) / name
+    first = int(start_s * SR)
+    if dest.exists() or first < 0 or first >= len(pcm):
+        return ""
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    _write_wav(dest, pcm[first: first + int(POS_S * SR)])
+    return "holdout" if held else "positive"
+
+
 def harvest(transcripts: Iterable[tuple[Path, dict[str, Any]]],
             read: Callable[[Path], npt.NDArray[np.int16] | None],
-            cfg: WakeCfg, owner_sim: float, min_logprob: float) -> WakeReport:
-    """Copy tonight's wake material into the sample dirs (idempotent by name)."""
+            cfg: WakeCfg, owner_sim: float, min_logprob: float,
+            unconfirmed: Container[str] = ()) -> WakeReport:
+    """Copy tonight's wake material into the sample dirs (idempotent by name).
+    ``unconfirmed`` — clips (``<day>/<file>``) that must not become positives."""
     rep = WakeReport()
     _root, pos, hold, neg = cfg.dirs()
     for d in (pos, hold, neg):
@@ -125,19 +146,17 @@ def harvest(transcripts: Iterable[tuple[Path, dict[str, Any]]],
         if not text or float(row.get("logprob", -10.0)) < min_logprob:
             continue
         name = f"heard-{seg_path.parent.name}-{seg_path.stem}.wav"
-        sim = row.get("speaker_sim")
-        if _starts_with_wake(text) and sim is not None and float(sim) >= owner_sim:
-            dest = (hold if zlib.crc32(name.encode()) % 5 == 0 else pos) / name
-            if dest.exists():
+        if _starts_with_wake(text) and owner_voiced(row, owner_sim):
+            if f"{seg_path.parent.name}/{seg_path.name}" in unconfirmed:
+                continue  # the detector stayed silent: the owner decides (wake_candidates)
+            if (pos / name).exists() or (hold / name).exists():
                 continue
             pcm = read(seg_path)
             if pcm is None:
                 continue
-            _write_wav(dest, pcm[: int(POS_S * SR)])
-            if dest.parent == hold:
-                rep.new_holdout += 1
-            else:
-                rep.new_positives += 1
+            kind = store_positive(cfg, seg_path, pcm)
+            rep.new_holdout += kind == "holdout"
+            rep.new_positives += kind == "positive"
         elif not is_wake_fuzzy(text) and rep.new_negatives < cfg.negatives_per_night:
             dest = neg / name
             if dest.exists():

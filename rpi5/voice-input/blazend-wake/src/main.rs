@@ -133,6 +133,17 @@ async fn run_real(publisher: &Publisher, args: &Args) -> Result<()> {
         if score >= threshold * 0.6 && score < threshold && Instant::now() >= near_miss_until {
             near_miss_until = Instant::now() + Duration::from_millis(args.cooldown_ms);
             tracing::info!(score, threshold, "wake near-miss (below threshold)");
+            // For the ASR's wake log (nightly learning); nothing acts on it.
+            publisher
+                .publish(EventEnvelope::new(
+                    "blazend-wake",
+                    last_pos * 1000 / SR as u64,
+                    Event::SystemEvent {
+                        kind: "wake_near_miss".into(),
+                        detail: Some(format!("{score:.3}")),
+                    },
+                ))
+                .await?;
         }
         if score >= threshold && Instant::now() >= cooldown_until {
             cooldown_until = Instant::now() + Duration::from_millis(args.cooldown_ms);
