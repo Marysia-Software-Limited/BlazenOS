@@ -751,6 +751,19 @@ runs a package CLI with blazen's wiring. Generic key reference: llm-gate's
   - mesh `llm` resources may carry `fallback_urls` (tried in order when `url`
     refuses; rachel: Thunderbolt `10.42.42.2`, then Tailscale), `token_env` and
     `cloud: true`;
+  - `gateway.cloud_fallback: {model: "", max_tokens: 16000, effort: medium}` and
+    `gateway.cloud_models: {}` (llm-gate, 2026-12-24) — **off by default, and
+    off on paul.** The first lets Claude answer for a coding model when none of
+    its upstreams does; it takes effect only when that model has
+    `cloud_fallback: true` under `gateway.code_models`, the `budget` block is
+    set, the request carries `X-LLM-Gate-Cloud: allow`, and the conversation
+    holds no private passage. The second names routes that go straight to
+    Claude for `llm-gate-eval`'s cloud arm; they are not listed in
+    `/v1/models`. Both are metered in the spend ledger under their own
+    purposes (`code`, `eval`; `budget.daily_caps`, in code `{code: 1.0, eval:
+    0}`). Turning either on changes what leaves the house: update rule 2 in
+    `CLAUDE.md` / `AGENTS.md` and `docs/product/08-PRIVACY-AND-CLOUD.md` first.
+    See `domains/llm-gate/docs/CONFIGURATION.md`;
   - `gateway.anthropic: {models: {}, max_tokens_cap: 32768}` (T04) — the
     Anthropic Messages door, `POST /v1/messages` and `/v1/messages/count_tokens`
     (an estimate), for Claude Code and other Anthropic clients

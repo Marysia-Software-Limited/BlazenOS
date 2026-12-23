@@ -155,6 +155,17 @@ gateway:
   port: 18100
   private_from: [127.0.0.1, "::1"]
   code_models: {}
+  # Claude as a fallback for a coding model (llm-gate, 2026-12-24). Off: it
+  # needs `cloud_fallback: true` on a code model, the budget block, a request
+  # sent with `X-LLM-Gate-Cloud: allow`, and a conversation without private
+  # passages. Spend is booked under the purpose `code` (budget.daily_caps).
+  cloud_fallback:
+    model: ""                   # "" = the Claude backend's default
+    max_tokens: 16000           # reserved as output for every call
+    effort: medium
+  # Routes straight to Claude for llm-gate-eval's cloud arm (purpose `eval`,
+  # not listed in /v1/models). {} = none.
+  cloud_models: {}
   passthrough:
     connect_timeout_s: 3
     first_byte_timeout_s: 600
