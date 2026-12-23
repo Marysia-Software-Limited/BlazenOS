@@ -17,6 +17,8 @@ import pytest
 from blazend.domains.ai_orchestrator.adapters.rpi5.gateway.server import (
     Gateway,
     GatewayError,
+    GatewayServer,
+    NetSet,
     make_handler,
     make_ollama_handler,
     split_messages,
@@ -242,5 +244,42 @@ def test_tokenless_ollama_caller_off_host_gets_no_private_sources():
         assert json.loads(raw)["message"]["content"] == "kod"  # public evidence → cloud ok
         assert k.asked[-1]["include_private"] is False
         assert all("1234" not in (s or "") for _u, s in bocian.calls)
+    finally:
+        srv.shutdown()
+
+
+def test_netsets_take_addresses_networks_and_mapped_ipv6():
+    ns = NetSet(["127.0.0.1", "::1", "192.168.50.0/24", "10.42.42.0/24", "100.64.0.0/10"])
+    assert "192.168.50.165" in ns and "10.42.42.2" in ns and "100.81.130.35" in ns
+    assert "::ffff:192.168.50.7" in ns and "::1" in ns and "127.0.0.1" in ns
+    assert "192.168.51.1" not in ns and "8.8.8.8" not in ns and "nonsense" not in ns
+
+
+def test_gateway_server_drops_callers_outside_allow_from():
+    gw = _gw({"bocian-s": _Fake("ok")}, None)
+    for allow, reachable in ((["10.42.42.0/24"], False), (["127.0.0.0/8"], True), (None, True)):
+        srv = GatewayServer(("127.0.0.1", 0), make_ollama_handler(gw), allow_from=allow)
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        try:
+            url = f"http://127.0.0.1:{srv.server_address[1]}/api/version"
+            try:
+                with urllib.request.urlopen(url, timeout=5) as resp:
+                    ok = resp.status == 200
+            except (urllib.error.URLError, ConnectionError, OSError):
+                ok = False
+            assert ok is reachable, allow
+        finally:
+            srv.shutdown()
+            srv.server_close()
+
+
+def test_private_from_takes_networks():
+    k = _K(private_top=True)
+    gw = _gw({"claude-ide": _Fake("kod"), "bocian-s": _Fake("lokalnie")}, k)
+    srv, url = _serve(make_ollama_handler(gw, private_from=["127.0.0.0/8"]))
+    try:
+        _s, raw = _post(f"{url}/api/chat", _body("kod do furtki?", stream=False), token=None)
+        assert k.asked[-1]["include_private"] is True
+        assert json.loads(raw)["message"]["content"] == "lokalnie"  # private → stays local
     finally:
         srv.shutdown()

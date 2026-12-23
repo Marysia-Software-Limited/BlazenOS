@@ -19,6 +19,7 @@ import yaml
 
 from blazend.domains.ai_orchestrator.adapters.rpi5.gateway.server import Gateway, make_handler
 from blazend.domains.ai_orchestrator.core.model_router import ModelRouter
+from blazend.domains.knowledge.adapters.rpi5.embed import FOREIGN_VRAM_MIB, nvidia_busy
 from blazend.domains.knowledge.adapters.rpi5.knowledge import Knowledge, KnowledgeContext, render
 from blazend.domains.knowledge.adapters.rpi5.store import Hit, Store, fts_query
 from blazend.domains.knowledge.core.chunker import chunk_text, kind_of, read_document
@@ -270,6 +271,55 @@ def test_the_3090_is_only_used_at_night_and_when_idle():
     assert _pool(NOW, {"igpu", "3090"}).pick().name == "igpu"     # rachel asleep
 
 
+def test_an_idle_3090_works_by_day_until_something_else_needs_it():
+    ws = [Worker("igpu", "paul", "u1", "bge-m3", when="always", priority=60),
+          Worker("3090", "paul", "u2", "bge-m3", when="idle", priority=90)]
+    busy = {"v": False}
+    pool: ComputePool[Any, Any] = ComputePool(ws, probe=lambda _w: True,
+                                              gpu_busy=lambda _w: busy["v"], clock=lambda: NOW)
+    assert not in_window(NOW, (23, 7))  # midday
+    assert pool.pick().name == "3090"
+    busy["v"] = True  # a game starts
+    assert pool.pick().name == "igpu"
+
+
+def test_the_3090_is_busy_for_games_vllm_and_foreign_work_but_not_for_our_own_load():
+    def st(util: int, procs: list[tuple[str, int]], game: bool = False) -> Any:
+        return lambda: {"util": util, "procs": procs, "game": game}
+
+    desktop = [("cosmic-comp", 135), ("/usr/lib/gnome-remote-desktop-daemon", 260)]
+    assert not nvidia_busy(state=st(0, desktop))(None)                       # idle desktop
+    assert not nvidia_busy(state=st(0, [*desktop, ("python3", 3000)]))(None)  # whisper loaded
+    assert not nvidia_busy(state=st(95, [*desktop, ("/usr/bin/ollama", 1400)]))(None)  # us
+    assert nvidia_busy(state=st(0, desktop, game=True))(None)                # GameMode
+    assert nvidia_busy(state=st(0, [("vllm", FOREIGN_VRAM_MIB + 9000)]))(None)
+    assert nvidia_busy(state=st(80, desktop))(None)                          # someone's job
+
+    def broken() -> Any:
+        raise FileNotFoundError("nvidia-smi")
+
+    assert nvidia_busy(state=broken)(None)  # can't tell → leave it alone
+
+
+def test_a_worker_uses_its_first_answering_url_thunderbolt_then_tailscale():
+    up = {"http://tb", "http://ts"}
+    w = Worker("rachel", "rachel", "http://tb", "bge-m3", fallback_urls=("http://ts",))
+    t = {"now": 0.0}
+    pool: ComputePool[Any, Any] = ComputePool([w], probe=lambda x: x.url in up,
+                                              monotonic=lambda: t["now"], probe_ttl_s=60)
+    assert pool.pick().url == "http://tb"
+    up.discard("http://tb")                    # cable out
+    t["now"] += 61
+    assert pool.pick().url == "http://ts"
+    assert pool.call(lambda x, _b: x.url, 0) == "http://ts"
+    up.clear()
+    t["now"] += 61
+    assert pool.pick() is None                  # rachel asleep
+    up.add("http://tb")
+    t["now"] += 61
+    assert pool.status()[0]["url"] == "http://tb"
+
+
 def test_failed_batches_move_to_another_worker():
     pool = _pool(NOW.replace(hour=3), {"igpu", "3090", "rachel"})
 
@@ -292,8 +342,10 @@ def test_workers_come_from_the_mesh():
                             "model": "bge-m3", "when": "always"}}}},
         "rachel": {"host": "100.81.130.35", "resources": {"embed": {
             "rachel-bge-m3": {"kind": "ollama", "url": "http://100.81.130.35:11434",
-                              "model": "bge-m3", "parallel": 2}}}}}})
+                              "model": "bge-m3", "parallel": 2,
+                              "fallback_urls": ["http://10.42.42.2:11434"]}}}}}})
     ws = {w.name: w for w in workers_from_mesh(mesh, "embed")}
+    assert ws["rachel-bge-m3"].fallback_urls == ("http://10.42.42.2:11434",)
     assert ws["igpu-bge-m3"].when == "always" and ws["rachel-bge-m3"].when == "reachable"
     assert ws["rachel-bge-m3"].weight == 2
 

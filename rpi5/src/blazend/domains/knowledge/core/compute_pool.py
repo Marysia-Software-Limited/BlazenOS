@@ -5,9 +5,15 @@ Workers come from the mesh registry (any category — ``embed`` for the RAG,
 
 * ``always``    — usable any time (paul's 780M iGPU);
 * ``night``     — only inside the night window AND when the GPU isn't busy with
-  something else (the RTX 3090 is the owner's by day);
+  something else;
+* ``idle``      — any time the GPU isn't busy with something else (the RTX 3090
+  since 2026-12-22: a game, vLLM or heavy foreign work pushes the RAG off it);
 * ``reachable`` — whenever a short health probe answers (rachel, a laptop that
   sleeps; future nodes).
+
+A worker may carry ``fallback_urls``: the pool uses the first of ``url`` and
+those that answers its probe (rachel over Thunderbolt, else over Tailscale) and
+re-checks the choice every ``probe_ttl_s``.
 
 :meth:`ComputePool.pick` returns the best worker allowed right now;
 :meth:`ComputePool.map_batches` spreads bulk work over *all* allowed workers
@@ -23,7 +29,7 @@ import queue
 import threading
 import time
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime
 from typing import Any, Generic, TypeVar
 
@@ -34,6 +40,7 @@ R = TypeVar("R")
 
 ALWAYS = "always"
 NIGHT = "night"
+IDLE = "idle"
 REACHABLE = "reachable"
 
 
@@ -46,6 +53,7 @@ class Worker:
     when: str = REACHABLE
     priority: int = 50              # higher first
     weight: int = 1                 # parallel batches this worker takes
+    fallback_urls: tuple[str, ...] = ()  # tried in order when ``url`` doesn't answer
     attrs: dict[str, Any] = field(default_factory=dict)
 
 
@@ -60,6 +68,7 @@ def workers_from_mesh(mesh: Any, category: str) -> list[Worker]:
             name=res.name, node=res.node, url=str(res.url),
             model=str(a.get("model", "")), when=str(a.get("when", REACHABLE)),
             priority=int(a.get("priority", 50)), weight=max(1, int(a.get("parallel", 1))),
+            fallback_urls=tuple(str(u) for u in (a.get("fallback_urls") or ())),
             attrs=a,
         ))
     return out
@@ -90,45 +99,62 @@ class ComputePool(Generic[B, R]):
         self._night = night
         self._ttl = probe_ttl_s
         self._mono = monotonic
-        self._cache: dict[str, tuple[float, bool]] = {}
+        self._cache: dict[str, tuple[float, str | None]] = {}  # name → (checked, url)
         self._lock = threading.Lock()
 
     # -- policy ------------------------------------------------------------------
-    def _reachable(self, w: Worker) -> bool:
+    def _resolve(self, w: Worker) -> Worker | None:
+        """``w`` at the first of its URLs that answers (cached), or None."""
         now = self._mono()
         with self._lock:
-            at, ok = self._cache.get(w.name, (-1e18, False))
+            at, url = self._cache.get(w.name, (-1e18, None))
             if now - at < self._ttl:
-                return ok
-        try:
-            ok = bool(self._probe(w))
-        except Exception:  # noqa: BLE001 — a probe error = down
-            ok = False
+                return replace(w, url=url) if url else None
+        url = None
+        for cand in (w.url, *w.fallback_urls):
+            try:
+                ok = bool(self._probe(replace(w, url=cand)))
+            except Exception:  # noqa: BLE001 — a probe error = down
+                ok = False
+            if ok:
+                url = cand
+                break
         with self._lock:
-            self._cache[w.name] = (now, ok)
-        return ok
+            prev = self._cache.get(w.name, (0.0, None))[1]
+            self._cache[w.name] = (now, url)
+        if url and prev and url != prev:
+            log.info("pool: %s now via %s", w.name, url)
+        return replace(w, url=url) if url else None
 
     def mark_down(self, w: Worker) -> None:
         with self._lock:
-            self._cache[w.name] = (self._mono(), False)
+            self._cache[w.name] = (self._mono(), None)
+
+    def _policy_ok(self, w: Worker) -> bool:
+        if w.when == NIGHT and not in_window(self._clock(), self._night):
+            return False
+        return not (w.when in (NIGHT, IDLE) and self._gpu_busy(w))
+
+    def resolved(self, w: Worker) -> Worker | None:
+        """``w`` as it can be used right now (its answering URL), or None."""
+        return self._resolve(w) if self._policy_ok(w) else None
 
     def allowed(self, w: Worker) -> bool:
-        if w.when == NIGHT:
-            if not in_window(self._clock(), self._night):
-                return False
-            if self._gpu_busy(w):
-                return False
-        return self._reachable(w)
+        return self.resolved(w) is not None
 
     def available(self) -> list[Worker]:
-        return [w for w in self.workers if self.allowed(w)]
+        return [r for w in self.workers if (r := self.resolved(w)) is not None]
 
     def pick(self) -> Worker | None:
-        return next((w for w in self.workers if self.allowed(w)), None)
+        return next((r for w in self.workers if (r := self.resolved(w)) is not None), None)
 
     def status(self) -> list[dict[str, Any]]:
-        return [{"name": w.name, "node": w.node, "when": w.when, "allowed": self.allowed(w)}
-                for w in self.workers]
+        out = []
+        for w in self.workers:
+            r = self.resolved(w)
+            out.append({"name": w.name, "node": w.node, "when": w.when,
+                        "allowed": r is not None, "url": r.url if r else None})
+        return out
 
     # -- work ----------------------------------------------------------------------
     def call(self, fn: Callable[[Worker, B], R], item: B, *,
@@ -141,8 +167,9 @@ class ComputePool(Generic[B, R]):
         last: Exception | None = None
         order = (sorted(self.workers, key=lambda w: not prefer(w)) if prefer
                  else list(self.workers))
-        for w in order:
-            if not self.allowed(w):
+        for cand in order:
+            w = self.resolved(cand)
+            if w is None:
                 continue
             try:
                 return fn(w, item)
@@ -195,5 +222,5 @@ class ComputePool(Generic[B, R]):
         return results
 
 
-__all__ = ["ALWAYS", "NIGHT", "REACHABLE", "ComputePool", "Worker", "in_window",
+__all__ = ["ALWAYS", "IDLE", "NIGHT", "REACHABLE", "ComputePool", "Worker", "in_window",
            "workers_from_mesh"]

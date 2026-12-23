@@ -73,7 +73,12 @@ reviews each day at the end of the night — within a budget of $200/month
 `paul-rag` goes to Claude (then ChatGPT) with **shareable** passages; a private
 best passage keeps it local. The MCP tool `search_knowledge` returns shareable
 passages only — its results go into a cloud agent. The tokenless Ollama port
-serves private passages only to callers on paul itself.
+serves private passages only to the owner's own networks (`private_from`: paul
+itself, the home LAN `192.168.50.0/24` and rachel over Thunderbolt or
+Tailscale — owner, 2026-12-22); other tailnet devices get shareable passages,
+and callers outside `allow_from` can't connect at all. Private passages still
+never leave for the cloud: a turn whose best passage is private is answered by
+a local model.
 
 Every Claude call is metered (`llm.yaml budget`; the IDE under its own
 `ide_daily_usd`); over the allowance Claude is skipped. Removing `ANTHROPIC_API_KEY` stops both the daytime and the nightly

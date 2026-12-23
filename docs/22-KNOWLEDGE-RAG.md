@@ -54,9 +54,15 @@ category `embed` for embeddings, `llm` for models) with a `when` policy:
 
 | Worker | `when` | Meaning |
 |---|---|---|
-| RTX 3090 (`rtx3090-bge-m3`) | `night` | 23:00–07:00 **and** GPU utilisation < 20 % — by day the 3090 is the owner's |
+| RTX 3090 (`rtx3090-bge-m3`) | `idle` | day and night while nothing else needs it (owner, 2026-12-22): off it while **GameMode** is active (a model beside a game once crashed the GPU, Xid 109), while a foreign process holds ≥ 12 GiB (vLLM), or while it works ≥ 20 % with no Ollama on it. Our own embedding load never counts as busy |
 | 780M iGPU (`igpu-bge-m3`) | `always` | Jessica's dedicated GPU |
-| rachel M3 Max (`rachel-bge-m3`, `rachel-bielik-11b`) | `reachable` | used whenever the Mac is awake (1.5 s probe, cached 60 s) |
+| rachel M3 Max (`rachel-bge-m3`, `rachel-bielik-11b[-tb]`) | `reachable` | used whenever the Mac is awake (1.5 s probe, cached 60 s) — over the **Thunderbolt** cable (`10.42.42.2`) first, Tailscale when it's out |
+
+`night` (23:00–07:00 **and** idle) is still available for a GPU that should
+only work overnight. A worker's `fallback_urls` are tried in order when `url`
+doesn't answer; the pool re-checks the choice every minute (`blazen-rag status`
+shows the URL in use). For the LLM chains the same server appears twice
+(`rachel-bielik-11b-tb`, then `rachel-bielik-11b`), since a chain entry has one URL.
 
 Bulk embedding is spread over **all** allowed workers at once (work-stealing
 threads; a failed batch moves to another worker). A new machine joins with one
@@ -70,8 +76,12 @@ mesh entry — install Ollama, pull `bge-m3`, add:
         newnode-bge-m3: { kind: ollama, url: "http://100.x.y.z:11434", model: bge-m3, when: reachable }
 ```
 
-rachel: Ollama in `~/Applications/ollama`, LaunchAgent `pl.blazen.ollama`,
-listening on its Tailscale address only (`100.81.130.35:11434`).
+rachel: **one** Ollama in `~/Applications/ollama`, LaunchAgent
+`pl.blazen.ollama`, on every address (`0.0.0.0:11434`: Thunderbolt `10.42.42.2`,
+Tailscale `100.81.130.35`, LAN), flash attention + q8_0 KV cache. The Homebrew
+Ollama and its `local.ollama-env` helper were switched off on 2026-12-22 (two
+servers loaded the same models twice into the shared 96 GB); backups in
+`~/Library/LaunchAgents/backup-20261222-ollama/`.
 
 ## 4. Using it
 
@@ -98,14 +108,17 @@ automatically, with the same private/cloud split.
 ### 4.1 In the IDE (JetBrains Air, AI Assistant, any OpenAI/Ollama/MCP client)
 
 Owner decision 2026-12-22: paul's knowledge base in the owner's IDEs, reachable
-from any tailnet device. Three doors on paul's gateway (`100.87.206.37`); `T` is
+from any tailnet device, the home LAN (`192.168.50.102`) and rachel over
+Thunderbolt (`10.42.42.1`) — paul listens on every address and `gateway.allow_from`
+drops anyone else. Three doors on paul's gateway (below with the Tailscale
+address; the LAN and Thunderbolt addresses work the same); `T` is
 `BLAZEN_GATEWAY_TOKEN` from paul's `secrets.env`.
 
 | Door | For | Auth | Private sources |
 |------|-----|------|-----------------|
 | MCP `http://100.87.206.37:18100/mcp` | Air agents, Claude Code, any MCP client | Bearer `T` | **never** (results go into a cloud agent) |
 | OpenAI `http://100.87.206.37:18100/v1`, model `paul-rag` | AI Assistant "OpenAI-compatible" | API key = `T` | local-only rule |
-| Ollama `http://100.87.206.37:11500`, model `paul-rag` | AI Assistant "Ollama", any Ollama client | none | only to callers on paul itself |
+| Ollama `http://100.87.206.37:11500`, model `paul-rag` | AI Assistant "Ollama", any Ollama client | none | to paul, the home LAN and rachel (`private_from`); other tailnet devices get shareable sources only |
 
 **Air** (`~/.jetbrains/mcp/mcp.json`, then restart the IDE; Air passes the
 server to every MCP-capable agent session):

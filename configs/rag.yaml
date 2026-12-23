@@ -24,7 +24,7 @@ store: ""                    # '' = <state>/rag (paul: ~/.local/share/blazen/rag
 embed:
   category: embed            # mesh.yaml resource category of the embedding workers
   batch: 32
-  night: "23-07"             # window for `when: night` workers (the 3090)
+  night: "23-07"             # window for `when: night` workers (the 3090 is `idle` since 2026-12-22)
 
 search:
   top_k: 6

@@ -12,6 +12,7 @@ import logging
 import shutil
 import subprocess
 import urllib.request
+import xml.etree.ElementTree as ET  # noqa: S405 — nvidia-smi's own XML
 from collections.abc import Callable, Sequence
 from typing import Any
 
@@ -66,20 +67,57 @@ def ollama_probe(w: Worker, timeout: float = 1.5) -> bool:
         return False
 
 
-def nvidia_busy(threshold_pct: int = 20) -> Callable[[Worker], bool]:
-    """A ``gpu_busy`` check for ``night`` workers: the NVIDIA GPU is busy when
-    its utilisation is at/above ``threshold_pct`` (a game, another night job)."""
+# A foreign process holding this much VRAM owns the GPU (vLLM takes ~21 GiB);
+# whisper's idle large-v3 (~3 GiB) and the desktop compositor don't count.
+FOREIGN_VRAM_MIB = 12 * 1024
+
+
+def _run(argv: Sequence[str]) -> str:
+    exe = shutil.which(argv[0])
+    if not exe:
+        raise FileNotFoundError(argv[0])
+    return subprocess.run(  # noqa: S603 — fixed argv
+        [exe, *argv[1:]], capture_output=True, text=True, timeout=10, check=False).stdout
+
+
+def gpu_state(run: Callable[[Sequence[str]], str] = _run) -> dict[str, Any]:
+    """Utilisation, per-process VRAM and GameMode — what ``nvidia_busy`` judges."""
+    util = max(int(x) for x in run(
+        ["nvidia-smi", "--query-gpu=utilization.gpu", "--format=csv,noheader,nounits"]).split())
+    procs: list[tuple[str, int]] = []
+    root = ET.fromstring(run(["nvidia-smi", "-q", "-x"]))
+    for p in root.iter("process_info"):
+        name = (p.findtext("process_name") or "").strip()
+        mem = (p.findtext("used_memory") or "0").split()[0]
+        procs.append((name, int(mem) if mem.isdigit() else 0))
+    try:
+        game = "is active" in run(["gamemoded", "-s"])
+    except (OSError, subprocess.SubprocessError):
+        game = False
+    return {"util": util, "procs": procs, "game": game}
+
+
+def nvidia_busy(threshold_pct: int = 20,
+                state: Callable[[], dict[str, Any]] = gpu_state) -> Callable[[Worker], bool]:
+    """A ``gpu_busy`` check for ``night``/``idle`` workers (the RTX 3090).
+
+    Busy when a game runs (GameMode — a model loaded beside a game once crashed
+    the GPU, Xid 109), when a foreign process holds ``FOREIGN_VRAM_MIB`` (vLLM),
+    or when the GPU works hard with no Ollama on it (someone else's job). Our own
+    embedding load (Ollama on the GPU) never makes it busy — otherwise the pool
+    would push itself off after its first round."""
     def busy(_w: Worker) -> bool:
-        exe = shutil.which("nvidia-smi")
-        if not exe:
-            return True  # can't tell → don't touch it
         try:
-            out = subprocess.run(  # noqa: S603
-                [exe, "--query-gpu=utilization.gpu", "--format=csv,noheader,nounits"],
-                capture_output=True, text=True, timeout=10, check=False).stdout
-            return max(int(x) for x in out.split()) >= threshold_pct
-        except (OSError, ValueError, subprocess.SubprocessError):
+            st = state()
+        except Exception:  # noqa: BLE001 — can't tell → don't touch it
             return True
+        if st["game"]:
+            return True
+        ours = any("ollama" in n.lower() for n, _ in st["procs"])
+        foreign = max((m for n, m in st["procs"] if "ollama" not in n.lower()), default=0)
+        if foreign >= FOREIGN_VRAM_MIB:
+            return True
+        return bool(st["util"] >= threshold_pct and not ours)
     return busy
 
 
@@ -127,4 +165,4 @@ class PoolEmbedder:
         return self.pool.map_batches(lambda w, b: self._embed(w, b), batches, stop=stop)
 
 
-__all__ = ["PoolEmbedder", "nvidia_busy", "ollama_embed", "ollama_probe"]
+__all__ = ["FOREIGN_VRAM_MIB", "PoolEmbedder", "gpu_state", "nvidia_busy", "ollama_embed", "ollama_probe"]

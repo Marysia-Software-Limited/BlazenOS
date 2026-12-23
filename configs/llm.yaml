@@ -108,8 +108,15 @@ routing:
 # POST /mcp is an MCP server (tool `search_knowledge`, shareable sources only).
 # `ollama`: the same models over the Ollama protocol for IDE clients that send
 # no key — tokenless, so private sources only for `private_from` callers.
+# `listen`: addresses to bind (one that can't be bound — a Thunderbolt link with
+# the cable out — is skipped). `allow_from`: addresses/networks that may connect
+# at all, on both ports; empty = anyone who reaches a listen address. paul
+# (2026-12-22) listens on 0.0.0.0 and allows its LAN, the Thunderbolt link to
+# rachel and the tailnet: allow_from: [127.0.0.0/8, 192.168.50.0/24,
+# 10.42.42.0/24, 100.64.0.0/10]. `private_from` takes networks too.
 gateway:
   listen: [127.0.0.1]
+  allow_from: []
   port: 18100
   ollama:
     enabled: false

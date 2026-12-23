@@ -68,7 +68,8 @@ Whenever the user says "rules changed" or you modify a doc, refresh these.
      metered against the owner's budget (`llm.yaml budget`, $200/month). The
      gateway also serves the owner's IDEs (model `paul-rag`, MCP
      `search_knowledge` — shareable passages only — and a tokenless Ollama port
-     that keeps private sources on paul), under its own daily cap
+     that serves private sources only to the owner's own networks,
+     `private_from`: paul, its LAN, rachel), under its own daily cap
      (`budget.ide_daily_usd`). See
      [`docs/product/08-PRIVACY-AND-CLOUD.md`](docs/product/08-PRIVACY-AND-CLOUD.md)
      and [`docs/22-KNOWLEDGE-RAG.md`](docs/22-KNOWLEDGE-RAG.md).

@@ -581,8 +581,12 @@ on paul only. Missing keys simply drop those backends from the chain.
 - **LLM gateway** (`blazend-llm-gateway`, the hub only — enable it by hand):
   OpenAI-compatible `GET /v1/models` and `POST /v1/chat/completions`; model
   `jessica-command` → the `command` chain, `jessica-chat` → the `open_qa` chain.
-  `llm.yaml gateway: {listen: [...], port: 18100}` (paul adds its Tailscale
-  address). Requires `Authorization: Bearer $BLAZEN_GATEWAY_TOKEN` and refuses
+  `llm.yaml gateway: {listen: [...], allow_from: [], port: 18100}` — `listen`
+  addresses that can't be bound are skipped with a warning; `allow_from`
+  (addresses or networks, both ports) drops every other caller, empty = no
+  filter. paul (2026-12-22): `listen: [0.0.0.0]`, `allow_from: [127.0.0.0/8,
+  192.168.50.0/24, 10.42.42.0/24, 100.64.0.0/10]` (LAN, Thunderbolt to rachel,
+  tailnet). Requires `Authorization: Bearer $BLAZEN_GATEWAY_TOKEN` and refuses
   to start without the token. Logs client, model, backend, latency — never text.
 - **A client of the gateway** (jessica-ts): mesh resources `paul-command` /
   `paul-chat` (`kind: openai`, `url: http://paul-ts:18100`,
@@ -609,8 +613,11 @@ Full design: [`22-KNOWLEDGE-RAG.md`](22-KNOWLEDGE-RAG.md).
   `.venv*`/`venv*`, `site-packages`, `*.dist-info`, `models`, …); any directory
   holding `pyvenv.cfg` or `CACHEDIR.TAG` is skipped as well, whatever its name.
 - **`mesh.yaml` `embed:` resources** — compute-pool workers (`kind: ollama`,
-  `url`, `model: bge-m3`, `when: always|night|reachable`, `priority`,
-  `parallel`). `llm:` peers may carry `when` too (documentation only; the
+  `url`, `fallback_urls`, `model: bge-m3`, `when: always|idle|night|reachable`,
+  `priority`, `parallel`). `idle` = any time the NVIDIA GPU isn't busy (GameMode,
+  a foreign process with ≥ 12 GiB, or ≥ 20 % load without Ollama); `night` =
+  idle and inside `rag.yaml embed.night`. `fallback_urls` are tried in order when
+  `url` doesn't answer (rachel: Thunderbolt `10.42.42.2`, then Tailscale). `llm:` peers may carry `when` too (documentation only; the
   router probes them).
 - **`llm.yaml budget`** (paul): `{monthly_usd: 200, daily_avg_usd: 2.0,
   headroom_usd: 2.0, night_reserve_usd: 0.6, ledger: '', prices: {}}` — every
@@ -641,7 +648,9 @@ Full design: [`22-KNOWLEDGE-RAG.md`](22-KNOWLEDGE-RAG.md).
   - `gateway.ollama: {enabled: false, port: 11500, private_from: [127.0.0.1,
     "::1"]}` — the Ollama protocol (`/api/tags|show|chat|generate|version`) on
     the `listen` addresses, **tokenless**; private sources only for
-    `private_from` callers.
+    `private_from` callers (addresses or networks; paul: loopback, its own
+    Tailscale address, `192.168.50.0/24`, `10.42.42.0/24` and rachel's
+    Tailscale address).
 - **Brain**: chat turns are appended to
   `<state>/learning/conversations/<day>.jsonl` (the day's history for the
   nightly review; indexed into the private `jessica` source).

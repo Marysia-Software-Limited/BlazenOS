@@ -1,12 +1,15 @@
 """Run paul's LLM gateway: ``python -m blazend.domains.ai_orchestrator.adapters.rpi5.gateway``.
 
-Listens on every address in llm.yaml ``gateway.listen`` (127.0.0.1 plus paul's
-Tailscale address on paul) at ``gateway.port``. Refuses to start without
-``BLAZEN_GATEWAY_TOKEN`` — it spends the owner's API money.
+Listens on every address in llm.yaml ``gateway.listen`` at ``gateway.port``
+(an address that can't be bound — the Thunderbolt link with the cable out — is
+skipped with a warning). ``gateway.allow_from`` (addresses/networks) says who may
+connect at all; unset = anyone who reaches a listen address. Refuses to start
+without ``BLAZEN_GATEWAY_TOKEN`` — it spends the owner's API money.
 
 With ``gateway.ollama.enabled`` it also speaks the Ollama protocol on
 ``gateway.ollama.port`` (IDE clients that send no key); private sources are
-served there only to ``gateway.ollama.private_from`` (loopback by default).
+served there only to ``gateway.ollama.private_from`` (addresses/networks,
+loopback by default).
 """
 
 from __future__ import annotations
@@ -15,11 +18,12 @@ import logging
 import os
 import sys
 import threading
-from http.server import ThreadingHTTPServer
+from http.server import BaseHTTPRequestHandler
 
 from blazend.config import load
 from blazend.domains.ai_orchestrator.adapters.rpi5.gateway.server import (
     Gateway,
+    GatewayServer,
     make_handler,
     make_ollama_handler,
 )
@@ -49,17 +53,30 @@ def main() -> int:
         log.warning("knowledge base unavailable: %s", exc)
     gateway = Gateway(ModelRouter(), knowledge,
                       knowledge_header=msg("prompts.knowledge_context.header", "pl"))
-    servers = [ThreadingHTTPServer((addr, port), make_handler(gateway, token))
-               for addr in listen]
+    allow = [str(a) for a in (cfg.get("allow_from") or [])] or None
+
+    def bind(p: int, handler: type[BaseHTTPRequestHandler]) -> list[GatewayServer]:
+        out = []
+        for addr in listen:
+            try:
+                out.append(GatewayServer((addr, p), handler, allow_from=allow))
+            except OSError as exc:  # e.g. the Thunderbolt address while unplugged
+                log.warning("gateway: can't listen on %s:%d (%s) — skipped", addr, p, exc)
+        return out
+
+    servers = bind(port, make_handler(gateway, token))
+    if not servers:
+        log.error("gateway: no listen address could be bound")
+        return 1
     oll = cfg.get("ollama", {}) or {}
     if bool(oll.get("enabled", False)):
         oport = int(oll.get("port", 11500))
         ohandler = make_ollama_handler(gateway, private_from=[
             str(a) for a in (oll.get("private_from") or ["127.0.0.1", "::1"])])
-        servers += [ThreadingHTTPServer((addr, oport), ohandler) for addr in listen]
+        servers += bind(oport, ohandler)
         log.info("Ollama protocol on %s port %d (no token)", ", ".join(listen), oport)
-    for srv in servers:
-        srv.daemon_threads = True
+    if allow:
+        log.info("gateway: callers allowed from %s", ", ".join(allow))
     for srv in servers[1:]:
         threading.Thread(target=srv.serve_forever, daemon=True).start()
     log.info("LLM gateway on %s port %d", ", ".join(listen), port)

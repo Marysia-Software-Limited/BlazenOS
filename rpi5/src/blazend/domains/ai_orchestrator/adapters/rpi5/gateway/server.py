@@ -22,6 +22,7 @@ The owner's IDEs (2026-12-22) reach paul's knowledge base three ways:
 from __future__ import annotations
 
 import hmac
+import ipaddress
 import json
 import logging
 import threading
@@ -29,7 +30,7 @@ import time
 from collections.abc import Iterator, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
-from http.server import BaseHTTPRequestHandler
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any
 
 from blazend.domains.ai_orchestrator.adapters.rpi5.assistant.openai import OpenAiError
@@ -385,6 +386,41 @@ def token_ok(header: str | None, token: str) -> bool:
 # -- HTTP -------------------------------------------------------------------------------
 
 
+class NetSet:
+    """Addresses and networks (``127.0.0.1``, ``192.168.50.0/24``, ``::1``);
+    ``addr in netset`` — an IPv4-mapped IPv6 caller counts as its IPv4."""
+
+    def __init__(self, items: Sequence[str]) -> None:
+        self._nets = [ipaddress.ip_network(str(i).strip(), strict=False) for i in items]
+
+    def __contains__(self, addr: object) -> bool:
+        try:
+            ip = ipaddress.ip_address(str(addr).split("%")[0])
+        except ValueError:
+            return False
+        if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped:
+            ip = ip.ipv4_mapped
+        return any(ip.version == n.version and ip in n for n in self._nets)
+
+
+class GatewayServer(ThreadingHTTPServer):
+    """A threading server that drops connections from outside ``allow_from``
+    (2026-12-22: paul listens on every address; the list says who may talk)."""
+
+    daemon_threads = True
+
+    def __init__(self, addr: tuple[str, int], handler: type[BaseHTTPRequestHandler], *,
+                 allow_from: Sequence[str] | None = None) -> None:
+        self.allow = NetSet(allow_from) if allow_from else None
+        super().__init__(addr, handler)
+
+    def verify_request(self, request: Any, client_address: Any) -> bool:
+        if self.allow is None or client_address[0] in self.allow:
+            return True
+        log.info("gateway: refused %s (outside allow_from)", client_address[0])
+        return False
+
+
 class _Base(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
 
@@ -577,7 +613,7 @@ def make_ollama_handler(gateway: Gateway, *,
     """The Ollama protocol for IDE clients that send no key (2026-12-22).
     Same models and chains as the token port; a caller outside
     ``private_from`` never gets the owner's private sources."""
-    trusted = frozenset(private_from)
+    trusted = NetSet(private_from)
 
     class Handler(_Base):
         server_version = "blazend-llm-gateway (ollama)"
@@ -634,6 +670,7 @@ def make_ollama_handler(gateway: Gateway, *,
     return Handler
 
 
-__all__ = ["MCP_TOOLS", "MODELS", "Answer", "Gateway", "GatewayError", "content_text",
+__all__ = ["MCP_TOOLS", "MODELS", "Answer", "Gateway", "GatewayError", "GatewayServer",
+           "NetSet", "content_text",
            "make_handler", "make_ollama_handler", "served_model", "split_messages",
            "token_ok"]
