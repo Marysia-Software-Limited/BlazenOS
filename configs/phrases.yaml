@@ -594,6 +594,10 @@ messages:
   chat.needs_key:
     pl: "Mogę rozmawiać swobodnie po ustawieniu GEMINI_API_KEY (albo lokalnego modelu)."
     en: "I can chat freely once GEMINI_API_KEY (or a local model) is set."
+  # The best evidence is private and no local model answers: no cloud instead.
+  chat.private_no_local:
+    pl: "To pytanie dotyczy prywatnych danych, a lokalny model teraz nie odpowiada. Spróbuj za chwilę."
+    en: "That question is about private data, and the local model is not answering right now. Try again in a moment."
 
   # -- engine: due-reminder announcements. Runtime speaks these in Polish
   # only (Reply language is pinned "pl"); the EN twins are newly authored

@@ -573,7 +573,7 @@ on paul only. Missing keys simply drop those backends from the chain.
 - **`llm.yaml routing.chat_task`** (default `""`): with `open_qa`, the hybrid
   path keeps the command decision on the `command` chain, and re-asks a
   chat-only answer on the `open_qa` chain with the conversation prompt (persona,
-  user name, history; notes only per `embeddings.yaml share_with_cloud`). The
+  user name, history without private turns; notes only per `embeddings.yaml share_with_cloud`). The
   chain stops at the backend that already answered, so its reply is reused; a
   cloud reply that claims an unrun action is dropped.
 - **`claude` backend** (`llm_gate.llm.anthropic_llm`): official `anthropic` SDK
@@ -782,7 +782,8 @@ runs a package CLI with blazen's wiring. Generic key reference: llm-gate's
     convenience an update may break.
 - **Brain**: chat turns are appended to
   `<state>/learning/conversations/<day>.jsonl` (the day's history for the
-  nightly review; indexed into the private `jessica` source).
+  nightly review; `private: true` rows never reach its Claude step; indexed
+  into the private `jessica` source).
 - **Voice**: „ile wydałaś na Claude'a?" (`claude_budget`, tool
   `cloud.budget`) — month-to-date / today / left.
 

@@ -13,7 +13,7 @@ import re
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
-from typing import Any
+from typing import Any, NamedTuple
 
 from llm_gate.llm.localllm import Llm, LlmError
 from llm_gate.llm.openai import OpenAiClient, OpenAiError
@@ -54,6 +54,9 @@ log = logging.getLogger("blazend.domains.ai_orchestrator.adapters.rpi5.assistant
 # these unless embeddings.yaml `notes_context.share_with_cloud: true` — Bieliks
 # and mesh peers (mlx-*) are the user's own machines and always get it.
 _CLOUD_ENGINES = frozenset({"gpt-5.5", "openai", "gemini", "claude"})
+
+# Reply actions whose question or answer is itself a note or a reminder.
+_MEMORY_ACTIONS = frozenset({"note", "recall", "reminder"})
 
 _PL_HINT = re.compile(r"[ąćęłńóśźż]|\b(jest|czy|co|jak|mi|że|nie|tak|godzina|przypomnij|zapamiętaj|wiadomości)\b", re.IGNORECASE)
 _EN_HINT = re.compile(r"\b(the|what|is|remind|remember|news|please|time|tomorrow|at)\b", re.IGNORECASE)
@@ -364,6 +367,21 @@ class Reply:
     action: str = "chat"
     data: dict[str, Any] = field(default_factory=dict)
 
+    @property
+    def private(self) -> bool:
+        """The turn holds the owner's private material: it was answered from it
+        (``data["private"]``, set where the backend is chosen) or it is a
+        note/reminder command. Such a turn never reaches a cloud model later."""
+        return bool(self.data.get("private")) or self.action in _MEMORY_ACTIONS
+
+
+class _PastTurn(NamedTuple):
+    """One remembered chat exchange; ``private`` ones go to local models only."""
+
+    user: str
+    assistant: str
+    private: bool
+
 
 class Assistant:
     """Stateful conversation engine. ``route()`` handles one utterance."""
@@ -447,7 +465,7 @@ class Assistant:
         # commands (radio/time/notes) never enter it, and it clears when the
         # conversation window expires — a new wake is a new topic.
         self._history_turns = max(1, history_turns)
-        self._chat_history: list[tuple[str, str]] = []
+        self._chat_history: list[_PastTurn] = []
         self._history_until: datetime | None = None
         # "sprawdź" with no query asks "Co mam sprawdzić?" and arms this
         # one-shot window: the NEXT utterance routes to the LLM prefix-free.
@@ -590,16 +608,35 @@ class Assistant:
     # continues the topic; longer silence starts fresh.
     _HISTORY_TTL_S = 600.0
 
-    def _remember_turn(self, user: str, assistant: str) -> None:
+    def _remember_turn(self, user: str, reply: Reply) -> None:
         """Append one chat exchange and trim oldest-first to the turn cap and
         a hard character budget (small local models choke on huge prompts)."""
-        self._chat_history.append((user, assistant))
+        self._chat_history.append(_PastTurn(user, reply.text, reply.private))
         while len(self._chat_history) > self._history_turns:
             self._chat_history.pop(0)
         while (len(self._chat_history) > 1
-               and sum(len(u) + len(a) for u, a in self._chat_history)
+               and sum(len(t.user) + len(t.assistant) for t in self._chat_history)
                > self._HISTORY_MAX_CHARS):
             self._chat_history.pop(0)
+
+    def _history(self, *, cloud: bool) -> dict[str, list[tuple[str, str]]]:
+        """The ``history`` kwarg for a backend (none when empty, so single-turn
+        callers and fakes without the kwarg keep working). A cloud model gets
+        the thread without the private turns: question and answer are dropped
+        together, with no placeholder a model could read out or ask about."""
+        turns = [(t.user, t.assistant) for t in self._chat_history
+                 if not (cloud and t.private)]
+        return {"history": turns} if turns else {}
+
+    def _fed_private(self, engine: str, notes: str, kctx: Any) -> bool:
+        """Whether ``engine`` was given private material for this turn: the
+        memory block, a private passage, or an earlier private turn. A cloud
+        engine never is; notes the owner shares with the cloud don't count."""
+        if self._is_cloud(engine):
+            return False
+        return (bool(notes) and not self._notes_share_with_cloud
+                or kctx is not None and any(h.private for h in kctx.hits)
+                or any(t.private for t in self._chat_history))
 
     def engages(self, text: str) -> bool:
         """True when :meth:`route` would reach a real command handler (possibly a
@@ -812,15 +849,16 @@ class Assistant:
         name = self.memory.get_profile("name")
         if name:
             system += msg("prompts.chat.user_name", lang, name=name)
-        system += self._notes_context(text, lang)
-        hist = {"history": list(self._chat_history)} if self._chat_history else {}
+        notes = self._notes_context(text, lang)
+        system_cloud = system + notes if self._notes_share_with_cloud else system
+        system += notes
         reply = None
         if self.router is not None:
-            reply = self._route_chat(text, system, system, lang, Task.COMMAND,
-                                     None, None, hist=hist)
+            reply = self._route_chat(text, system, system_cloud, lang, Task.COMMAND,
+                                     None, None)
         elif self.llm is not None and self.llm.available:
             try:
-                reply = Reply(self.llm.chat(text, system=system, **hist),
+                reply = Reply(self.llm.chat(text, system=system, **self._history(cloud=False)),
                               lang, "chat", {"engine": "local"})
             except LlmError as e:
                 log.warning("local model failed (%s)", e)
@@ -832,8 +870,10 @@ class Assistant:
                 log.info("LLM claimed an action it never ran for %r: %r",
                          text, reply.text[:80])
                 return Reply("", lang, "not_understood")
-            reply = self._chat_upgrade(text, lang, reply, hist)
-            self._remember_turn(text, reply.text)
+            if self._fed_private(reply.data["engine"], notes, None):
+                reply.data["private"] = True
+            reply = self._chat_upgrade(text, lang, reply)
+            self._remember_turn(text, reply)
             return reply
         # Only an offered candidate may run: A/B 2026-12-21 Bielik turned
         # "przypomnij mi jutro…" (offered: add_reminder, …) into "zapamiętaj…",
@@ -1202,7 +1242,7 @@ class Assistant:
         reply = self._chat_once(text, lang, task=task,
                                 on_sentence=on_sentence, on_token=on_token)
         if reply.action == "chat" and reply.text and not reply.data.get("needs_key"):
-            self._remember_turn(text, reply.text)
+            self._remember_turn(text, reply)
         return reply
 
     def _chat_once(
@@ -1214,9 +1254,6 @@ class Assistant:
         on_sentence: OnSentence | None = None,
         on_token: OnToken | None = None,
     ) -> Reply:
-        # Prior turns for the LLM. Passed only when non-empty so single-turn
-        # callers (and test fakes without the kwarg) stay byte-identical.
-        hist = {"history": list(self._chat_history)} if self._chat_history else {}
         # Personalise with the user's name when known.
         system = self.persona
         name = self.memory.get_profile("name")
@@ -1227,9 +1264,11 @@ class Assistant:
         # the memory block reaches CLOUD engines only when embeddings.yaml
         # `notes_context.share_with_cloud` allows it (default: it does not);
         # on-device and LAN-mesh backends always get it.
-        system_local = system + self._notes_context(text, lang)
+        notes = self._notes_context(text, lang)
+        system_local = system + notes
         system_cloud = system_local if self._notes_share_with_cloud else system
         kctx = self._knowledge(text, lang) if task == Task.OPEN_QA else None
+        local_only = bool(kctx and kctx.local_only)
         if kctx is not None:
             system_local += kctx.local
             system_cloud += kctx.cloud
@@ -1238,9 +1277,10 @@ class Assistant:
         # preferring the 11B-Ollama when reachable. Falls through to Gemini/canned.
         if self.router is not None:
             reply = self._route_chat(text, system_local, system_cloud, lang, task,
-                                     on_sentence, on_token, hist=hist,
-                                     local_only=bool(kctx and kctx.local_only))
+                                     on_sentence, on_token, local_only=local_only)
             if reply is not None:
+                if self._fed_private(reply.data["engine"], notes, kctx):
+                    reply.data["private"] = True
                 if kctx is not None:
                     reply.data["sources"] = kctx.sources
                 return reply
@@ -1249,23 +1289,33 @@ class Assistant:
             # no router). Local-first — OpenAI is only a fallback here; the new
             # policy reserves the cloud for OPEN_QA, which the router handles.
             if self.llm is not None and self.llm.available:
+                hist = self._history(cloud=False)
+                private = {"private": True} if self._fed_private("local", notes, kctx) else {}
                 if on_sentence is not None:
-                    return self._chat_stream_backend(
+                    reply = self._chat_stream_backend(
                         self.llm, "local", text, system_local, lang, on_sentence, on_token, hist=hist)
+                    reply.data.update(private)
+                    return reply
                 try:
                     return Reply(self.llm.chat(text, system=system_local, **hist),
-                                 lang, "chat", {"engine": "local"})
+                                 lang, "chat", {"engine": "local", **private})
                 except LlmError as e:
                     log.warning("local model failed (%s) — trying OpenAI/Gemini", e)
-            if self.openai is not None and self.openai.available:
+            if self.openai is not None and self.openai.available and not local_only:
                 try:
-                    return Reply(self.openai.chat(text, system=system_cloud, **hist),
+                    return Reply(self.openai.chat(text, system=system_cloud,
+                                                  **self._history(cloud=True)),
                                  lang, "chat", {"engine": "openai"})
                 except OpenAiError as e:
                     log.warning("OpenAI fallback failed (%s)", e)
+        if local_only:
+            # Private evidence and no local model: say so, never ask a cloud one.
+            return Reply(msg("chat.private_no_local", lang), lang, "chat",
+                         {"needs_key": True, "private": True})
         if self.gemini.available:
             try:
-                answer = self.gemini.chat(text, system=system_cloud, **hist)
+                answer = self.gemini.chat(text, system=system_cloud,
+                                          **self._history(cloud=True))
             except GeminiError as e:
                 return Reply(msg("error.chat_failed", lang, error=e), lang, "error")
             return Reply(answer, lang, "chat", {"engine": "gemini"})
@@ -1306,8 +1356,7 @@ class Assistant:
         is_cloud = getattr(self.router, "is_cloud", None)
         return bool(is_cloud(name)) if callable(is_cloud) else False
 
-    def _chat_upgrade(self, text: str, lang: str, decided: Reply,
-                      hist: dict[str, list[tuple[str, str]]]) -> Reply:
+    def _chat_upgrade(self, text: str, lang: str, decided: Reply) -> Reply:
         """Owner opt-in 2026-12-21: the command decision stays on the COMMAND
         chain (Bocian), but a plain conversation answer is re-asked on
         `routing.chat_task` (paul: Claude → ChatGPT → Bocian). The chain stops at
@@ -1331,10 +1380,15 @@ class Assistant:
         name = self.memory.get_profile("name")
         if name:
             system += msg("prompts.chat.user_name", lang, name=name)
-        system_local = system + self._notes_context(text, lang)
+        notes = self._notes_context(text, lang)
+        system_local = system + notes
         system_cloud = system_local if self._notes_share_with_cloud else system
         kctx = self._knowledge(text, lang)
         if kctx is not None:
+            if kctx.local_only:
+                # Kept from the cloud now, so kept from it later as well, even
+                # if the decided reply (made without the passages) stands.
+                decided.data["private"] = True
             system_local += kctx.local
             system_cloud += kctx.cloud
         for engine, backend in self._routes(task, bool(kctx and kctx.local_only)):
@@ -1342,9 +1396,11 @@ class Assistant:
             # even the deciding backend is asked again (now with them).
             if engine == decided_by and kctx is None:
                 break
-            sys_for = system_cloud if self._is_cloud(engine) else system_local
+            cloud = self._is_cloud(engine)
+            sys_for = system_cloud if cloud else system_local
             try:
-                answer = backend.chat(text, system=sys_for, **hist).strip()
+                answer = backend.chat(text, system=sys_for,
+                                      **self._history(cloud=cloud)).strip()
             except (LlmError, OpenAiError) as e:
                 log.warning("chat via %s failed (%s) — trying next", engine, e)
                 continue
@@ -1354,6 +1410,8 @@ class Assistant:
             log.info("chat answered by %s (decided by %s)", engine, decided_by)
             data: dict[str, Any] = {
                 "engine": engine, "task": task.value, "decided_by": decided_by}
+            if self._fed_private(engine, notes, kctx):
+                data["private"] = True
             if kctx is not None:
                 data["sources"] = kctx.sources
             return Reply(answer, lang, "chat", data)
@@ -1368,22 +1426,24 @@ class Assistant:
         task: Task,
         on_sentence: OnSentence | None,
         on_token: OnToken | None,
-        hist: dict[str, list[tuple[str, str]]] | None = None,
         local_only: bool = False,
     ) -> Reply | None:
         """Try each available backend for ``task`` in order; return the first
         success, or ``None`` so ``_chat`` falls through to Gemini/canned. A
         backend that fails BEFORE emitting anything is skipped for the next.
         Cloud engines get ``system_cloud`` (the memory block withheld unless
-        `share_with_cloud`); everything on-device/LAN gets ``system``."""
+        `share_with_cloud`) and the history without its private turns;
+        everything on-device/LAN gets ``system`` and the whole history."""
         for name, backend in self._routes(task, local_only):
-            sys_for = system_cloud if self._is_cloud(name) else system
+            cloud = self._is_cloud(name)
+            sys_for = system_cloud if cloud else system
+            hist = self._history(cloud=cloud)
             try:
                 if on_sentence is not None:
                     return self._chat_stream_backend(
                         backend, name, text, sys_for, lang, on_sentence, on_token,
                         task=task, hist=hist)
-                answer = backend.chat(text, system=sys_for, **(hist or {}))
+                answer = backend.chat(text, system=sys_for, **hist)
                 return Reply(answer, lang, "chat", {"engine": name, "task": task.value})
             except (LlmError, OpenAiError) as e:
                 log.warning("backend %s failed for %s (%s) — trying next", name, task.value, e)

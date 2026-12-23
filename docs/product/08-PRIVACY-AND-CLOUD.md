@@ -54,7 +54,7 @@ authenticated LLM gateway over Tailscale (see `docs/07-CONFIGURATION.md`).
 |--------------------------|------------|
 | The spoken question (transcript) of a plain conversation turn | Audio of any kind, voice-ID embeddings |
 | The conversation prompt (persona, the owner's chosen name) | Voice commands and the command decision (Bocian, on-device) |
-| The last few conversation turns | The "heard" archive (the nightly Claude step gets only what was said *to* Jessica — see 2026-12-22 below) |
+| The last few conversation turns, without the private ones (see 2026-12-24 below) | The "heard" archive (the nightly Claude step gets only what was said *to* Jessica — see 2026-12-22 below) |
 | Matching notes — **only** if `embeddings.yaml share_with_cloud: true` (default off) | Anything while paul or the keys are unavailable — Bocian / Bielik answer instead |
 
 ### Extended 2026-12-22: knowledge passages and the nightly Claude review
@@ -66,7 +66,7 @@ reviews each day at the end of the night — within a budget of $200/month
 | Sent to Claude / ChatGPT | Never sent |
 |--------------------------|------------|
 | With a conversation question: passages from **shareable** sources — `~/dev` code and docs, redacted system state | Passages from **private** sources — Jessica's memory (notes, conversations), `heard` transcripts, `~/Documents`, the NAS. A question whose best passage is private is answered **locally only** |
-| Nightly (one Batches request, deleted after reading): the day's history of what was said **to** Jessica — utterances, intents, her replies, outcomes; the local review verdicts; the night report | Transcripts of household speech not addressed to Jessica — those are read only by a **local** model, which writes a quote-free digest (topics, unmet requests); the digest is sent |
+| Nightly (one Batches request, deleted after reading): the day's history of what was said **to** Jessica — utterances, intents, her replies, outcomes, without private turns and note/reminder commands; the local review verdicts; the night report | Transcripts of household speech not addressed to Jessica — those are read only by a **local** model, which writes a quote-free digest (topics, unmet requests); the digest is sent |
 | Nightly: up to 10 shareable passages relevant to the day's failures, ~12 shareable chunks to write retrieval test questions for | Secret files (never indexed) and tokens (redacted before storage) |
 
 **The owner's IDEs (also 2026-12-22):** a code question asked through
@@ -104,9 +104,17 @@ in llm-gate's `ops` work (deployed only when the owner merges it):
 * an optional second token never yields private passages, for cloud agents and
   for a Pi that could be stolen.
 
-**Known gap, not fixed:** Jessica's own brain (`assistant/engine.py`) keeps its
-recent turns itself. After she has answered from the owner's notes, that answer
-is part of the history of the next question, which may go to Claude.
+**Private turns stay home afterwards too (2026-12-24).** Jessica's brain
+(`assistant/engine.py`) marks every remembered turn as private when the model
+that answered was given notes, voice memos, a private passage or an earlier
+private turn, or when the best passage was private. Local models get the whole
+history; a cloud model gets it without the private turns (question and answer
+are dropped together, no placeholder). If the best passage is private and no
+local model answers, Jessica says so instead of asking a cloud one. The mark is
+stored with the day's conversation log, and the nightly Claude batch leaves out
+private turns and the note and reminder commands. Notes shared on purpose
+(`share_with_cloud: true`) don't make a turn private. Not caught: private
+details the owner says again in a new, plain question.
 
 Every Claude call is metered (`llm.yaml budget`; the IDE under its own
 `ide_daily_usd`); over the allowance Claude is skipped. Removing `ANTHROPIC_API_KEY` stops both the daytime and the nightly

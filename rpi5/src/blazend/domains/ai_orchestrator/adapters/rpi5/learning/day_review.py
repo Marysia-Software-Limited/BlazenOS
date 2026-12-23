@@ -10,9 +10,10 @@ Owner decisions (2026-12-22):
   (:func:`scrub` enforces it).
 * **Claude, the last step:** one Message Batches request (half price) gets the
   day's history of everything said **to Jessica** (events + conversations:
-  utterance, intent, reply, outcome), the Bocian review verdicts, the local
-  digest, the night report and **shareable** RAG passages (code, docs, system
-  state — never private sources). It returns, as structured JSON:
+  utterance, intent, reply, outcome; without the private turns, see
+  :func:`shareable_turns`), the Bocian review verdicts, the local digest, the
+  night report and **shareable** RAG passages (code, docs, system state — never
+  private sources). It returns, as structured JSON:
   command examples (accepted only when the real regex triggers validate them,
   as in the Bocian review), retrieval test questions for the RAG tuning loop,
   and proposals for the owner (reported, never applied).
@@ -36,6 +37,7 @@ from typing import Any
 from blazend.domains.ai_orchestrator.adapters.rpi5.assistant.command_index import (
     IntentMatcher,
 )
+from blazend.domains.ai_orchestrator.adapters.rpi5.assistant.wake import strip_wake
 from blazend.domains.ai_orchestrator.adapters.rpi5.learning.self_improve import (
     Example,
     ReviewResult,
@@ -53,6 +55,10 @@ ChatFn = Callable[[str, str], str]
 _FAILURE_OUTCOMES = frozenset({"not_understood", "denied", "corrected", "negative_reaction",
                                "unconfirmed", "repeat_after_prompt", "emotional"})
 
+# Commands whose words are a note, a reminder or a question about them.
+_MEMORY_INTENTS = frozenset({"remember_note", "note_create", "memory_search", "add_reminder",
+                             "reminder_create", "reminder_delete"})
+
 
 @dataclass
 class Turn:
@@ -64,6 +70,7 @@ class Turn:
     reply: str = ""
     engine: str = ""
     node: str = "paul"
+    private: bool = False      # never sent to Claude
 
     @property
     def failed(self) -> bool:
@@ -98,7 +105,8 @@ def load_history(learn: Path, since: Any, remote: dict[str, list[dict[str, Any]]
                 continue
             turns.append(Turn(ts=str(e.get("ts", "")), text=text or "(nic nie zrozumiano)",
                               outcome=outcome, intent=str(e.get("intent") or ""),
-                              route=str(e.get("route") or ""), node=node))
+                              route=str(e.get("route") or ""), node=node,
+                              private=e.get("intent") in _MEMORY_INTENTS))
 
     from_events(_jsonl(learn / "events.jsonl"), "paul")
     for node, rows in remote.items():
@@ -108,9 +116,26 @@ def load_history(learn: Path, since: Any, remote: dict[str, list[dict[str, Any]]
             if keep(c.get("ts")) and str(c.get("text") or "").strip():
                 turns.append(Turn(ts=str(c.get("ts", "")), text=str(c["text"]).strip(),
                                   outcome="chat", reply=str(c.get("reply") or ""),
-                                  engine=str(c.get("engine") or "")))
+                                  engine=str(c.get("engine") or ""),
+                                  # Rows from before the flag (2026-12-24): only
+                                  # an answer Claude gave is known to be plain.
+                                  private=bool(c.get("private", c.get("engine") != "claude"))))
     turns.sort(key=lambda t: t.ts)
     return turns
+
+
+def shareable_turns(turns: Sequence[Turn], verdicts: Sequence[ReviewResult]
+                    ) -> tuple[list[Turn], list[ReviewResult]]:
+    """What Claude may see: no private turn, no note or reminder command, and no
+    second record of one (an utterance can be in the event log, the conversation
+    log and the local review at once)."""
+    def key(text: str) -> str:
+        return strip_wake(text).lower().strip(" .!?…")
+
+    private = {key(t.text) for t in turns if t.private}
+    private |= {key(r.item.text) for r in verdicts if r.intent in _MEMORY_INTENTS}
+    return ([t for t in turns if key(t.text) not in private],
+            [r for r in verdicts if key(r.item.text) not in private])
 
 
 # -- 2. local digest of everything heard ----------------------------------------------
@@ -640,7 +665,7 @@ def review_day(*, learn: Path, day: str, since: Any, remote: dict[str, list[dict
         json.dumps(digest, ensure_ascii=False, indent=1), encoding="utf-8")
 
     out = ClaudeOutcome()
-    turns = load_history(learn, since, remote)
+    turns, verdicts = shareable_turns(load_history(learn, since, remote), verdicts)
     rag: dict[str, Any] | None = None
     if not ccfg.enabled:
         out.status = "wyłączone (learning.yaml nightly.claude.enabled)"
@@ -693,4 +718,4 @@ def review_day(*, learn: Path, day: str, since: Any, remote: dict[str, list[dict
 
 __all__ = ["CLAUDE_SCHEMA", "DayReviewDeps", "review_day", "shareable_passages", "ClaudeBatch", "ClaudeCfg", "ClaudeOutcome", "Turn", "build_prompt",
            "catalogue", "fit", "load_history", "local_digest", "sample_test_chunks",
-           "save_questions", "scrub", "tune", "validate"]
+           "save_questions", "scrub", "shareable_turns", "tune", "validate"]

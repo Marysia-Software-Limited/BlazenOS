@@ -299,7 +299,8 @@ def log_conversation(text: str, reply: Reply, meta: dict[str, Any], *,
     """Append one chat turn to ``learning/conversations/<day>.jsonl`` (2026-12-22):
     the day's history of what was said TO Jessica and what she answered — read
     by the nightly review (local models, then Claude at the end) and indexed
-    into the private ``jessica`` RAG source. Best-effort, never raises."""
+    into the private ``jessica`` RAG source. ``private`` keeps a turn made from
+    the owner's own material out of the Claude step. Best-effort, never raises."""
     try:
         now = now or datetime.now()
         d = (root or _state_root()) / "learning" / "conversations"
@@ -308,6 +309,7 @@ def log_conversation(text: str, reply: Reply, meta: dict[str, Any], *,
                "reply": reply.text, "action": reply.action, "lang": reply.language,
                "engine": reply.data.get("engine", ""),
                "sources": reply.data.get("sources", []),
+               "private": reply.private,
                "speaker_owner": meta.get("speaker_owner"),
                "speaker_sim": meta.get("speaker_sim")}
         with (d / f"{now:%Y-%m-%d}.jsonl").open("a", encoding="utf-8") as f:
