@@ -820,7 +820,7 @@ class Assistant:
         # Not a known command, not a conversation: say so (the orchestrator
         # rate-limits the cue) instead of guessing. This utterance is a
         # learning-loop candidate, not a chat prompt.
-        return Reply("", lang, "not_understood")
+        return Reply("", lang, "not_understood", {"transcript": text})
 
     def _hybrid(self, text: str, lang: str) -> Reply:
         """Commands are part of the conversation (2026-12-21): the nearest
@@ -863,13 +863,13 @@ class Assistant:
             except LlmError as e:
                 log.warning("local model failed (%s)", e)
         if reply is None or not reply.text:
-            return Reply("", lang, "not_understood")
+            return Reply("", lang, "not_understood", {"transcript": text})
         canonical = parse_llm_command(reply.text)
         if canonical is None:
             if claims_unrun_action(reply.text):
                 log.info("LLM claimed an action it never ran for %r: %r",
                          text, reply.text[:80])
-                return Reply("", lang, "not_understood")
+                return Reply("", lang, "not_understood", {"transcript": text})
             if self._fed_private(reply.data["engine"], notes, None):
                 reply.data["private"] = True
             reply = self._chat_upgrade(text, lang, reply)
@@ -897,7 +897,7 @@ class Assistant:
         if hit is None or hit[0] not in rag.examples:
             log.info("LLM command %r for %r matched no allowed intent",
                      canonical, text)
-            return Reply("", lang, "not_understood")
+            return Reply("", lang, "not_understood", {"transcript": text})
         log.info("command via LLM: %s %s (%r ← %r)", hit[0], hit[1], canonical, text)
         return Reply("", lang, "intent", {
             "intent": hit[0], "params": hit[1], "route": "llm",

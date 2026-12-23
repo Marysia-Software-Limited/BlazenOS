@@ -589,3 +589,21 @@ def test_followup_owner_voice_still_flows(tmp_path):
         lead_in_s=5.0, speaker_id=_OwnerSpeaker(), speaker_thr=0.45))
     env = pub.published[0]
     assert env.topic == "asr.final" and env.data["speaker_owner"] is True
+
+
+def test_not_understood_carries_the_utterance_for_the_nightly_review(tmp_path):
+    """The nightly review learns from misses; until 2026-12-24 the reply carried
+    no transcript and the orchestrator logged every miss with empty text."""
+    a = _assistant(tmp_path, _HistBackend())
+    r = a.route("Dżesika, zrób mi fikołka przez płot", now=NOW)
+    assert r.action == "not_understood"
+    # as the engine saw it: the wake word is already taken off
+    assert r.data["transcript"] == "zrób mi fikołka przez płot"
+
+
+def test_the_orchestrator_logs_a_miss_with_its_text():
+    from blazend.domains.systems.adapters.rpi5.orchestrator.supervisor import miss_text
+
+    assert miss_text({"action": "not_understood", "payload": {"transcript": "zrób coś"}}) == "zrób coś"
+    assert miss_text({"action": "not_understood", "payload": None}) == ""
+    assert miss_text({"action": "not_understood"}) == ""

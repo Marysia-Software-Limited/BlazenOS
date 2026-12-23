@@ -400,6 +400,12 @@ def _make_wake_beep_wav(rate: int = _BEEP_RATE_HZ) -> bytes:
     return buf.getvalue()
 
 
+def miss_text(data: dict[str, Any]) -> str:
+    """The utterance of a ``not_understood`` reply (the brain puts it in the
+    payload, as it does for a negative reaction)."""
+    return str((data.get("payload") or {}).get("transcript", ""))
+
+
 class Orchestrator:
     """The supervisor process. One per system."""
 
@@ -1413,8 +1419,9 @@ class Orchestrator:
                     log.info("negative reaction — conversation closed quietly")
                 if str(env.data.get("action")) == "not_understood":
                     # Learning label: an owner utterance the closed list did
-                    # not match (the clip text rides along via peek).
-                    self._learn_event("not_understood", "", env.data)
+                    # not match. Its text rides in the payload: the nightly
+                    # review has nothing to learn from an empty one.
+                    self._learn_event("not_understood", miss_text(env.data), env.data)
                     if (self._earcons.get("error_tone")
                             and not self._radio.playing
                             and not await self._register_miss()):
