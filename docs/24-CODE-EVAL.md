@@ -25,6 +25,7 @@ legacy state rule (state = the parent of `BLAZEN_DATA_DIR`, so
 |---|---|
 | `heldout.lock.json` | the lock (below) |
 | `repos.json` | the repositories to mine: manifest id, short name, git source, test interpreter, read-only paths, `PYTHONPATH`, `extra.rag_indexed` |
+| `src/<repo>`, `envs/<repo>` | the clones and test virtualenvs `repos.json` points at (blazen_os at `a37e1a9`, its interpreter is this repo's `.venv`) |
 | `tasks/v1.json` | task set v1 (merged from `tasks/part-*.json`, one per repo) |
 | `runs/<run>.json`, `.md` | one file per run |
 | `reports/2026-12-23-baseline-smoke.md` | the first baseline (below) |
