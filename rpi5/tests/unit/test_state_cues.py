@@ -351,3 +351,103 @@ async def test_ring_accepts_free_text_via_nlu_miss(tmp_path):
     import json as _json
     assert _json.loads((tmp_path / "call" / "answer-tg1.json").read_text())[
         "answer"] == "accept"
+
+
+# ----- language marker + owner notices (2026-12-23) -----------------------------
+
+def _bilingual(tmp_path, monkeypatch, *, notices: bool = True):
+    """A paul-like site: PL + EN enabled, owner notices on, state under tmp."""
+    site = tmp_path / "site"
+    site.mkdir()
+    (site / "system.yaml").write_text(
+        "languages:\n  enabled: [pl, en]\n  default: pl\n  pinned: pl\n", encoding="utf-8")
+    (site / "notify.yaml").write_text(
+        f"enabled: {'true' if notices else 'false'}\n", encoding="utf-8")
+    monkeypatch.setenv("BLAZEN_CONFIG_ROOT", f"{REPO.parent / 'configs'}:{site}")
+    monkeypatch.setenv("BLAZEN_RUNTIME_DIR", str(tmp_path))
+    monkeypatch.setenv("BLAZEN_DATA_DIR", str(tmp_path / "state" / "data"))
+    return _announce_orch(tmp_path)
+
+
+def _intent(name: str, transcript: str, **extra) -> Envelope:
+    return Envelope(topic="nlu.intent", source="blazend-brain", data={
+        "intent": name, "transcript": transcript, "language": "pl",
+        "params": {}, **extra})
+
+
+def test_single_language_node_has_no_marker(tmp_path):
+    orch, _ = _orch(tmp_path)
+    assert orch._enabled_langs == ("pl",)
+    assert not (tmp_path / "language").exists()
+
+
+@pytest.mark.asyncio
+async def test_language_marker_follows_the_switch(tmp_path, monkeypatch):
+    orch, spoken, _ = _bilingual(tmp_path, monkeypatch)
+    marker = tmp_path / "language"
+    assert marker.read_text() == "pl"
+    spool = tmp_path / "announce"
+    spool.mkdir(exist_ok=True)
+    (spool / "l.json").write_text('{"set_language": "en"}', encoding="utf-8")
+    await orch._process_announcements(spool)   # `jessica lang en`
+    assert marker.read_text() == "en" and orch._lang == "en"
+    assert spoken == ["From now on I'll speak English."]
+    (spool / "n.json").write_text('{"text": "Build finished"}', encoding="utf-8")
+    (spool / "p.json").write_text('{"set_language": "pl"}', encoding="utf-8")
+    await orch._process_announcements(spool)
+    assert marker.read_text() == "pl"
+    assert spoken[-1] == "Od teraz mówię po polsku."
+
+
+@pytest.mark.asyncio
+async def test_low_priority_notice_waits_for_the_radio(tmp_path, monkeypatch):
+    orch, spoken, _ = _bilingual(tmp_path, monkeypatch)
+    orch._radio = types.SimpleNamespace(playing=True)  # type: ignore[assignment]
+    spool = tmp_path / "announce"
+    spool.mkdir(exist_ok=True)
+    (spool / "low.json").write_text(
+        '{"text": "Indeks gotowy", "priority": "low"}', encoding="utf-8")
+    await orch._process_announcements(spool)
+    assert spoken == [] and (spool / "low.json").exists()   # kept, radio untouched
+    orch._radio = types.SimpleNamespace(playing=False)  # type: ignore[assignment]
+    await orch._process_announcements(spool)
+    assert spoken == ["Indeks gotowy"] and not (spool / "low.json").exists()
+
+
+@pytest.mark.asyncio
+async def test_question_is_answered_by_the_owners_voice(tmp_path, monkeypatch):
+    from blazend.domains.systems.adapters.rpi5 import notify as owner_notify
+    orch, spoken, _ = _bilingual(tmp_path, monkeypatch)
+    q = owner_notify.ask("Wdrożyć bramkę?")
+    # another voice: ignored, the question stays open
+    assert await orch._answer_owner_question(
+        _intent("wake_ack", "tak", speaker_owner=False, speaker_sim=0.2))
+    assert owner_notify.get_question(q["id"])["status"] == "open"
+    # an ordinary command is not an answer
+    assert not await orch._answer_owner_question(_intent("radio_play", "włącz radio"))
+    # "później" keeps it open; the owner's "tak" answers it
+    assert await orch._answer_owner_question(_intent("proxy_answer", "później"))
+    assert owner_notify.get_question(q["id"])["status"] == "open"
+    assert await orch._answer_owner_question(
+        _intent("wake_ack", "Dżesika, tak", speaker_owner=True, speaker_sim=0.8))
+    got = owner_notify.get_question(q["id"])
+    assert (got["status"], got["answer"], got["via"]) == ("answered", "yes", "voice")
+    assert spoken[-1] == "Przekazuję odpowiedź: tak."
+    # nothing pending any more → "tak" is an ordinary utterance again
+    assert not await orch._answer_owner_question(_intent("wake_ack", "tak"))
+
+
+@pytest.mark.asyncio
+async def test_cli_only_question_is_not_answered_by_voice(tmp_path, monkeypatch):
+    from blazend.domains.systems.adapters.rpi5 import notify as owner_notify
+    orch, spoken, _ = _bilingual(tmp_path, monkeypatch)
+    q = owner_notify.ask("Usunąć stare kopie?", cli_only=True)
+    assert await orch._answer_owner_question(_intent("wake_ack", "tak"))
+    assert owner_notify.get_question(q["id"])["status"] == "open"
+    assert "przy komputerze" in spoken[-1]
+
+
+@pytest.mark.asyncio
+async def test_voice_answers_are_off_when_notices_are_off(tmp_path, monkeypatch):
+    orch, _spoken, _ = _bilingual(tmp_path, monkeypatch, notices=False)
+    assert not await orch._answer_owner_question(_intent("wake_ack", "tak"))

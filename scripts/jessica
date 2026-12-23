@@ -1,0 +1,21 @@
+#!/usr/bin/env bash
+# jessica — the owner's command line to Jessica and the coding proxy
+# (docs/23-OWNER-NOTICES.md). Runs the deployed blazend when there is one
+# (user install under ~/.local/share/blazen, appliance under /usr/lib/blazen),
+# else this checkout, with the same data, config and runtime directories the
+# services use, so the CLI and the services see the same files.
+set -euo pipefail
+here="$(cd "$(dirname "$(readlink -f "$0")")/.." && pwd)"
+if [ -d "$HOME/.local/share/blazen/blazend" ]; then      # user install (desktop)
+  root="$HOME/.local/share/blazen"; py="$root/venv/bin/python"
+  : "${BLAZEN_DATA_DIR:=$root/data}"
+  : "${BLAZEN_CONFIG_ROOT:=$root/defaults:$HOME/.config/blazen}"
+  export BLAZEN_DATA_DIR BLAZEN_CONFIG_ROOT
+elif [ -d /usr/lib/blazen/blazend ]; then                # appliance
+  root=/usr/lib/blazen; py="$root/.venv/bin/python"
+  : "${BLAZEN_RUNTIME_DIR:=/run/blazen}"; export BLAZEN_RUNTIME_DIR
+else                                                     # this checkout
+  root="$here/rpi5/src"; py="$here/.venv/bin/python"
+fi
+[ -x "$py" ] || py=python3
+PYTHONPATH="$root${PYTHONPATH:+:$PYTHONPATH}" exec "$py" -m blazend.domains.systems.adapters.rpi5.jessica_cli "$@"

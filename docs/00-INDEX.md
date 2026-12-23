@@ -27,6 +27,7 @@ Read top-to-bottom on first contact. Afterwards, re-read only what changed.
 | 20  | [`20-LINUX-INSTALLER.md`](20-LINUX-INSTALLER.md) | **Common Linux installer** (`installer/`) — the full voice pipeline natively on Arch/Debian/Fedora; desktop (user units, XDG) vs appliance modes; runtime Jabra-preferred/ALSA-fallback audio detection; the CUDA profile (large-v3-turbo + Ollama Bielik 11B); macOS seam stubbed. |
 | 21  | [`21-TRANSLATIONS.md`](21-TRANSLATIONS.md) | Message catalogue (`configs/phrases.yaml`) and the translation workflow. |
 | 22  | [`22-KNOWLEDGE-RAG.md`](22-KNOWLEDGE-RAG.md) | **Knowledge base + compute pool** (2026-12-22) — paul-wide RAG (code, docs, Jessica's memory, documents, NAS, system state; private sources local-only), the mesh compute pool (3090 at night, 780M, rachel, future nodes), `/v1/rag/search`, the nightly Claude review and the $200/month budget. |
+| 23  | [`23-OWNER-NOTICES.md`](23-OWNER-NOTICES.md) | **Owner notices and questions** (2026-12-23) — the coding proxy speaks through Jessica, asks closed questions answered by voice or CLI; `/v1/notify`, `/v1/ask`, MCP `notify_owner` / `ask_owner`, the `jessica` command. |
 
 ## Android & iOS (mobile twins in this monorepo)
 

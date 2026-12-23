@@ -180,6 +180,23 @@ free at synthesis time.
 
 Pinned state is in `/run/blazen/state.json` (`languages.pinned: "pl" | "en" | null`).
 
+**Listening follows the switch (Decision 2026-12-23, owner).** The shipped
+runtime stays Polish-only, but a site may enable both languages
+(`languages.enabled: [pl, en]`; paul does, with Polish as the owner's own
+setting). On such a node the orchestrator writes the current language to
+`<runtime>/language` and the recogniser decodes in that language
+(`asr.engine.runtime_language`), so after *"Dżesika, speak English"* English
+commands work, and *"Jessica, speak Polish"* returns. Because the recogniser
+is forced to one language, the phrase that switches **back** may arrive in the
+other one (*"mów po polsku"* heard by an English decoder is noise): a short
+wake utterance that is unsure, or sounds like a switch, is decoded once more
+in the other language and accepted **only** if that decode is one of the
+anchored switch phrases (`asr.__main__._rescue_language_switch`). Overheard
+talk cannot switch the language: the wake word, the anchoring and the length
+limit all still apply (the 2026-09-11 incident). The Polish lexicon repair is
+skipped for English transcripts. From the computer: `jessica lang pl|en`
+([`23-OWNER-NOTICES.md`](23-OWNER-NOTICES.md)).
+
 **Implemented (M5):** the orchestrator's `IntentDispatcher`
 ([`blazend/dispatch.py`](../rpi5/src/blazend/dispatch.py)) acts on the
 `switch_language` / `unpin_language` / `languages.list` fast-path intents.

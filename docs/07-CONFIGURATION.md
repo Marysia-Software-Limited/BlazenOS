@@ -657,6 +657,28 @@ Full design: [`22-KNOWLEDGE-RAG.md`](22-KNOWLEDGE-RAG.md).
 - **Voice**: „ile wydałaś na Claude'a?" (`claude_budget`, tool
   `cloud.budget`) — month-to-date / today / left.
 
+### Owner notices and questions (`notify.yaml`, 2026-12-23)
+
+Spoken notices and closed questions from the coding proxy and the `jessica`
+CLI. See [`23-OWNER-NOTICES.md`](23-OWNER-NOTICES.md).
+
+| Key | Default | Meaning |
+|---|---|---|
+| `enabled` | `false` | Master switch. Off on the appliance; the owner's desktop sets `true`. Off = nothing is queued, the HTTP doors answer 404 and the MCP tools are not listed. |
+| `max_chars` | `300` | Longest spoken notice. |
+| `dedupe_s` | `600` | The same sentence within this time is dropped. |
+| `rate.max_per_hour` | `12` | Limit for low and normal notices. |
+| `quiet_hours.start` / `.end` | `22:00` / `08:00` | Low and normal notices are held, then read as one summary. |
+| `questions.timeout_s` | `900` | When an unanswered question expires. |
+| `questions.voice_answers` | `true` | Allow „Dżesika, tak / nie / opcja druga / później”. |
+| `questions.max_options` | `4` | Most options a question may carry. |
+
+**Bilingual site** (`system.yaml`, site override only): with
+`languages.enabled: [pl, en]` the orchestrator keeps `<runtime>/language`
+(`pl` or `en`) and speech recognition listens in that language instead of
+`asr.yaml language` ([`13-LANGUAGES.md`](13-LANGUAGES.md) §3.6). The repo
+default stays `enabled: [pl]`.
+
 ## Internet info — weather + news
 
 Two explicit, user-initiated web lookups (Polish-first):

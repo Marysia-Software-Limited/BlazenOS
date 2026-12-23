@@ -55,7 +55,10 @@ tool-specific operational notes; when they disagree with this file, the
    stays parity-required. Every user-facing voice surface ships in both —
    new intents, phrases, and scenarios are incomplete without their EN or
    PL counterpart. See
-   [`docs/13-LANGUAGES.md`](docs/13-LANGUAGES.md).
+   [`docs/13-LANGUAGES.md`](docs/13-LANGUAGES.md). The shipped runtime is
+   Polish-only; a site may enable both languages (owner decision
+   2026-12-23, paul does), and there the voice switch changes what Jessica
+   speaks and listens in.
 9. **Python + Rust only for the Pi 5 appliance.** Audio I/O, wake word,
    TTS, watchdog and IPC are Rust; orchestrator, ASR, LLM, bootstrap and
    config are Python. New Pi 5 components pick one per the rules in

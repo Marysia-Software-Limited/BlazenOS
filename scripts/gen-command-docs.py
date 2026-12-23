@@ -122,6 +122,11 @@ DESC: dict[str, str] = {
                     "dzwonka jest ignorowane."),
     "call_reject": ("Odrzuca przychodzące połączenie (\"odrzuć\"/\"nie "
                     "teraz\") — jak call_accept, tylko w oknie dzwonka."),
+    "proxy_answer": ("Odpowiedź na otwarte pytanie od asystenta kodowania "
+                     "(\"tak\"/\"nie\"/\"opcja druga\"/\"później\") — po wake "
+                     "wordzie, tylko głosem właściciela i tylko gdy pytanie czeka "
+                     "(notify.yaml); bez pytania jest ignorowane. To samo z "
+                     "komputera: `jessica answer`."),
     "wake_ack": "Krótkie potwierdzenie obecności po wake wordzie.",
     "stop_talking": "Natychmiast przerywa wypowiedź/przetwarzanie. Działa też BEZ wake worda podczas odtwarzania (sentinel stopu) i dla każdego głosu.",
     "repeat_last": "Powtarza ostatnią odpowiedź.",

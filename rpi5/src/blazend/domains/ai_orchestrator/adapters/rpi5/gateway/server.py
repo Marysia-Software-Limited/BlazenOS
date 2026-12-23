@@ -34,6 +34,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any
 
 from blazend.domains.ai_orchestrator.adapters.rpi5.assistant.openai import OpenAiError
+from blazend.domains.ai_orchestrator.adapters.rpi5.gateway import owner_doors
 from blazend.domains.ai_orchestrator.core.model_router import Task
 from blazend.domains.local_ai.adapters.rpi5.localllm import LlmError
 
@@ -285,11 +286,14 @@ class Gateway:
         if method == "ping":
             return _rpc_result(rid, {})
         if method == "tools/list":
-            return _rpc_result(rid, {"tools": MCP_TOOLS})
+            return _rpc_result(rid, {"tools": MCP_TOOLS + owner_doors.advertised_tools()})
         if method == "tools/call":
             name, args = params.get("name"), params.get("arguments") or {}
             try:
                 text = self._mcp_tool(str(name), args)
+            except owner_doors.DoorError as exc:
+                return _rpc_result(rid, {"content": [{"type": "text", "text": str(exc)}],
+                                         "isError": True})
             except GatewayError as exc:
                 return _rpc_result(rid, {"content": [{"type": "text", "text": str(exc)}],
                                          "isError": True})
@@ -298,6 +302,8 @@ class Gateway:
         return _rpc_error(rid, -32601, f"method not found: {method}")
 
     def _mcp_tool(self, name: str, args: dict[str, Any]) -> str:
+        if name in owner_doors.MCP_TOOL_NAMES:  # the owner's ear (notify.yaml)
+            return owner_doors.mcp_tool(name, args)
         if self.knowledge is None:
             raise GatewayError(404, "the knowledge base is off on this host")
         if name == "knowledge_status":
@@ -505,13 +511,37 @@ def make_handler(gateway: Gateway, token: str) -> type[BaseHTTPRequestHandler]:
                 self._send(200, gateway.models())
             elif route == "/mcp":
                 self._error(405, "no server-initiated stream; POST JSON-RPC to /mcp")
+            elif route.startswith("/v1/ask/"):
+                try:
+                    self._send(200, owner_doors.get(route.rsplit("/", 1)[1]))
+                except owner_doors.DoorError as exc:
+                    self._error(exc.status, str(exc))
             else:
                 self._error(404, "not found")
+
+        def _owner_door(self, route: str) -> None:
+            """/v1/notify and /v1/ask — speak to / ask the owner (owner_doors)."""
+            client = self.client_address[0]
+            try:
+                body = self._body()
+                if not isinstance(body, dict):
+                    raise GatewayError(400, "body must be an object")
+                door = owner_doors.notify if route == "/v1/notify" else owner_doors.ask
+                result = door(body, source=f"http:{client}")
+            except (GatewayError, owner_doors.DoorError) as exc:
+                log.info("gateway %s %s → %d (%s)", client, route, exc.status, exc)
+                self._error(exc.status, str(exc))
+                return
+            log.info("gateway %s %s → %s", client, route, result.get("status"))
+            self._send(200, result)
 
         def do_POST(self) -> None:  # noqa: N802 — stdlib name
             if not self._authorized():
                 return
             route = self.path.rstrip("/")
+            if route in ("/v1/notify", "/v1/ask"):
+                self._owner_door(route)
+                return
             if route not in ("/v1/chat/completions", "/v1/rag/search", "/mcp"):
                 self._error(404, "not found")
                 return

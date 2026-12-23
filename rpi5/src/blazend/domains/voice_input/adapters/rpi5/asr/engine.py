@@ -25,6 +25,7 @@ import numpy as np
 import numpy.typing as npt
 
 from blazend.config import load
+from blazend.ipc import runtime_dir
 
 # The `asr.final` language enum. Polish leads (Polish-first).
 SUPPORTED_LANGUAGES = ("pl", "en")
@@ -62,6 +63,20 @@ class BackendResult:
     language: str  # detected or forced language code (may be e.g. "de")
     text: str
     avg_logprob: float  # mean per-segment avg_logprob (Whisper); ~0 is confident
+
+
+def runtime_language() -> str | None:
+    """The language the orchestrator currently speaks and listens in, or None.
+
+    A bilingual node (system.yaml ``languages.enabled`` with more than one
+    entry) keeps ``<runtime>/language`` holding ``pl`` or ``en``; a voice
+    switch ("speak English" / "mów po polsku") rewrites it. Absent on a
+    single-language node, where ``asr.yaml language`` alone decides."""
+    try:
+        code = (runtime_dir() / "language").read_text(encoding="utf-8").strip()
+    except OSError:
+        return None
+    return code if code in SUPPORTED_LANGUAGES else None
 
 
 class WhisperBackend(Protocol):
@@ -261,13 +276,16 @@ class Transcriber:
 
     def transcribe(
         self, pcm: npt.NDArray[np.int16] | npt.NDArray[np.float32], sample_rate: int = 16_000,
-        *, unbiased: bool = False,
+        *, unbiased: bool = False, language: str | None = None,
     ) -> Transcript:
         """Transcribe one utterance. `language_mode` `auto` lets Whisper detect
         (then coerced Polish-first); `pl`/`en` force that language. ``unbiased``
         asks the local backend for a decode without the hotwords/prompt bias
-        (the remote server never applies one)."""
-        forced = None if self.language_mode == "auto" else self.language_mode
+        (the remote server never applies one). The language is, in order: the
+        ``language`` argument, the runtime marker of a bilingual node
+        (`runtime_language`), then ``asr.yaml language``."""
+        forced = language or runtime_language() or (
+            None if self.language_mode == "auto" else self.language_mode)
         if self.remote_url:
             remote = self._remote(pcm, sample_rate, forced)
             if remote is not None:

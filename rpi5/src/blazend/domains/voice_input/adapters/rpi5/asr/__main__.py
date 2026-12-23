@@ -464,6 +464,66 @@ class _WakeVerdict:
     harvest: str = ""  # wake-negative kind to keep the audio as ("" = none)
 
 
+# Language switch rescue (2026-12-23). On a bilingual node the recogniser is
+# forced to the current language, so the phrase that switches BACK arrives in
+# the other one ("mów po polsku" heard by an English decoder is noise). A short
+# wake utterance that is unsure, or sounds like a switch, is decoded once more
+# in the other language and kept ONLY when that decode is a switch command.
+_SWITCH_RE = re.compile(
+    r"^(speak|switch to) (polish|english)$"
+    r"|^m[óo]w po (polsku|angielsku)$"
+    r"|^prze[łl][ąa]cz na (polski|angielski)$")
+_SWITCH_HINT = re.compile(
+    r"(spik|spic|speak|switch|polish|polisz|english|inglisz|ingli|"
+    r"m[óo]w|muf|moof|move|polsk|angielsk|prze[łl][ąa]cz)")
+_SWITCH_MAX_WORDS = 6
+_SWITCH_UNSURE_CONF = 0.6
+
+
+def _command_text(text: str) -> str:
+    """Lower-cased transcript without punctuation and without wake tokens."""
+    words = [w for w in re.sub(r"[^\w\s]", " ", text.lower()).split()
+             if not _WAKE_LIKE.search(_fold(w))]
+    return " ".join(words)
+
+
+def _fold(word: str) -> str:
+    return word.translate(str.maketrans("ąćęłńóśźż", "acelnoszz"))
+
+
+def _rescue_language_switch(
+    pcm: np.typing.ArrayLike, sample_rate: int, transcriber: object,
+    verdict: _WakeVerdict,
+) -> _WakeVerdict:
+    """Return ``verdict``, or a ``final`` switch command found by decoding the
+    same audio in the node's other language (see `_SWITCH_RE`)."""
+    from blazend.domains.voice_input.adapters.rpi5.asr.engine import (
+        SUPPORTED_LANGUAGES,
+        runtime_language,
+    )
+    current = runtime_language()
+    if current is None or verdict.action not in ("final", "no_text") or not verdict.text:
+        return verdict
+    cmd = _command_text(verdict.text)
+    if not cmd or len(cmd.split()) > _SWITCH_MAX_WORDS or _SWITCH_RE.search(cmd):
+        return verdict
+    unsure = verdict.action == "no_text" or verdict.confidence < _SWITCH_UNSURE_CONF
+    if not (unsure or _SWITCH_HINT.search(cmd)):
+        return verdict
+    other = next(c for c in SUPPORTED_LANGUAGES if c != current)
+    alt = transcriber.transcribe(  # type: ignore[attr-defined]
+        pcm, sample_rate, language=other)
+    alt_cmd = _command_text(alt.text)
+    has_wake = verdict.has_wake or bool(_WAKE_LIKE.search(_fold(alt.text.lower())))
+    if not has_wake or not _SWITCH_RE.search(alt_cmd):
+        return verdict
+    log.info("asr: %r re-decoded in %s → language switch %r", verdict.text[:60],
+             other, alt.text)
+    return _WakeVerdict("final", text=alt.text, language=other,
+                        confidence=max(alt.confidence, _SWITCH_UNSURE_CONF),
+                        has_wake=True, speaker=verdict.speaker)
+
+
 def _judge_wake_window(
     pcm: np.typing.ArrayLike,
     sample_rate: int,
@@ -973,6 +1033,8 @@ async def _real_loop(pub: Publisher) -> None:
         verdict = await asyncio.to_thread(
             _judge_wake_window, pcm, ring.sample_rate, transcriber,
             speaker_id, judge_cfg)
+        verdict = await asyncio.to_thread(
+            _rescue_language_switch, pcm, ring.sample_rate, transcriber, verdict)
         if harvest and verdict.harvest and verdict.action != "final":
             if saved := _save_false_wake(pcm, ring.sample_rate, verdict.harvest):
                 log.info("harvested false-wake clip %s", saved.name)
@@ -996,7 +1058,8 @@ async def _real_loop(pub: Publisher) -> None:
             continue
         text = verdict.text
         sp = verdict.speaker
-        if lexicon is not None:
+        # The lexicon holds Polish vocabulary: leave an English transcript alone.
+        if lexicon is not None and verdict.language == "pl":
             text, hits = lexicon.correct(text, fuzzy_ratio=lex_ratio)
             if hits:
                 log.info("asr corrected: %s", "; ".join(hits))

@@ -38,6 +38,20 @@ intents:
         - "^(odrzu(ć|c)|odrzucam|nie odbieraj|nie teraz|nie odbieram)$"
     action: noop
 
+  # Answer to a pending question from the coding proxy (2026-12-23, notify.yaml).
+  # Handled by the orchestrator itself, only while a question is open and only
+  # after the wake word; "tak" / "nie" reach it through wake_ack / cancel_change
+  # and are classified from the transcript. With no question open: ignored.
+  - name: proxy_answer
+    triggers:
+      en:
+        - "^(option|number|choose( option)?) (one|two|three|four|[1-4]|first|second|third|fourth)$"
+        - "^(ask me later|later)$"
+      pl:
+        - "^(opcja|opcj(ę|e)|numer|wybieram( opcj(ę|e))?) (jeden|dwa|trzy|cztery|[1-4]|pierwsz(a|ą)|drug(a|ą)|trzeci(a|ą)|czwart(a|ą))$"
+        - "^(p(ó|o)(ź|z)niej|potem)$"
+    action: noop
+
   - name: wake_ack
     triggers:
       en:

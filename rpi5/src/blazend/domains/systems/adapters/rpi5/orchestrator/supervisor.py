@@ -31,6 +31,7 @@ from blazend.domains.ai_orchestrator.adapters.rpi5.assistant.audiobook_progress 
     AudiobookProgress,
 )
 from blazend.domains.ai_orchestrator.adapters.rpi5.dispatch import IntentDispatcher, SettingsStore
+from blazend.domains.systems.adapters.rpi5 import notify as owner_notify
 from blazend.domains.systems.adapters.rpi5.led import PipelineLeds
 from blazend.domains.systems.adapters.rpi5.led_hw import open_status_led
 from blazend.domains.systems.adapters.rpi5.recovery import for_level as recovery_for_level
@@ -415,6 +416,8 @@ class Orchestrator:
         self._publisher = Publisher(self._runtime_dir / "orchestrator.sock")
         self._dispatcher = dispatcher if dispatcher is not None else self._build_dispatcher()
         self._default_lang = self._load_default_lang()
+        self._enabled_langs = self._load_enabled_langs()
+        self._write_language_marker()
         self._greeting = self._load_greeting()
         self._require_wake, self._wake_window_s = self._load_wake_gating()
         self._awake_until = 0.0  # loop-clock deadline; speech acts only before it
@@ -737,7 +740,7 @@ class Orchestrator:
         else:
             return
         reports.mark_spoken(str(rep["day"]), _state_root())
-        lang = self._default_lang
+        lang = self._lang
         log.info("morning learning summary (%s)", rep["day"])
         await self._speak(reports.summary(rep, lang), lang)
 
@@ -817,7 +820,7 @@ class Orchestrator:
         except (OSError, ValueError):
             pass
         await asyncio.sleep(delay)
-        lang = self._default_lang
+        lang = self._lang
         text = en if lang == "en" else pl
         # Personal introduction: {name} → ", <owner>" from the stored profile
         # ("Błazen"), or nothing while no name is set.
@@ -845,6 +848,39 @@ class Orchestrator:
                 },
             )
         )
+
+    @staticmethod
+    def _load_enabled_langs() -> tuple[str, ...]:
+        """system.yaml ``languages.enabled`` (Polish-only unless a site adds en)."""
+        try:
+            enabled = load_config("system").data.get("languages", {}).get("enabled") or ["pl"]
+        except Exception:  # noqa: BLE001
+            enabled = ["pl"]
+        return tuple(str(c) for c in enabled)
+
+    @property
+    def _lang(self) -> str:
+        """The language Jessica speaks right now: a voice pin, else the default."""
+        return self._recovery_lang()
+
+    def _write_language_marker(self) -> None:
+        """Keep ``<runtime>/language`` in step with the current language on a
+        bilingual node, so the recogniser listens in the language she speaks
+        (asr.engine.runtime_language). A single-language node has no marker:
+        there ``asr.yaml language`` alone decides, as before."""
+        marker = self._runtime_dir / "language"
+        try:
+            if len(self._enabled_langs) < 2:
+                marker.unlink(missing_ok=True)
+                return
+            lang = self._lang if self._lang in self._enabled_langs else self._enabled_langs[0]
+            if not marker.exists() or marker.read_text(encoding="utf-8").strip() != lang:
+                tmp = marker.with_name("language.tmp")
+                tmp.write_text(lang, encoding="utf-8")
+                tmp.rename(marker)
+                log.info("language: now %s", lang)
+        except OSError as exc:
+            log.warning("language marker not written: %s", exc)
 
     def _recovery_lang(self) -> str:
         """Effective language for a fault cue: a voice pin, else the default."""
@@ -1075,7 +1111,7 @@ class Orchestrator:
                 return
             self._memo_stage = None  # abandon the title/content dialog
             self._memo_title = ""
-            await self._speak(msg("memo.retry_empty", self._default_lang))
+            await self._speak(msg("memo.retry_empty", self._lang))
         if env.topic == "vad.end":
             self._maybe_stopcheck(env)
         if env.topic == "wake.detected":
@@ -1154,7 +1190,7 @@ class Orchestrator:
                 # the answer the brain may still be generating.
                 self._cancel_heartbeat()
                 self._drop_next_reply = True
-                await self._speak(msg("misc.cancel", self._default_lang))
+                await self._speak(msg("misc.cancel", self._lang))
                 patch["last_command"] = {"intent": env.data.get("intent"),
                                          "result": "cancelled"}
                 await self._state.update(patch)
@@ -1197,6 +1233,11 @@ class Orchestrator:
                         "intent": env.data.get("intent"), "result": verdict}
                     await self._state.update(patch)
                     return
+            if self._awake() and await self._answer_owner_question(env):
+                patch["last_command"] = {
+                    "intent": env.data.get("intent"), "result": "proxy_answer"}
+                await self._state.update(patch)
+                return
             if self._awake():
                 # A recognised command ends any miss streak; when it answers
                 # the repeat-to-learn request it becomes a labelled example.
@@ -1310,6 +1351,7 @@ class Orchestrator:
                     }
                 # Keep the language pin authoritative in state (scenario 09).
                 patch["languages"] = {"pinned": self._dispatcher.pinned_language()}
+                self._write_language_marker()
         # Radio + spoken replies from the brain (LLM). The fast-path dispatcher
         # (nlu.intent, above) calls the SAME _act_on_reply, since its reply is
         # published to TTS but never loops back here as an incoming brain.reply.
@@ -1979,7 +2021,7 @@ class Orchestrator:
                     self._awaiting_attention = False
                     self._book_paused_for_attention = False
                     self._book = None  # position already saved at the pause
-                    await self._speak(msg("book.stopped_attention", self._default_lang))
+                    await self._speak(msg("book.stopped_attention", self._lang))
                 continue
             if self._book_paused_for_attention:
                 continue
@@ -1997,7 +2039,7 @@ class Orchestrator:
                     self._book_stopping = True           # suppress auto-advance while paused
                     await asyncio.to_thread(self._radio.stop)
                     self._speaker_busy.unlink(missing_ok=True)  # mic un-gated for the reply
-                    await self._speak(msg("book.attention_check", self._default_lang))
+                    await self._speak(msg("book.attention_check", self._lang))
                     (self._runtime_dir / "activate").touch()  # open a listen window
                     self._awake_until = now + self._attention_window_s  # accept the reply
                 continue
@@ -2012,10 +2054,10 @@ class Orchestrator:
                 if done:  # ran off the end of the last chapter/track → finished
                     self._last_book = None  # finished → nothing to resume
                     if book.get("kind", "book") == "album":
-                        await self._speak(msg("album.finished", self._default_lang))
+                        await self._speak(msg("album.finished", self._lang))
                     else:
                         self._book_progress.clear(str(book.get("slug", "")))
-                        await self._speak(msg("book.finished", self._default_lang))
+                        await self._speak(msg("book.finished", self._lang))
                 else:  # player died mid-chapter (ALSA, kill) → keep the place
                     self._save_book_progress()
                 self._book = None
@@ -2245,6 +2287,7 @@ class Orchestrator:
 
     async def _process_announcements(self, spool: Path) -> None:
         """Speak and consume every queued announcement, oldest first."""
+        await asyncio.to_thread(owner_notify.release_held)
         for f in sorted(spool.glob("*.json")):
             try:
                 req = json.loads(f.read_text(encoding="utf-8"))
@@ -2252,11 +2295,24 @@ class Orchestrator:
                 log.warning("announce: unreadable %s (%s) — dropped", f.name, exc)
                 f.unlink(missing_ok=True)
                 continue
+            if not isinstance(req, dict):
+                f.unlink(missing_ok=True)
+                continue
+            priority = str(req.get("priority", "normal"))
+            in_call = (self._call_incoming is not None or (
+                self._call_task is not None and not self._call_task.done()))
+            if in_call or (priority == "low" and self._radio.playing):
+                # Never talk over a call; a low-priority notice (2026-12-23)
+                # waits for the radio or the audiobook instead of stopping it.
+                continue
             f.unlink(missing_ok=True)  # consume FIRST — a crash must not replay it
+            if req.get("set_language"):
+                await self._set_language_request(str(req["set_language"]))
+                continue
             text = str(req.get("text", "")).strip()[:_ANNOUNCE_MAX_CHARS]
             if not text:
                 continue
-            lang = str(req.get("lang", "") or self._default_lang or "pl")
+            lang = str(req.get("lang", "") or self._lang or "pl")
             log.info("announce: speaking %d chars from %s", len(text), f.name)
             if self._radio.playing:
                 # Same bookkeeping as a user stop, so the book watcher doesn't
@@ -2281,6 +2337,58 @@ class Orchestrator:
             finally:
                 if vol is not None:
                     await self._set_volume(prev)
+
+    async def _set_language_request(self, code: str) -> None:
+        """``jessica lang en`` — the same switch as the voice command, spoken
+        confirmation included (the dispatcher refuses a language that is not
+        enabled on this node)."""
+        if self._dispatcher is None:
+            return
+        token = {"pl": "polish", "en": "english"}.get(code.strip().lower(), code)
+        result = self._dispatcher.dispatch(
+            "switch_language", {"lang": token}, self._lang)
+        self._write_language_marker()
+        await self._state.update(
+            {"languages": {"pinned": self._dispatcher.pinned_language()}})
+        if result.speak:
+            await self._speak(result.speak, result.language)
+            await self._wait_speech_done()
+
+    async def _answer_owner_question(self, env: Envelope) -> bool:
+        """A pending proxy question (owner_notify.ask) is answered by voice:
+        "tak" / "nie" / "opcja druga" / "później". Needs the wake word (the
+        caller checks) and must not be a foreign voice; an utterance that is
+        not an answer returns False and runs as an ordinary command."""
+        cfg = owner_notify.config()
+        if not cfg.get("enabled") or not cfg["questions"].get("voice_answers", True):
+            return False
+        q = await asyncio.to_thread(owner_notify.pending_question)
+        if q is None:
+            return False
+        choice = owner_notify.classify_answer(str(env.data.get("transcript", "")), q)
+        if choice is None:
+            return False
+        lang = self._lang
+        if env.data.get("speaker_owner") is False:
+            log.info("proxy question %s: answer from a foreign voice ignored", q["id"])
+            await self._notify_foreign_voice()
+            return True
+        if choice == owner_notify.LATER:
+            await self._speak(msg("proxy.answer_later", lang), lang)
+            return True
+        res = await asyncio.to_thread(
+            owner_notify.answer, q["id"], choice, via="voice")
+        if res["ok"]:
+            value = str(res["question"]["answer"])
+            said = msg(f"proxy.answer_{value}", lang) if value in ("yes", "no") else value
+            await self._speak(msg("proxy.answer_saved", lang, answer=said), lang)
+        elif res["reason"] == "cli_only":
+            await self._speak(msg("proxy.answer_cli_only", lang), lang)
+        else:
+            return False
+        log.info("proxy question %s: voice answer %r (%s)", q["id"], choice,
+                 "saved" if res["ok"] else res["reason"])
+        return True
 
     # -- intercom voice calls (2026-09-22) ---------------------------------
     def _intercom_cfg(self) -> dict[str, Any]:

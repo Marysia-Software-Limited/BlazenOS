@@ -6,7 +6,7 @@ zrozumiałam”; rozmowę z LLM otwiera wyłącznie komenda `ai_query`
 („sprawdź …”). Plik generowany przez `scripts/gen-command-docs.py` —
 opisy edytuj w mapach DESC/ENGINE_COMMANDS tego skryptu.
 
-Komend: **103**.
+Komend: **104**.
 
 | Komenda | Opis |
 |---|---|
@@ -74,6 +74,7 @@ Komend: **103**.
 | [`note_create`](note_create.md) | Akcja: `tool_call`. |
 | [`note_recall`](note_recall.md) | Akcja: `tool_call`. |
 | [`privacy_what_do_you_know`](privacy_what_do_you_know.md) | Akcja: `tool_call`. |
+| [`proxy_answer`](proxy_answer.md) | Odpowiedź na otwarte pytanie od asystenta kodowania ("tak"/"nie"/"opcja druga"/"później") — po wake wordzie, tylko głosem właściciela i tylko gdy pytanie czeka (notify. |
 | [`radio_by_name`](radio_by_name.md) | Gra stację radiową. |
 | [`radio_play`](radio_play.md) | Akcja: `tool_call`. |
 | [`radio_stop`](radio_stop.md) | Akcja: `tool_call`. |

@@ -1,0 +1,20 @@
+id: 24-pl-proxy-answer
+language: pl
+description: |
+  Odpowiedź głosem na pytanie asystenta kodowania (notify.yaml, 2026-12-23). Bez otwartego pytania komenda jest ignorowana: obraz urządzenia ma powiadomienia wyłączone, więc nic nie mówi i nic nie zmienia. Engine: cpu.
+tags: [proxy, notify, pl]
+synth_voice: pl_PL-gosia-medium
+preconditions:
+  llm.active_engine: cpu
+turns:
+  - user: "hej Jessico"
+    expect:
+      wake_acknowledged: true
+      detected_language: pl
+
+  - user: "opcja druga"
+    expect:
+      assistant_intent_matches:
+        intent: proxy_answer
+postconditions:
+  no_unit_restarts: true

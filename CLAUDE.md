@@ -92,6 +92,10 @@ Whenever the user says "rules changed" or you modify a doc, refresh these.
      even though only PL is enabled at runtime. Polish leads everywhere
      (default, first-listed, examples-first). See
      [`docs/13-LANGUAGES.md`](docs/13-LANGUAGES.md) (Decision 2026-06-27).
+     **Owner decision 2026-12-23:** a site may run bilingual
+     (`languages.enabled: [pl, en]`, as paul does); there the voice switch
+     ("speak English" / "mów po polsku") changes what Jessica speaks *and*
+     listens in. The shipped default stays Polish-only.
   6. **Python and Rust are the two implementation languages for the
      Pi 5 surface.** Hot loops, audio I/O, wake word, TTS, watchdog
      and the IPC wire are **Rust**. Orchestrator, ASR, LLM, bootstrap

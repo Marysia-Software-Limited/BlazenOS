@@ -1,0 +1,20 @@
+id: 24-en-proxy-answer
+language: en
+description: |
+  Voice answer to a question from the coding assistant (notify.yaml, 2026-12-23). With no open question the command is ignored: the appliance image ships notices off, so nothing is said and nothing changes. Engine: cpu.
+tags: [proxy, notify, en]
+synth_voice: en_US-amy-medium
+preconditions:
+  llm.active_engine: cpu
+turns:
+  - user: "hey Jessica"
+    expect:
+      wake_acknowledged: true
+      detected_language: en
+
+  - user: "option two"
+    expect:
+      assistant_intent_matches:
+        intent: proxy_answer
+postconditions:
+  no_unit_restarts: true

@@ -1,0 +1,20 @@
+# /etc/blazen/notify.yaml
+#
+# Owner notices and questions (2026-12-23): the coding proxy on paul's gateway,
+# scripts and the `jessica` CLI speak to the owner through Jessica's speaker
+# and may ask closed questions, answered by voice or from the CLI.
+# See docs/23-OWNER-NOTICES.md. Off on the appliance; a site turns it on.
+
+version: 1
+enabled: false            # site override on the owner's desktop (paul): true
+max_chars: 300            # one spoken notice; longer text is cut at a word
+dedupe_s: 600             # the same sentence again within this time is dropped
+rate:
+  max_per_hour: 12        # low / normal notices; questions and failures always speak
+quiet_hours:              # low / normal notices are held and summarised afterwards
+  start: "22:00"
+  end: "08:00"
+questions:
+  timeout_s: 900          # the asker gets "no answer" after this
+  voice_answers: true     # "Dżesika, tak / nie / opcja druga / później"
+  max_options: 4
