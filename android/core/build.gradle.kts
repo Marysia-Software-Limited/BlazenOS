@@ -1,12 +1,9 @@
-// :core — pure-Kotlin module mirroring JessicaCore on iOS.
-//
-// M0 ships a hand-written Kotlin port of the Rust mobile core's public
-// API so the UI compiles end-to-end. M1 swaps the bodies for `external
-// fun` JNI declarations against `libjessica_ffi.so` (jniLibs/<abi>/);
-// the public Kotlin API stays stable.
+// :core — Kotlin façade over the Rust mobile core (`libjessica_ffi.so`),
+// with a pure-Kotlin fallback for hosts where the library is not packaged.
 
 plugins {
     id("org.jetbrains.kotlin.jvm")
+    id("org.jetbrains.kotlin.plugin.serialization")
 }
 
 java {
@@ -19,6 +16,8 @@ kotlin {
 }
 
 dependencies {
+    implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.7.3")
+
     testImplementation("org.jetbrains.kotlin:kotlin-test")
     testImplementation("org.junit.jupiter:junit-jupiter:5.10.2")
     testRuntimeOnly("org.junit.platform:junit-platform-launcher:1.10.2")

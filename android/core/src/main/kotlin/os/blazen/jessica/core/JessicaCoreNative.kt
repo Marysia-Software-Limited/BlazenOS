@@ -5,20 +5,15 @@ package os.blazen.jessica.core
  * library is loaded once on first reference to this object; signatures
  * here MUST match `domains/jessica-ffi/src/jni_bridge.rs` byte-for-byte.
  *
- * In M0 this object is **not actually called** — [JessicaCore] returns
- * fixtures so the UI builds end-to-end without cargo-ndk wired in.
- * M1 flips [JessicaCore] to delegate every call here.
+ * When the library is not packaged (JVM unit tests, an APK built without
+ * `make native`), [LIB_AVAILABLE] is false and [JessicaCore] uses its
+ * pure-Kotlin fallback.
  */
-internal object JessicaCoreNative {
+object JessicaCoreNative {
 
-    /** Toggle in M1 once cargo-ndk builds `libjessica_ffi.so`. */
-    const val LIB_AVAILABLE: Boolean = false
-
-    init {
-        if (LIB_AVAILABLE) {
-            System.loadLibrary("jessica_ffi")
-        }
-    }
+    /** True once `libjessica_ffi.so` has been loaded into this process. */
+    val LIB_AVAILABLE: Boolean =
+        runCatching { System.loadLibrary("jessica_ffi") }.isSuccess
 
     /** `jessica_ffi_new` — returns an opaque handle. */
     external fun nativeNew(): Long
@@ -52,4 +47,24 @@ internal object JessicaCoreNative {
 
     /** `jessica_ffi_recall_notes` — JSON array of notes (empty query → all), or null. */
     external fun nativeRecallNotes(handle: Long, query: String): String?
+
+    // -- Wake word (domains/jessica-wake) ---------------------------------
+
+    /**
+     * Load the three ONNX models from [modelDir] with the ONNX Runtime at
+     * [ortLibPath]. Returns a handle, or 0 on failure ([nativeWakeLastError]).
+     */
+    external fun nativeWakeNew(modelDir: String, ortLibPath: String, threshold: Float, refractoryMs: Int): Long
+
+    /** Why the last [nativeWakeNew] failed. */
+    external fun nativeWakeLastError(): String
+
+    /** Push 16 kHz mono PCM16. Returns the score on a detection, a negative value otherwise. */
+    external fun nativeWakePush(handle: Long, pcm: ShortArray, length: Int): Float
+
+    /** Score of the most recent frame. */
+    external fun nativeWakeLastScore(handle: Long): Float
+
+    /** Release a handle obtained from [nativeWakeNew]. */
+    external fun nativeWakeFree(handle: Long)
 }

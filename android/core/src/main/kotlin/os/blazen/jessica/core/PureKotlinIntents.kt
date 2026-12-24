@@ -1,86 +1,71 @@
 package os.blazen.jessica.core
 
+import java.util.regex.Pattern
+
 /**
- * M0 fallback intent matcher. Parses a *minimal* subset of the YAML
- * intent catalogue (just enough to drive the UI) and runs a regex
- * match per trigger.
+ * Fallback intent matcher for builds without `libjessica_ffi.so`.
  *
- * **Not** a full YAML parser — only handles the catalogue shape used
- * by `configs/intents/system.yaml`. M1 replaces this with the Rust crate
- * via JNI; the YAML stays the same.
+ * **Not** a YAML parser — it reads only the shape used by
+ * `configs/intents/system.yaml` (one `- name:` per intent, `triggers:` with
+ * `en:`/`pl:` lists, `action:`, `tool:`). Matching follows
+ * `domains/jessica-core/src/intent.rs`: first intent wins, the given
+ * language is tried before the other one. New business logic belongs in Rust.
  */
 internal class PureKotlinIntents {
 
-    private data class Entry(val name: String, val action: String, val patterns: Map<String, List<Regex>>)
+    private class Trigger(val pattern: Pattern, val groups: List<String>)
 
-    private val entries = mutableListOf<Entry>()
+    private class Entry(val name: String) {
+        var action = "query"
+        var tool: String? = null
+        val triggers = mutableMapOf<String, MutableList<Trigger>>()
+    }
+
+    private var entries = listOf<Entry>()
 
     fun load(yaml: String): Boolean {
-        entries.clear()
-        var currentName: String? = null
-        var currentAction = "query"
-        var currentLang: String? = null
-        val triggers = mutableMapOf<String, MutableList<Regex>>()
-
-        fun commit() {
-            val n = currentName ?: return
-            if (triggers.isNotEmpty()) {
-                entries += Entry(
-                    name = n,
-                    action = currentAction,
-                    patterns = triggers.mapValues { it.value.toList() },
-                )
-            }
-        }
+        val loaded = mutableListOf<Entry>()
+        var inTriggers = false
+        var language: String? = null
 
         for (raw in yaml.lineSequence()) {
-            val line = raw.substringBefore('#').trimEnd()
-            if (line.isBlank()) continue
+            val line = raw.trim()
+            if (line.isEmpty() || line.startsWith("#")) continue
+            if (line.startsWith("- name:")) {
+                loaded += Entry(line.substringAfter(':').trim())
+                inTriggers = false
+                continue
+            }
+            val entry = loaded.lastOrNull() ?: continue
+            val list = line.substringAfter(':', "").trim()
             when {
-                line.startsWith("  - name:") -> {
-                    commit()
-                    currentName = line.substringAfter("name:").trim()
-                    currentAction = "query"
-                    currentLang = null
-                    triggers.clear()
+                line == "triggers:" -> inTriggers = true
+                inTriggers && LANGUAGE_KEY.containsMatchIn(line) -> {
+                    language = line.substringBefore(':')
+                    QUOTED.findAll(list).forEach { entry.add(language!!, it.value) }
                 }
-                line.trim().startsWith("action:") -> {
-                    currentAction = line.substringAfter("action:").trim()
-                }
-                line.trim().startsWith("triggers:") -> {
-                    currentLang = null
-                }
-                line.trim().startsWith("en:") || line.trim().startsWith("pl:") -> {
-                    val lang = line.trim().substringBefore(':')
-                    currentLang = lang
-                    val inline = line.substringAfter(':').trim()
-                    if (inline.startsWith("[") && inline.endsWith("]")) {
-                        triggers.getOrPut(lang) { mutableListOf() }
-                            .addAll(parseInlineList(inline).map { it.toCaseInsensitiveRegex() })
-                    }
-                }
-                line.trim().startsWith("- ") && currentLang != null -> {
-                    val raw = line.trim().removePrefix("- ").trim('"', '\'')
-                    triggers.getOrPut(currentLang!!) { mutableListOf() } +=
-                        raw.toCaseInsensitiveRegex()
+                inTriggers && line.startsWith("- ") -> language?.let { entry.add(it, line.drop(2).trim()) }
+                else -> {
+                    inTriggers = false
+                    if (line.startsWith("action:")) entry.action = list
+                    if (line.startsWith("tool:")) entry.tool = list
                 }
             }
         }
-        commit()
-        return entries.isNotEmpty()
+        entries = loaded
+        return loaded.isNotEmpty()
     }
 
     fun match(transcript: String, language: String): IntentMatch? {
-        val needle = transcript.lowercase()
-        for (e in entries) {
-            val patterns = e.patterns[language] ?: continue
-            for (p in patterns) {
-                if (p.containsMatchIn(needle)) {
-                    return IntentMatch(
-                        name = e.name,
-                        language = language,
-                        action = e.action,
-                    )
+        val text = transcript.trim()
+        val order = if (language == "en") listOf("en", "pl") else listOf("pl", "en")
+        for (entry in entries) {
+            for (lang in order) {
+                for (trigger in entry.triggers[lang].orEmpty()) {
+                    val m = trigger.pattern.matcher(text)
+                    if (!m.find()) continue
+                    val params = trigger.groups.mapNotNull { g -> m.group(g)?.let { g to it } }.toMap()
+                    return IntentMatch(entry.name, lang, entry.action, entry.tool, params)
                 }
             }
         }
@@ -89,12 +74,30 @@ internal class PureKotlinIntents {
 
     fun count(): Int = entries.size
 
-    private fun parseInlineList(text: String): List<String> =
-        text.removePrefix("[").removeSuffix("]")
-            .split(',')
-            .map { it.trim().trim('"', '\'') }
-            .filter { it.isNotEmpty() }
+    private fun Entry.add(language: String, scalar: String) {
+        val regex = unquote(scalar).replace("(?P<", "(?<")
+        triggers.getOrPut(language) { mutableListOf() } +=
+            Trigger(compile(regex), GROUP_NAME.findAll(regex).map { it.groupValues[1] }.toList())
+    }
 
-    private fun String.toCaseInsensitiveRegex(): Regex =
-        Regex(this, RegexOption.IGNORE_CASE)
+    private fun unquote(scalar: String): String = when {
+        scalar.startsWith('"') -> scalar.trim('"').replace(ESCAPE) { it.groupValues[1] }
+        scalar.startsWith('\'') -> scalar.trim('\'').replace("''", "'")
+        else -> scalar
+    }
+
+    /** Android's regex engine is always Unicode-aware and rejects the flag the JVM needs for it. */
+    private fun compile(regex: String): Pattern {
+        val flags = Pattern.CASE_INSENSITIVE or Pattern.UNICODE_CASE
+        return runCatching { Pattern.compile(regex, flags or UNICODE_CLASSES) }
+            .getOrElse { Pattern.compile(regex, flags) }
+    }
+
+    private companion object {
+        const val UNICODE_CLASSES = 0x100
+        val LANGUAGE_KEY = Regex("^(en|pl):")
+        val QUOTED = Regex(""""(?:[^"\\]|\\.)*"""")
+        val ESCAPE = Regex("""\\(.)""")
+        val GROUP_NAME = Regex("""\(\?<([a-zA-Z]\w*)>""")
+    }
 }
