@@ -9,6 +9,7 @@ plugins {
 android {
     namespace = "os.blazen.jessica"
     compileSdk = 35
+    buildToolsVersion = "35.0.0"
 
     defaultConfig {
         applicationId = "os.blazen.jessica"

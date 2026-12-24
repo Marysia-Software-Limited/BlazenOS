@@ -6,7 +6,7 @@ package os.blazen.jessica.core
  * match per trigger.
  *
  * **Not** a full YAML parser — only handles the catalogue shape used
- * by `configs/intents/*.yaml`. M1 replaces this with the Rust crate
+ * by `configs/intents/system.yaml`. M1 replaces this with the Rust crate
  * via JNI; the YAML stays the same.
  */
 internal class PureKotlinIntents {
