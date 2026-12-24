@@ -853,6 +853,9 @@ class Assistant:
         name = self.memory.get_profile("name")
         if name:
             system += msg("prompts.chat.user_name", lang, name=name)
+            # Address the owner by the profiled name, never by one guessed
+            # from the transcript (night review 2026-12-24).
+            system += msg("prompts.chat.user_name_rule", lang, name=name)
         notes = self._notes_context(text, lang)
         system_cloud = system + notes if self._notes_share_with_cloud else system
         system += notes
@@ -1265,6 +1268,9 @@ class Assistant:
         name = self.memory.get_profile("name")
         if name:
             system += msg("prompts.chat.user_name", lang, name=name)
+            # Address the owner by the profiled name, never by one guessed
+            # from the transcript (night review 2026-12-24).
+            system += msg("prompts.chat.user_name_rule", lang, name=name)
         # Retrieve the user's relevant stored notes and inject them. Shared
         # `system=` kwarg → this covers every backend uniformly. PRIVACY GATE:
         # the memory block reaches CLOUD engines only when embeddings.yaml
@@ -1389,6 +1395,9 @@ class Assistant:
         name = self.memory.get_profile("name")
         if name:
             system += msg("prompts.chat.user_name", lang, name=name)
+            # Address the owner by the profiled name, never by one guessed
+            # from the transcript (night review 2026-12-24).
+            system += msg("prompts.chat.user_name_rule", lang, name=name)
         notes = self._notes_context(text, lang)
         system_local = system + notes
         system_cloud = system_local if self._notes_share_with_cloud else system

@@ -199,6 +199,8 @@ step is best-effort and the run writes `learning/reports/<day>.md` + `.json`:
    first; the report counts done and waiting per kind. (The segment's own
    owner score exists only after transcription.) What `max_segments` or the
    window leaves over is learned from on the night it is transcribed.
+   `max_segments` is the appliance default per-run budget (raised 4000 →
+   6000 after the night review of 2026-12-24 found 2278 segments waiting).
 2. **Executed commands** (`events.jsonl` outcome `executed`) become examples
    of their intent unless a `negative_reaction` / `not_understood` / `denied`
    / `repeat_after_prompt` follows within 30 s.
