@@ -30,6 +30,15 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 os.environ.setdefault("BLAZEN_CONFIG_ROOT", str(REPO_ROOT / "configs"))
 os.environ.setdefault("BLAZEN_RUNTIME_DIR", tempfile.mkdtemp(prefix="blazen-test-rt-"))
 
+# No test may reach a real cloud model: a shell that happens to hold the site's
+# keys (2026-12-24: a run right after loading secrets.env) would otherwise let
+# the engine's cloud fallbacks answer for a missing fake. A test that needs a
+# key sets its own with monkeypatch.
+for _key in ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "OPENAI_API_KEY", "CHAT_GPT_KEY",
+             "GEMINI_API_KEY", "GOOGLE_API_KEY", "BLAZEN_GATEWAY_TOKEN",
+             "BLAZEN_TELEGRAM_TOKEN"):
+    os.environ.pop(_key, None)
+
 
 @pytest.fixture(autouse=True)
 def _reset_i18n_cache():

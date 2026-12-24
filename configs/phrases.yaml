@@ -744,6 +744,9 @@ messages:
   health.units:
     pl: "usługi systemowe"
     en: "system services"
+  health.slots:
+    pl: "przydział karty graficznej"
+    en: "the GPU slots"
   health.notices:
     pl: "powiadomienia"
     en: "notices"
