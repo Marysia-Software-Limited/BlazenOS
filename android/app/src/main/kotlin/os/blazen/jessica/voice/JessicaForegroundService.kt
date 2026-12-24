@@ -14,6 +14,12 @@ import android.os.IBinder
 import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 import os.blazen.jessica.JessicaApp
 import os.blazen.jessica.MainActivity
 import os.blazen.jessica.R
@@ -27,29 +33,47 @@ import os.blazen.jessica.R
  */
 class JessicaForegroundService : Service() {
 
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private var statusJob: Job? = null
+
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         ensureChannel()
         try {
-            startForeground(NOTIFICATION_ID, buildNotification(), ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE)
+            startForeground(NOTIFICATION_ID, buildNotification(WakeStatus.OFF), ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE)
         } catch (e: RuntimeException) { // SecurityException / ForegroundServiceStartNotAllowedException
             Log.e(TAG, "microphone service refused", e)
             stopSelf()
             return START_NOT_STICKY
         }
         Log.i(TAG, "service started")
-        (application as JessicaApp).wakeListener.enable()
+        val listener = (application as JessicaApp).wakeListener
+        listener.enable()
+        if (statusJob == null) {
+            statusJob = scope.launch {
+                listener.status.collect {
+                    getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID, buildNotification(it))
+                }
+            }
+        }
         return START_NOT_STICKY
     }
 
     override fun onDestroy() {
+        scope.cancel() // first, so that disabling does not repost the notification
         (application as JessicaApp).wakeListener.disable()
         Log.i(TAG, "service stopped")
         super.onDestroy()
     }
 
-    private fun buildNotification(): Notification {
+    /** Claims to be listening only while that is true. */
+    private fun buildNotification(status: WakeStatus): Notification {
+        val (title, text) = when (status) {
+            WakeStatus.LISTENING, WakeStatus.PAUSED -> R.string.service_listening_title to R.string.service_listening_text
+            WakeStatus.OFF -> R.string.service_starting_title to R.string.service_tap_text
+            WakeStatus.NO_ENGINE, WakeStatus.NO_MICROPHONE -> R.string.service_tap_title to R.string.service_tap_text
+        }
         val openApp = PendingIntent.getActivity(
             this,
             0,
@@ -58,10 +82,11 @@ class JessicaForegroundService : Service() {
         )
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(android.R.drawable.ic_btn_speak_now)
-            .setContentTitle(getString(R.string.service_listening_title))
-            .setContentText(getString(R.string.service_listening_text))
+            .setContentTitle(getString(title))
+            .setContentText(getString(text))
             .setContentIntent(openApp)
             .setOngoing(true)
+            .setOnlyAlertOnce(true)
             .setPriority(NotificationCompat.PRIORITY_LOW)
             .build()
     }

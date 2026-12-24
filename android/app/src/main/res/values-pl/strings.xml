@@ -45,8 +45,8 @@
     <!-- Wake listener -->
     <string name="wake_listening">Nasłuchuję słowa „Dżesika”</string>
     <string name="wake_paused">Nasłuch wstrzymany na czas rozmowy</string>
-    <string name="wake_off">Nasłuch wyłączony — stuknij w mikrofon</string>
-    <string name="wake_unavailable">Nasłuch niedostępny: %1$s</string>
+    <string name="wake_off">Dotknij, aby mówić. Nasłuch jest wyłączony</string>
+    <string name="wake_unavailable">Dotknij, aby mówić. Słowo „Dżesika” nie działa: %1$s</string>
     <string name="wake_no_models">w tej wersji brakuje modeli słowa wybudzającego</string>
     <string name="wake_no_engine">nie udało się uruchomić detektora</string>
     <string name="wake_no_mic">mikrofon jest niedostępny</string>
@@ -87,7 +87,7 @@
     <string name="reply_language_pl">Mówimy po polsku.</string>
     <string name="reply_language_en">Switching to English.</string>
     <string name="reply_languages">Mówię po polsku i po angielsku. Powiedz: mów po angielsku.</string>
-    <string name="reply_help">Jestem Dżesika. Podam godzinę i datę, zmienię głośność, zapamiętam notatkę i przeczytam zapisane. O wszystko inne zapytam Paula. Powiedz na przykład: zapamiętaj, że mam kupić mleko. Gdy chcesz mi przerwać, powiedz stop.</string>
+    <string name="reply_help">Jestem Dżesika. Podam godzinę i datę, zmienię głośność, zapamiętam notatkę, przypomnę o czymś albo ustawię budzik. O wszystko inne zapytam Paula. Powiedz na przykład: przypomnij mi za 10 minut o herbacie. Gdy chcesz mi przerwać, powiedz stop.</string>
     <string name="reply_note_saved">Zapamiętałam: %1$s.</string>
     <string name="reply_note_empty">Powiedz „zapamiętaj” i od razu treść notatki.</string>
     <string name="reply_notes">Liczba notatek: %1$d. Najnowsze: %2$s.</string>
@@ -100,7 +100,7 @@
     <string name="reply_awake">Jestem i słucham.</string>
     <string name="reply_sleep">Dobrze, milknę. Zawołaj Dżesika, gdy będę potrzebna.</string>
     <string name="reply_not_on_tablet">Tego jeszcze nie potrafię na tablecie.</string>
-    <string name="reply_no_reminders">Przypomnień i budzików nie ma jeszcze na tablecie. Mogę za to zapamiętać notatkę.</string>
+    <string name="reply_no_reminders">Nie masz żadnych przypomnień.</string>
     <string name="reply_nothing_to_repeat">Nie mam czego powtórzyć.</string>
     <string name="reply_asking_paul">Chwileczkę, pytam Paula.</string>
     <string name="reply_paul_unreachable">Nie mam teraz połączenia z Paulem.</string>
@@ -108,4 +108,27 @@
     <string name="reply_paul_error">Paul nie umie teraz odpowiedzieć.</string>
     <string name="reply_asr_failed">Nie mogę teraz rozpoznawać mowy. Spróbuj za chwilę.</string>
     <string name="reply_test_voice">Dzień dobry, tu Dżesika. Tak brzmi mój głos.</string>
+    <string name="home_tap_hint">Dotknij mikrofonu i zapytaj.</string>
+    <string name="service_starting_title">Jessica się uruchamia</string>
+    <string name="service_tap_title">Dotknij, aby mówić</string>
+    <string name="service_tap_text">Otwórz aplikację i dotknij mikrofonu.</string>
+    <string name="settings_free_conversation">Rozmowa bez słowa budzącego</string>
+    <string name="settings_battery_exempt">Oszczędzanie baterii nie usypia Jessiki.</string>
+    <string name="settings_battery_limited">System może uśpić Jessicę, aby oszczędzać baterię.</string>
+    <string name="settings_battery_open">Wyłącz oszczędzanie dla Jessiki</string>
+    <string name="reply_reminder_when">Nie wiem, na kiedy. Powiedz na przykład: przypomnij mi za 10 minut o herbacie, albo: przypomnij mi jutro o 8 o lekach.</string>
+    <string name="reply_reminder_set">Dobrze, przypomnę %1$s: %2$s.</string>
+    <string name="reply_alarm_set">Budzik ustawiony %1$s.</string>
+    <string name="reply_reminder_inexact">Mogę się spóźnić, bo system nie pozwala mi na dokładne budziki.</string>
+    <string name="reply_reminders">Liczba przypomnień: %1$d. %2$s.</string>
+    <string name="reply_alarm_item">budzik</string>
+    <string name="reply_no_reminder_delete">Kasować przypomnień na tablecie jeszcze nie potrafię.</string>
+    <string name="time_today">dziś o %1$s</string>
+    <string name="time_tomorrow">jutro o %1$s</string>
+    <string name="time_other_day">%1$s o %2$s</string>
+    <string name="reminder_channel">Przypomnienia</string>
+    <string name="reminder_due">Przypomnienie: %1$s.</string>
+    <string name="reminder_late">Spóźnione przypomnienie z %1$s: %2$s.</string>
+    <string name="reminder_alarm">Budzik. Jest %1$s.</string>
+    <string name="reminder_alarm_late">Budzik z %1$s nie zadzwonił na czas.</string>
 </resources>

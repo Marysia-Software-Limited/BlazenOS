@@ -22,6 +22,9 @@ object SpokenWords {
     fun stripWakeWord(transcript: String): String =
         transcript.replaceFirst(WAKE_PREFIX, "").trim(*EDGES)
 
+    /** True when [transcript] is addressed to Jessica by name. */
+    fun startsWithWakeWord(transcript: String): Boolean = WAKE_PREFIX.containsMatchIn(transcript)
+
     /** True when the whole utterance is a stop command. */
     fun isStop(transcript: String): Boolean =
         stripWakeWord(transcript).lowercase() in STOP

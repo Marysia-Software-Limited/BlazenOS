@@ -7,6 +7,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancelChildren
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
@@ -25,6 +26,8 @@ import os.blazen.jessica.brain.BrainException
 import os.blazen.jessica.brain.Commands
 import os.blazen.jessica.brain.Outcome
 import os.blazen.jessica.brain.Phrases
+import os.blazen.jessica.brain.Route
+import os.blazen.jessica.core.IntentMatch
 
 /**
  * Drives the conversation:
@@ -32,6 +35,11 @@ import os.blazen.jessica.brain.Phrases
  *     Idle ─(wake word | tap)→ Listening → Thinking → Speaking → FollowUp ─┐
  *       ↑                          ↑                                 │     │
  *       └── silence / "stop" ──────┴───────── more speech ───────────┴─────┘
+ *
+ * In the follow-up she acts only on speech meant for her: a command of the
+ * tablet, an answer to her own question, or a sentence with the wake word.
+ * Anything else is dropped without a sound or a request to paul, unless
+ * [freeConversation] is on.
  *
  * One conversation runs at a time. It takes the microphone from the wake
  * listener for its whole length, so Jessica never wakes on her own voice.
@@ -49,6 +57,8 @@ class JessicaOrchestrator(
     private val scope: CoroutineScope,
     private val chime: suspend () -> Unit = {},
     private val stopByVoice: () -> Boolean = { true },
+    private val freeConversation: () -> Boolean = { false },
+    private val onTurn: (TurnStats) -> Unit = {},
     private val clockMs: () -> Long = { System.nanoTime() / 1_000_000 },
 ) {
 
@@ -68,6 +78,12 @@ class JessicaOrchestrator(
 
     private var conversation: Job? = null
 
+    private val injected = Channel<String>(Channel.CONFLATED)
+
+    /** When the first sentence of the current turn went to the speaker. */
+    private var speechStartMs: Long? = null
+    private var speechFailed = false
+
     /** Mic button: starts a conversation when idle, ends the current one otherwise. */
     fun tap() {
         if (state.value == JessicaState.Idle) converse() else interrupt()
@@ -76,11 +92,35 @@ class JessicaOrchestrator(
     /** The wake word was heard. */
     fun onWake() = converse(playChime = true)
 
-    /** Run a conversation as if [transcript] had been heard first. */
-    fun inject(transcript: String) = converse(first = AsrResult.Heard(transcript))
+    /** Test hook: act as if [transcript] had been heard, now or at the next listening. */
+    fun inject(transcript: String) {
+        if (conversation?.isCompleted == false) injected.trySend(transcript)
+        else converse(first = AsrResult.Heard(transcript))
+    }
 
     /** Speak [text] outside a conversation (voice test). */
-    fun announce(text: String) = exclusively { say(text, transcript = "") }
+    fun announce(text: String) {
+        exclusively { say(text, transcript = "") }
+    }
+
+    /**
+     * Speak [text] as soon as no conversation is running. Returns false when speech
+     * failed. With [stoppable] false the microphone stays closed.
+     */
+    suspend fun announceWhenFree(text: String, stoppable: Boolean): Boolean {
+        var spoken = false
+        while (true) {
+            conversation?.join()
+            val job = exclusively {
+                spoken = true // a user who interrupts has heard it
+                speechFailed = false
+                speak(flowOf(text), transcript = "", stoppable)
+                spoken = !speechFailed
+            } ?: continue
+            job.join()
+            return spoken
+        }
+    }
 
     /** Silence speech, release the microphone and return to idle. */
     fun interrupt() {
@@ -99,26 +139,67 @@ class JessicaOrchestrator(
 
     private fun converse(first: AsrResult? = null, playChime: Boolean = false) = exclusively {
         if (playChime) chime()
-        var heard = first ?: listen { JessicaState.Listening(language.value, it) }
+        // False only in the follow-up, where the room may be talking to somebody else.
+        var addressed = true
+        var asrStart = clockMs()
+        var heard = first ?: listen(addressed)
         while (true) {
-            val continues = when (heard) {
-                is AsrResult.Heard -> answer(SpokenWords.stripWakeWord(heard.transcript))
-                AsrResult.Silence -> false
+            when (heard) {
+                AsrResult.Silence -> return@exclusively
                 is AsrResult.Failed -> {
                     Log.w(TAG, "speech recognition failed: ${heard.reason}")
                     _state.value = JessicaState.Error(heard.reason)
                     say(phrases.text(R.string.reply_asr_failed, language.value), transcript = "")
-                    false
+                    return@exclusively
+                }
+                is AsrResult.Heard -> {
+                    val utterance = SpokenWords.stripWakeWord(heard.transcript)
+                    if (utterance.isEmpty()) {
+                        addressed = true // only the wake word: wait for the request
+                    } else {
+                        val named = addressed || SpokenWords.startsWithWakeWord(heard.transcript)
+                        if (!turn(utterance, named, asrMs = clockMs() - asrStart)) return@exclusively
+                        addressed = false
+                    }
                 }
             }
-            if (!continues) return@exclusively
-            heard = listen { JessicaState.FollowUp(language.value, it) }
+            asrStart = clockMs()
+            heard = listen(addressed)
         }
     }
 
-    private fun exclusively(block: suspend () -> Unit) {
-        if (conversation?.isCompleted == false) return
-        conversation = scope.launch {
+    /** One utterance, timed. Returns whether to keep listening without the wake word. */
+    private suspend fun turn(utterance: String, addressed: Boolean, asrMs: Long): Boolean {
+        val start = clockMs()
+        val match = commands.match(utterance, language.value)
+        val route = match?.let { Commands.routeOf(it.name) } ?: Route.PAUL
+        val label = when {
+            SpokenWords.isStop(utterance) -> "stop"
+            !addressed && !acceptsUnaddressed(route) -> "dropped"
+            route == Route.LOCAL -> "local:${match?.name}"
+            route == Route.NOT_YET -> "notyet:${match?.name}"
+            else -> "paul"
+        }
+        speechStartMs = null
+        try {
+            return label != "stop" && label != "dropped" && answer(match, utterance)
+        } finally {
+            val end = clockMs()
+            val speech = speechStartMs ?: end
+            onTurn(TurnStats(label, asrMs, thinkMs = speech - start, speakMs = end - speech))
+        }
+    }
+
+    /** Whether to act on follow-up speech that does not start with the wake word. */
+    private fun acceptsUnaddressed(route: Route): Boolean =
+        freeConversation() || route == Route.LOCAL ||
+            lastTurn.value?.reply?.trimEnd(' ', '"', '”', ')')?.endsWith('?') == true
+
+    /** Runs [block] with the microphone and speaker to itself; null when a conversation is already on. */
+    private fun exclusively(block: suspend () -> Unit): Job? {
+        if (conversation?.isCompleted == false) return null
+        return scope.launch {
+            injected.tryReceive() // left over from an interrupted conversation
             try {
                 wake.pause()
                 block()
@@ -126,29 +207,38 @@ class JessicaOrchestrator(
                 _state.value = JessicaState.Idle
                 wake.resume()
             }
-        }
+        }.also { conversation = it }
     }
 
     /** Listen for up to [LISTEN_MS]; recognisers that give up on silence earlier are restarted. */
-    private suspend fun listen(shown: (partial: String) -> JessicaState): AsrResult {
-        _state.value = shown("")
+    private suspend fun listen(addressed: Boolean): AsrResult {
+        fun show(partial: String) {
+            _state.value =
+                if (addressed) JessicaState.Listening(language.value, partial)
+                else JessicaState.FollowUp(language.value, partial)
+        }
+        show("")
         val deadline = clockMs() + LISTEN_MS
         while (true) {
             val left = deadline - clockMs()
             if (left < MIN_LISTEN_MS) return AsrResult.Silence
-            val result = asr.listen(language.value, left) { _state.value = shown(it) }
+            val result = hear(left, ::show)
             if (result != AsrResult.Silence) return result
-            delay(RELISTEN_PAUSE_MS)
         }
     }
 
-    /** Handle one utterance. Returns whether to keep listening without the wake word. */
-    private suspend fun answer(utterance: String): Boolean {
-        if (utterance.isEmpty()) return true // only the wake word: wait for the request
-        if (SpokenWords.isStop(utterance)) return false
+    private suspend fun hear(withinMs: Long, onPartial: (String) -> Unit): AsrResult = coroutineScope {
+        val ear = async { asr.listen(language.value, withinMs, onPartial) }
+        select {
+            ear.onAwait { it }
+            injected.onReceive { AsrResult.Heard(it) }
+        }.also { ear.cancel() }
+    }
+
+    private suspend fun answer(match: IntentMatch?, utterance: String): Boolean {
         val lang = language.value
         _state.value = JessicaState.Thinking(utterance, lang)
-        return when (val outcome = commands.handle(utterance, lang)) {
+        return when (val outcome = commands.run(match, utterance, lang)) {
             is Outcome.Say -> say(outcome.text, utterance) && !outcome.endsConversation
             is Outcome.SwitchLanguage -> {
                 outcome.language?.let(::pinLanguage) ?: unpinLanguage()
@@ -158,10 +248,7 @@ class JessicaOrchestrator(
             Outcome.Stop -> false
             Outcome.RepeatLast ->
                 say(lastTurn.value?.reply ?: phrases.text(R.string.reply_nothing_to_repeat, lang), utterance)
-            Outcome.AskPaul -> {
-                Log.i(TAG, "no local command, asking paul")
-                speak(askPaul(utterance, lang), utterance)
-            }
+            Outcome.AskPaul -> speak(askPaul(utterance, lang), utterance)
         }
     }
 
@@ -189,14 +276,18 @@ class JessicaOrchestrator(
     private suspend fun say(text: String, transcript: String): Boolean = speak(flowOf(text), transcript)
 
     /** Speak [sentences]. Returns false when the user stopped her or speech failed. */
-    private suspend fun speak(sentences: Flow<String>, transcript: String): Boolean = coroutineScope {
+    private suspend fun speak(
+        sentences: Flow<String>,
+        transcript: String,
+        stoppable: Boolean = true,
+    ): Boolean = coroutineScope {
         val lang = language.value
         val said = StringBuilder()
         val started = CompletableDeferred<Unit>()
         val speaking = async {
             speaker.speak(
                 sentences.onEach { sentence ->
-                    if (said.isNotEmpty()) said.append(' ')
+                    if (said.isEmpty()) speechStartMs = clockMs() else said.append(' ')
                     said.append(sentence)
                     _state.value = JessicaState.Speaking(said.toString(), lang)
                     _lastTurn.value = Turn(transcript, said.toString(), lang)
@@ -207,11 +298,14 @@ class JessicaOrchestrator(
         }
         val stopped = async {
             started.await()
-            if (stopByVoice()) hearStop(lang) { said.toString() } else awaitCancellation()
+            if (stoppable && stopByVoice()) hearStop(lang) { said.toString() } else awaitCancellation()
         }
         val finished = select {
             speaking.onAwait { ok ->
-                if (!ok) Log.e(TAG, "speech output failed")
+                if (!ok) {
+                    speechFailed = true
+                    Log.e(TAG, "speech output failed")
+                }
                 ok
             }
             stopped.onAwait {
@@ -236,7 +330,6 @@ class JessicaOrchestrator(
                     heard.complete(Unit)
                 }
                 if (result is AsrResult.Failed) failures++
-                delay(RELISTEN_PAUSE_MS)
             }
             Log.w(TAG, "voice stop is off for this answer")
         }
@@ -248,12 +341,20 @@ class JessicaOrchestrator(
         private const val TAG = "Jessica"
         const val LISTEN_MS = 8_000L
         private const val MIN_LISTEN_MS = 1_000L
-        private const val RELISTEN_PAUSE_MS = 150L
         private const val FILLER_MS = 4_000L
         private const val EAR_WINDOW_MS = 30_000L
         private const val MAX_EAR_FAILURES = 2
     }
 }
+
+/**
+ * Timing of one turn, free of anything that was said.
+ *
+ * [route] is `local:<intent>`, `notyet:<intent>`, `paul`, `stop` or `dropped`.
+ * [asrMs] runs from opening the recogniser to its result, so it includes the
+ * user's own speech; [thinkMs] from there to the first sentence.
+ */
+data class TurnStats(val route: String, val asrMs: Long, val thinkMs: Long, val speakMs: Long)
 
 /** Coarse-grained UI state. */
 sealed interface JessicaState {

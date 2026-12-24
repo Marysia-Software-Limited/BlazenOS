@@ -1,5 +1,11 @@
 package os.blazen.jessica.ui
 
+import android.annotation.SuppressLint
+import android.content.Intent
+import android.net.Uri
+import android.os.PowerManager
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -33,6 +39,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.input.KeyboardType
@@ -136,6 +143,35 @@ private fun WakeSection(app: JessicaApp, settings: Settings, status: WakeStatus,
     }
     LabelledSwitch(R.string.settings_voice_stop, settings.stopByVoice) { on ->
         app.settings.update { it.copy(stopByVoice = on) }
+    }
+    LabelledSwitch(R.string.settings_free_conversation, settings.freeConversation) { on ->
+        app.settings.update { it.copy(freeConversation = on) }
+    }
+    BatteryRow()
+}
+
+/** Samsung and stock Android put apps to sleep; the system dialog opens only when the user taps. */
+@SuppressLint("BatteryLife") // an always-listening assistant is what the exemption is for
+@Composable
+private fun BatteryRow() {
+    val context = LocalContext.current
+    val power = remember { context.getSystemService(PowerManager::class.java) }
+    var exempt by remember { mutableStateOf(power.isIgnoringBatteryOptimizations(context.packageName)) }
+    val systemScreen = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+        exempt = power.isIgnoringBatteryOptimizations(context.packageName)
+    }
+    Text(stringResource(if (exempt) R.string.settings_battery_exempt else R.string.settings_battery_limited))
+    if (!exempt) {
+        OutlinedButton(
+            onClick = {
+                systemScreen.launch(
+                    Intent(
+                        android.provider.Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+                        Uri.parse("package:${context.packageName}"),
+                    ),
+                )
+            },
+        ) { Text(stringResource(R.string.settings_battery_open)) }
     }
 }
 

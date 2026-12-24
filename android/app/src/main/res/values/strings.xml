@@ -45,8 +45,8 @@
     <!-- Wake listener -->
     <string name="wake_listening">Listening for “Dżesika”</string>
     <string name="wake_paused">Wake word paused during the conversation</string>
-    <string name="wake_off">Wake word off — tap the microphone</string>
-    <string name="wake_unavailable">Wake word unavailable: %1$s</string>
+    <string name="wake_off">Tap to talk. The wake word is off</string>
+    <string name="wake_unavailable">Tap to talk. The word “Dżesika” does not work: %1$s</string>
     <string name="wake_no_models">this build has no wake-word models</string>
     <string name="wake_no_engine">the detector could not be started</string>
     <string name="wake_no_mic">the microphone is not available</string>
@@ -87,7 +87,7 @@
     <string name="reply_language_pl">Mówimy po polsku.</string>
     <string name="reply_language_en">Switching to English.</string>
     <string name="reply_languages">I speak Polish and English. Say: speak Polish.</string>
-    <string name="reply_help">I\'m Jessica. I can tell the time and date, change the volume, remember a note and read your notes back. Anything else I ask Paul. For example, say: remember that I need to buy milk. To interrupt me, say stop.</string>
+    <string name="reply_help">I\'m Jessica. I can tell the time and date, change the volume, remember a note, remind you of something or set an alarm. Anything else I ask Paul. For example, say: remind me in 10 minutes about the tea. To interrupt me, say stop.</string>
     <string name="reply_note_saved">I\'ll remember: %1$s.</string>
     <string name="reply_note_empty">Say “remember” and then the note itself.</string>
     <string name="reply_notes">Number of notes: %1$d. The latest: %2$s.</string>
@@ -100,7 +100,7 @@
     <string name="reply_awake">I\'m here and listening.</string>
     <string name="reply_sleep">All right, going quiet. Call me by name when you need me.</string>
     <string name="reply_not_on_tablet">I can\'t do that on the tablet yet.</string>
-    <string name="reply_no_reminders">Reminders and alarms are not on the tablet yet. I can remember a note instead.</string>
+    <string name="reply_no_reminders">You have no reminders.</string>
     <string name="reply_nothing_to_repeat">I have nothing to repeat.</string>
     <string name="reply_asking_paul">One moment, I\'m asking Paul.</string>
     <string name="reply_paul_unreachable">I have no connection to Paul right now.</string>
@@ -108,4 +108,27 @@
     <string name="reply_paul_error">Paul can\'t answer right now.</string>
     <string name="reply_asr_failed">I can\'t recognise speech right now. Try again in a moment.</string>
     <string name="reply_test_voice">Hello, this is Jessica. This is how I sound.</string>
+    <string name="home_tap_hint">Tap the microphone and ask.</string>
+    <string name="service_starting_title">Jessica is starting</string>
+    <string name="service_tap_title">Tap to talk</string>
+    <string name="service_tap_text">Open the app and tap the microphone.</string>
+    <string name="settings_free_conversation">Conversation without the wake word</string>
+    <string name="settings_battery_exempt">Battery saving does not put Jessica to sleep.</string>
+    <string name="settings_battery_limited">The system may put Jessica to sleep to save battery.</string>
+    <string name="settings_battery_open">Turn off battery saving for Jessica</string>
+    <string name="reply_reminder_when">I don\'t know when. For example, say: remind me in 10 minutes about the tea, or: remind me tomorrow at 8 about the pills.</string>
+    <string name="reply_reminder_set">All right, I\'ll remind you %1$s: %2$s.</string>
+    <string name="reply_alarm_set">Alarm set for %1$s.</string>
+    <string name="reply_reminder_inexact">I may be late, because the system does not allow me exact alarms.</string>
+    <string name="reply_reminders">Number of reminders: %1$d. %2$s.</string>
+    <string name="reply_alarm_item">alarm</string>
+    <string name="reply_no_reminder_delete">I can\'t delete reminders on the tablet yet.</string>
+    <string name="time_today">today at %1$s</string>
+    <string name="time_tomorrow">tomorrow at %1$s</string>
+    <string name="time_other_day">%1$s at %2$s</string>
+    <string name="reminder_channel">Reminders</string>
+    <string name="reminder_due">Reminder: %1$s.</string>
+    <string name="reminder_late">A late reminder from %1$s: %2$s.</string>
+    <string name="reminder_alarm">Alarm. It\'s %1$s.</string>
+    <string name="reminder_alarm_late">The alarm for %1$s did not go off in time.</string>
 </resources>

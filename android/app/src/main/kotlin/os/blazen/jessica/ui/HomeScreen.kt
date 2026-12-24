@@ -71,7 +71,10 @@ fun HomeScreen(
         StateBadge(state = state)
         MicButton(state = state, onTap = onTap)
         Spacer(Modifier.height(8.dp))
-        LastTurnPanel(lastTurn = lastTurn)
+        LastTurnPanel(
+            lastTurn = lastTurn,
+            wakeWorks = wakeStatus == WakeStatus.LISTENING || wakeStatus == WakeStatus.PAUSED,
+        )
         Spacer(Modifier.weight(1f))
         LanguageToggle(
             language = language,
@@ -174,10 +177,10 @@ private fun MicButton(state: JessicaState, onTap: () -> Unit) {
 }
 
 @Composable
-private fun LastTurnPanel(lastTurn: Turn?) {
+private fun LastTurnPanel(lastTurn: Turn?, wakeWorks: Boolean) {
     if (lastTurn == null) {
         Text(
-            text = stringResource(R.string.home_listen_hint),
+            text = stringResource(if (wakeWorks) R.string.home_listen_hint else R.string.home_tap_hint),
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             style = MaterialTheme.typography.bodyMedium,
         )

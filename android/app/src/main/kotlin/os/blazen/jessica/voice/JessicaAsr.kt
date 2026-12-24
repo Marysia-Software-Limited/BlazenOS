@@ -55,10 +55,16 @@ class JessicaAsr(context: Context) : Asr {
         if (kind == RecogniserKind.UNAVAILABLE) return@withContext AsrResult.Failed("asr.unavailable")
 
         var first = once(kind, locale, startWithinMs, onPartial)
-        repeat(TRANSIENT_RETRIES) {
-            if (first.error !in TRANSIENT_ERRORS) return@repeat
-            delay(RETRY_MS)
-            first = once(kind, locale, startWithinMs, onPartial)
+        val transient = first.error?.takeIf { it in TRANSIENT_ERRORS }
+        if (transient != null) {
+            var retries = 0
+            while (first.error in TRANSIENT_ERRORS && retries < TRANSIENT_RETRIES) {
+                retries++
+                delay(RETRY_MS)
+                first = once(kind, locale, startWithinMs, onPartial)
+            }
+            val rescued = first.error !in TRANSIENT_ERRORS
+            Log.i(TAG, "retry after error $transient: rescued=$rescued retries=$retries")
         }
         when {
             kind == RecogniserKind.ON_DEVICE && first.error in LANGUAGE_ERRORS -> {
@@ -152,6 +158,8 @@ class JessicaAsr(context: Context) : Asr {
         startWithinMs: Long,
         onPartial: (String) -> Unit,
     ): Attempt = coroutineScope {
+        // The previous recogniser, TTS or AudioRecord has just let go; an immediate start gets error 11.
+        delay(SETTLE_MS)
         val recogniser = create(kind) ?: return@coroutineScope Attempt(AsrResult.Failed("asr.unavailable"))
         var speechStarted = false
         val outcome = CompletableDeferred<Attempt>()
@@ -224,6 +232,7 @@ class JessicaAsr(context: Context) : Asr {
 
     private companion object {
         const val TAG = "JessicaAsr"
+        const val SETTLE_MS = 200L
         const val RETRY_MS = 400L
         const val TRANSIENT_RETRIES = 2
         const val SUPPORT_CHECK_MS = 3_000L

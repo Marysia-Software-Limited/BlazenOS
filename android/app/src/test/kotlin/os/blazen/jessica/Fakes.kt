@@ -10,8 +10,10 @@ import os.blazen.jessica.brain.Brain
 import os.blazen.jessica.brain.Commands
 import os.blazen.jessica.brain.Memory
 import os.blazen.jessica.brain.Phrases
+import os.blazen.jessica.brain.Reminders
 import os.blazen.jessica.brain.Volume
 import os.blazen.jessica.core.JessicaCore
+import os.blazen.jessica.data.Reminder
 import os.blazen.jessica.voice.Asr
 import os.blazen.jessica.voice.AsrResult
 import os.blazen.jessica.voice.Speaker
@@ -97,10 +99,24 @@ class FakeMemory : Memory {
 
 val catalogue: String = File("../../configs/intents/system.yaml").readText()
 
-fun testCommands(volume: Volume = FakeVolume(), memory: Memory = FakeMemory()) = Commands(
+class FakeReminders(private val exact: Boolean = true) : Reminders {
+    private val reminders = mutableListOf<Reminder>()
+    override fun add(text: String, due: ZonedDateTime, language: String): Boolean {
+        reminders += Reminder(reminders.size + 1, text, due.toInstant().toEpochMilli(), language)
+        return exact
+    }
+    override fun pending() = reminders.sortedBy { it.dueMs }
+}
+
+fun testCommands(
+    volume: Volume = FakeVolume(),
+    memory: Memory = FakeMemory(),
+    reminders: Reminders = FakeReminders(),
+) = Commands(
     core = JessicaCore.create().apply { loadIntents(catalogue) },
     phrases = fakePhrases,
     volume = volume,
     memory = memory,
+    reminders = reminders,
     now = { ZonedDateTime.parse("2026-12-24T14:05:00+01:00") },
 )

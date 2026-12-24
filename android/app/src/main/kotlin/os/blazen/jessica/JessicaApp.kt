@@ -1,9 +1,11 @@
 package os.blazen.jessica
 
 import android.app.Application
+import android.content.pm.ApplicationInfo
 import android.media.AudioManager
 import android.media.ToneGenerator
 import android.util.Log
+import java.io.File
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -16,13 +18,17 @@ import os.blazen.jessica.brain.ResourcePhrases
 import os.blazen.jessica.core.JessicaCore
 import os.blazen.jessica.data.DeviceMemory
 import os.blazen.jessica.data.MediaVolume
+import os.blazen.jessica.data.ReminderStore
 import os.blazen.jessica.data.SettingsStore
+import os.blazen.jessica.voice.DeviceReminders
 import os.blazen.jessica.voice.JessicaAsr
 import os.blazen.jessica.voice.JessicaOrchestrator
 import os.blazen.jessica.voice.JessicaTts
 import os.blazen.jessica.voice.NativeWakeEngine
+import os.blazen.jessica.voice.TurnStats
 import os.blazen.jessica.voice.WakeListener
 import os.blazen.jessica.voice.WakeModels
+import os.blazen.jessica.voice.WakeStatus
 
 /** Owns the process-wide parts of the assistant and wires them together. */
 class JessicaApp : Application() {
@@ -43,6 +49,10 @@ class JessicaApp : Application() {
         }
     }
 
+    val reminderStore by lazy { ReminderStore(File(filesDir, "reminders.json")) }
+    val reminders by lazy { DeviceReminders(this, reminderStore) }
+    private val volume by lazy { MediaVolume(this) }
+
     val wakeListener: WakeListener by lazy {
         WakeListener(scope, ::openWakeEngine) { orchestrator.onWake() }
     }
@@ -52,13 +62,30 @@ class JessicaApp : Application() {
             asr = asr,
             speaker = tts,
             brain = paul,
-            commands = Commands(core, phrases, MediaVolume(this), DeviceMemory(this, core, settings)),
+            commands = Commands(core, phrases, volume, DeviceMemory(this, core, settings), reminders),
             phrases = phrases,
             wake = wakeListener,
             scope = scope,
             chime = ::chime,
             stopByVoice = { settings.current.stopByVoice },
+            freeConversation = { settings.current.freeConversation },
+            onTurn = ::logTurn,
         )
+    }
+
+    /** Speak a due reminder. False when the user cannot have heard it. */
+    suspend fun speakReminder(text: String): Boolean {
+        val audible = volume.percent > 0
+        // Without the microphone service (after a reboot) the microphone must stay closed.
+        val spoken = orchestrator.announceWhenFree(text, stoppable = wakeListener.status.value != WakeStatus.OFF)
+        return audible && spoken
+    }
+
+    /** Timing only; what was heard or said is never logged. Release builds omit the intent too. */
+    private fun logTurn(turn: TurnStats) {
+        val debug = applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0
+        val route = if (debug) turn.route else turn.route.substringBefore(':')
+        Log.i(TAG, "turn route=$route asr=${turn.asrMs} think=${turn.thinkMs} speak=${turn.speakMs}")
     }
 
     private suspend fun openWakeEngine() = withContext(Dispatchers.IO) {

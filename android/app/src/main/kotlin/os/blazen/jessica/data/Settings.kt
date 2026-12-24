@@ -21,6 +21,7 @@ data class Settings(
     val wakeEnabled: Boolean = true,
     val wakeThreshold: Float = 0.4f,
     val stopByVoice: Boolean = true,
+    val freeConversation: Boolean = false,
     val voicePl: String = "",
     val voiceEn: String = "",
     val speechRate: Float = 1f,
@@ -46,6 +47,7 @@ class SettingsStore(context: Context) {
             .putBoolean("wake_enabled", s.wakeEnabled)
             .putFloat("wake_threshold", s.wakeThreshold)
             .putBoolean("stop_by_voice", s.stopByVoice)
+            .putBoolean("free_conversation", s.freeConversation)
             .putString("voice_pl", s.voicePl)
             .putString("voice_en", s.voiceEn)
             .putFloat("speech_rate", s.speechRate)
@@ -71,6 +73,7 @@ class SettingsStore(context: Context) {
             wakeEnabled = prefs.getBoolean("wake_enabled", d.wakeEnabled),
             wakeThreshold = prefs.getFloat("wake_threshold", d.wakeThreshold),
             stopByVoice = prefs.getBoolean("stop_by_voice", d.stopByVoice),
+            freeConversation = prefs.getBoolean("free_conversation", d.freeConversation),
             voicePl = prefs.getString("voice_pl", null) ?: d.voicePl,
             voiceEn = prefs.getString("voice_en", null) ?: d.voiceEn,
             speechRate = prefs.getFloat("speech_rate", d.speechRate),

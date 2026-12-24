@@ -29,6 +29,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val orchestrator = app.orchestrator
+        app.reminders.rearm() // a force-stop clears alarms
         val hasWakeModels = WakeModels.packaged(this)
 
         setContent {

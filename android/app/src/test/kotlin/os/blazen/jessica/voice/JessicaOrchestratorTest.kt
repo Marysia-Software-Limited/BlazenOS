@@ -34,15 +34,19 @@ class JessicaOrchestratorTest {
         val asr: FakeAsr,
         answer: Flow<String> = flowOf("Odpowiedź."),
         stopByVoice: Boolean = false,
+        freeConversation: Boolean = false,
     ) {
         val speaker = FakeSpeaker()
         val brain = FakeBrain(answer)
         val wake = FakeWake(asr)
         var chimes = 0
+        val turns = mutableListOf<TurnStats>()
         val jessica = JessicaOrchestrator(
             asr, speaker, brain, testCommands(), fakePhrases, wake, test.backgroundScope,
             chime = { chimes++ },
             stopByVoice = { stopByVoice },
+            freeConversation = { freeConversation },
+            onTurn = { turns += it },
             clockMs = { test.testScheduler.currentTime },
         )
         val states = mutableListOf<String>()
@@ -218,5 +222,106 @@ class JessicaOrchestratorTest {
         advanceTimeBy(60_000)
         advanceUntilIdle()
         assertEquals(1, rig.chimes)
+    }
+
+    // -- Follow-up speech that is not addressed to her ------------------------
+
+    @Test
+    fun `room speech in the follow-up is dropped without sound or network`() = runTest {
+        val rig = Rig(this, FakeAsr(Heard("która godzina"), Heard("a teraz przechodzimy do gości"), Heard("która godzina")))
+        rig.jessica.onWake()
+        advanceTimeBy(60_000)
+        assertEquals(1, rig.speaker.spoken.size)
+        assertEquals(emptyList<String>(), rig.brain.questions)
+        assertEquals(listOf("local:what_time", "dropped"), rig.turns.map { it.route })
+        assertEquals(JessicaState.Idle, rig.jessica.state.value)
+        assertEquals("która godzina", rig.jessica.lastTurn.value?.transcript)
+    }
+
+    @Test
+    fun `a household command from the room is dropped too`() = runTest {
+        val rig = Rig(this, FakeAsr(Heard("która godzina"), Heard("a teraz prognoza pogody")))
+        rig.jessica.onWake()
+        advanceTimeBy(60_000)
+        assertEquals("dropped", rig.turns.last().route)
+        assertEquals(1, rig.speaker.spoken.size)
+    }
+
+    @Test
+    fun `the wake word in the follow-up reaches paul`() = runTest {
+        val rig = Rig(this, FakeAsr(Heard("która godzina"), Heard("Dżesika opowiedz o wielorybach")))
+        rig.jessica.onWake()
+        advanceTimeBy(60_000)
+        assertEquals(listOf("opowiedz o wielorybach"), rig.brain.questions)
+    }
+
+    @Test
+    fun `the wake word alone in the follow-up opens a full turn`() = runTest {
+        val rig = Rig(this, FakeAsr(Heard("która godzina"), Heard("Dżesika"), Heard("opowiedz o wielorybach")))
+        rig.jessica.onWake()
+        advanceTimeBy(60_000)
+        assertEquals(listOf("opowiedz o wielorybach"), rig.brain.questions)
+    }
+
+    @Test
+    fun `an answer to her question reaches paul`() = runTest {
+        val rig = Rig(
+            this,
+            FakeAsr(Heard("polecisz mi film"), Heard("raczej komedię")),
+            flowOf("Chętnie.", "Wolisz komedię czy dramat?"),
+        )
+        rig.jessica.onWake()
+        advanceTimeBy(60_000)
+        assertEquals(listOf("polecisz mi film", "raczej komedię"), rig.brain.questions)
+    }
+
+    @Test
+    fun `free conversation accepts everything`() = runTest {
+        val rig = Rig(
+            this,
+            FakeAsr(Heard("która godzina"), Heard("a co było wczoraj")),
+            freeConversation = true,
+        )
+        rig.jessica.onWake()
+        advanceTimeBy(60_000)
+        assertEquals(listOf("a co było wczoraj"), rig.brain.questions)
+    }
+
+    @Test
+    fun `a turn is timed`() = runTest {
+        val slow = flow {
+            delay(2_000)
+            emit("Są duże.")
+        }
+        val rig = Rig(this, FakeAsr(Heard("opowiedz o wielorybach")), slow)
+        rig.jessica.onWake()
+        advanceTimeBy(60_000)
+        assertEquals(listOf(TurnStats("paul", asrMs = 500, thinkMs = 2_000, speakMs = 1_000)), rig.turns)
+    }
+
+    // -- Reminders ------------------------------------------------------------
+
+    @Test
+    fun `a reminder waits for the conversation to end`() = runTest {
+        val rig = Rig(this, FakeAsr(Heard("która godzina")))
+        rig.jessica.onWake()
+        advanceTimeBy(700)
+        var spoken: Boolean? = null
+        backgroundScope.launch { spoken = rig.jessica.announceWhenFree("Przypomnienie.", stoppable = false) }
+        advanceTimeBy(5_000)
+        assertEquals(listOf("pl:reply_time[14:05]"), rig.speaker.spoken)
+        advanceTimeBy(60_000)
+        assertEquals("Przypomnienie.", rig.speaker.spoken.last())
+        assertEquals(true, spoken)
+        assertTrue(rig.wake.listening)
+    }
+
+    @Test
+    fun `a reminder that must not listen keeps the microphone closed`() = runTest {
+        val rig = Rig(this, FakeAsr(), stopByVoice = true)
+        backgroundScope.launch { rig.jessica.announceWhenFree("Przypomnienie.", stoppable = false) }
+        advanceTimeBy(10_000)
+        assertEquals(listOf("Przypomnienie."), rig.speaker.spoken)
+        assertEquals(emptyList<String>(), rig.asr.languages)
     }
 }

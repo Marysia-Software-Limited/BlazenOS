@@ -1,11 +1,13 @@
 package os.blazen.jessica.brain
 
+import java.time.Instant
 import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 import os.blazen.jessica.R
 import os.blazen.jessica.core.IntentMatch
 import os.blazen.jessica.core.JessicaCore
+import os.blazen.jessica.data.Reminder
 
 /** Where an intent of the shared catalogue is handled on the tablet. */
 enum class Route { LOCAL, PAUL, NOT_YET }
@@ -31,28 +33,37 @@ interface Memory {
     fun notes(query: String = ""): List<String>
 }
 
+/** Reminders with an alarm on the device. */
+interface Reminders {
+    /** Returns false when Android cannot promise the exact minute. */
+    fun add(text: String, due: ZonedDateTime, language: String): Boolean
+    fun pending(): List<Reminder>
+}
+
 /** Matches an utterance against the intent catalogue and runs the commands that work on the tablet. */
 class Commands(
     private val core: JessicaCore,
     private val phrases: Phrases,
     private val volume: Volume,
     private val memory: Memory,
+    private val reminders: Reminders,
     private val now: () -> ZonedDateTime = ZonedDateTime::now,
 ) {
 
-    fun handle(utterance: String, language: String): Outcome {
-        // Some catalogue triggers require the name, which has been stripped by now.
-        val match = core.matchIntent(utterance, language)
+    /** The catalogue intent of [utterance], or null. Has no side effects. */
+    fun match(utterance: String, language: String): IntentMatch? =
+        core.matchIntent(utterance, language)
+            // Some catalogue triggers require the name, which has been stripped by now.
             ?: core.matchIntent("jess, $utterance", language)
-            ?: return Outcome.AskPaul
-        return when (routeOf(match.name)) {
-            Route.PAUL -> Outcome.AskPaul
-            Route.NOT_YET -> notYet(match.name, language)
-            Route.LOCAL -> local(match, language)
-        }
-    }
 
-    private fun local(match: IntentMatch, language: String): Outcome {
+    fun run(match: IntentMatch?, utterance: String, language: String): Outcome =
+        when (match?.let { routeOf(it.name) }) {
+            null, Route.PAUL -> Outcome.AskPaul
+            Route.NOT_YET -> Outcome.Say(phrases.text(R.string.reply_not_on_tablet, language))
+            Route.LOCAL -> local(match, utterance, language)
+        }
+
+    private fun local(match: IntentMatch, utterance: String, language: String): Outcome {
         fun say(id: Int, vararg args: Any) = Outcome.Say(phrases.text(id, language, *args))
         val locale = Locale.forLanguageTag(if (language == "en") "en-US" else "pl-PL")
         return when (match.name) {
@@ -94,6 +105,9 @@ class Commands(
                 if (memory.ownerName.isBlank()) say(R.string.reply_know_nameless, count)
                 else say(R.string.reply_know, memory.ownerName, count)
             }
+            "add_reminder", "reminder_create" -> addReminder(match.params["text"] ?: utterance, language)
+            "list_reminders" -> listReminders(language)
+            "reminder_delete" -> say(R.string.reply_no_reminder_delete)
             "listen_pause", "listen_resume", "listen_status" -> say(R.string.reply_recording)
             "wake_up" -> say(R.string.reply_awake)
             "go_to_sleep" -> Outcome.Say(phrases.text(R.string.reply_sleep, language), endsConversation = true)
@@ -101,12 +115,47 @@ class Commands(
         }
     }
 
-    private fun notYet(intent: String, language: String): Outcome = Outcome.Say(
-        phrases.text(
-            if (intent in REMINDERS) R.string.reply_no_reminders else R.string.reply_not_on_tablet,
-            language,
-        ),
-    )
+    private fun addReminder(request: String, language: String): Outcome {
+        val parsed = ReminderPhrase.parse(request, now())
+            ?: return Outcome.Say(phrases.text(R.string.reply_reminder_when, language))
+        val exact = reminders.add(parsed.text, parsed.due, language)
+        val time = spokenTime(parsed.due, language)
+        val reply = if (parsed.text.isEmpty()) {
+            phrases.text(R.string.reply_alarm_set, language, time)
+        } else {
+            phrases.text(R.string.reply_reminder_set, language, time, parsed.text)
+        }
+        return Outcome.Say(if (exact) reply else reply + " " + phrases.text(R.string.reply_reminder_inexact, language))
+    }
+
+    private fun listReminders(language: String): Outcome {
+        val pending = reminders.pending()
+        if (pending.isEmpty()) return Outcome.Say(phrases.text(R.string.reply_no_reminders, language))
+        val spoken = pending.take(ITEMS_READ).joinToString(". ") {
+            val time = spokenTime(Instant.ofEpochMilli(it.dueMs).atZone(now().zone), language)
+            val text = it.text.ifEmpty { phrases.text(R.string.reply_alarm_item, language) }
+            "$time: $text"
+        }
+        return Outcome.Say(phrases.text(R.string.reply_reminders, language, pending.size, spoken))
+    }
+
+    /** "dziś o 17:30", "jutro o 8:00", "26 grudnia o 8:00". */
+    private fun spokenTime(time: ZonedDateTime, language: String): String {
+        val en = language == "en"
+        val locale = if (en) Locale.US else Locale.forLanguageTag("pl-PL")
+        val clock = time.format(DateTimeFormatter.ofPattern(if (en) "h:mm a" else "H:mm", locale))
+        val today = now().toLocalDate()
+        return when (time.toLocalDate()) {
+            today -> phrases.text(R.string.time_today, language, clock)
+            today.plusDays(1) -> phrases.text(R.string.time_tomorrow, language, clock)
+            else -> phrases.text(
+                R.string.time_other_day,
+                language,
+                time.format(DateTimeFormatter.ofPattern(if (en) "MMMM d" else "d MMMM", locale)),
+                clock,
+            )
+        }
+    }
 
     /** Never below the floor: a user without a screen must still hear the way back. */
     private fun setVolume(percent: Int, language: String): Outcome {
@@ -123,16 +172,14 @@ class Commands(
     private fun listNotes(query: String, language: String): Outcome {
         val notes = memory.notes(query)
         if (notes.isEmpty()) return Outcome.Say(phrases.text(R.string.reply_no_notes, language))
-        val newest = notes.takeLast(NOTES_READ).reversed().joinToString(". ") { it.trimEnd('.') }
+        val newest = notes.takeLast(ITEMS_READ).reversed().joinToString(". ") { it.trimEnd('.') }
         return Outcome.Say(phrases.text(R.string.reply_notes, language, notes.size, newest))
     }
 
     companion object {
         private const val VOLUME_STEP = 30
         private const val VOLUME_FLOOR = 10
-        private const val NOTES_READ = 5
-
-        private val REMINDERS = setOf("add_reminder", "reminder_create", "reminder_delete", "list_reminders")
+        private const val ITEMS_READ = 5
 
         /** Every intent of `configs/intents/system.yaml`; a unit test keeps this complete. */
         internal val ROUTES: Map<String, Route> = buildMap {
@@ -144,6 +191,7 @@ class Commands(
                 "what_can_you_do", "list_commands", "remember_note", "note_create", "voice_memo_record",
                 "list_notes", "note_recall", "memory_search", "memory_count", "set_name",
                 "privacy_what_do_you_know", "listen_pause", "listen_resume", "listen_status", "wake_up", "go_to_sleep",
+                "add_reminder", "reminder_create", "list_reminders", "reminder_delete",
             )
             // Plain conversation, including the bare "tak" / "nie" / "kontynuuj" that answer paul.
             route(
@@ -163,7 +211,6 @@ class Commands(
                 "sport_brief", "news_brief", "memory_delete_last", "list_audiobooks", "audiobook_play",
                 "chapter_next", "chapter_prev", "voice_memo_play", "voice_memo_play_last", "music_prev", "music_next",
                 "music_shuffle", "music_now_playing", "music_play", "radio_play",
-                "add_reminder", "reminder_create", "reminder_delete", "list_reminders",
             )
         }
 
