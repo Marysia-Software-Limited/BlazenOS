@@ -64,7 +64,10 @@ authenticated LLM gateway over Tailscale (see `docs/07-CONFIGURATION.md`).
   installed; otherwise Android's default service, which may send the audio to
   Google (owner decision). The settings show which one is in use. The recogniser
   also listens for "stop" while Jessica speaks; a switch turns that off.
-* **Commands and notes:** handled and stored on the tablet, never sent to paul.
+* **Commands, notes and reminders:** handled and stored on the tablet, never sent to paul.
+* **Speech after an answer:** transcribed for eight seconds; what is not meant for
+  Jessica is dropped on the tablet and never sent to paul (a settings switch,
+  off by default, turns this filter off).
 * **Open questions:** go with the last six questions paul answered to paul's
   gateway on the home network, over plain HTTP with a token. From there the rules
   above apply, so Claude or ChatGPT may answer.

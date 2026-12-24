@@ -78,28 +78,54 @@ is allowed only to the addresses in `res/xml/network_security_config.xml`
 For work without a microphone: `make say TEXT="która godzina"` runs a
 conversation as if that had been heard, `make wake` as if the wake word had.
 Then `adb logcat -s Jessica JessicaWake JessicaAsr JessicaTts JessicaService`.
-Transcripts are never logged.
+What was heard or said is never logged. Every turn leaves one line,
+`turn route=<…> asr=<ms> think=<ms> speak=<ms>`: `route` is `local:<intent>`,
+`notyet:<intent>`, `paul`, `stop` or `dropped` (release builds leave the intent
+out); `asr` includes the user's own speech; `think` near 4000 means that she said
+"one moment" while waiting for paul.
 
 See [`docs/build.md`](docs/build.md) for the toolchain.
 
 ## Using it
 
-Open the app once after every reboot: Android lets a microphone service start
+Open the app once after every reboot or update: Android lets a microphone service start
 only from a visible app. From then on it listens in the background.
 
 1. Say "Dżesika" (or tap the microphone), wait for the chime, speak.
-2. After an answer she listens for eight more seconds without the wake word.
+2. After an answer she listens for eight more seconds. Without the wake word she
+   then acts only on commands of the tablet and on answers to a question she has
+   just asked; other speech in the room is dropped silently and goes nowhere.
+   "Conversation without the wake word" in the settings accepts everything.
 3. "Stop", "dość", "cicho", "przestań" end speech or the conversation.
 
 | Handled | Commands |
 |---------|----------|
-| on the tablet | time, date, volume, notes (add, list, search, count), your name, language, repeat, help, what she knows, stop, sleep |
+| on the tablet | time, date, volume, notes (add, list, search, count), your name, language, repeat, help, what she knows, stop, sleep, reminders and alarms (set, list) |
 | by paul | everything that matches no command, plus general questions |
-| refused: "not on the tablet yet" | radio, music, audiobooks, news, weather, mail, Facebook, intercom, voice recordings, device pairing, system power and SSH |
-| refused by name | reminders and alarms — the Rust core has them, but `jessica-ffi` does not expose them |
+| refused: "not on the tablet yet" | radio, music, audiobooks, news, weather, mail, Facebook, intercom, voice recordings, deleting a reminder, device pairing, system power and SSH |
 
 The full table is `ROUTES` in `brain/Commands.kt`; a unit test fails when the
 shared catalogue gains an intent without a route.
+
+### Reminders
+
+"Przypomnij mi za 10 minut o herbacie", "przypomnij mi jutro o 8 o lekach",
+"ustaw budzik na 7", "obudź mnie o 6:45", "jakie mam przypomnienia". Hours have
+to reach the app as digits ("o 7", not "o siódmej"); if she does not understand
+the time, she asks for it.
+
+Reminders are kept on the tablet and re-armed after a reboot. She speaks a due
+reminder once the current conversation is over, at the **media** volume, and
+leaves a notification. The notification makes a sound only when speech failed or
+the media volume is zero, and a silent ringer mode mutes that too.
+
+### Battery (Samsung)
+
+Samsung puts unused apps to sleep, which ends the wake word. In Jessica's
+settings use "Wyłącz oszczędzanie dla Jessiki" and confirm the system dialog.
+Then, in the tablet's settings, Bateria → Limity użycia w tle → Aplikacje nigdy
+nieusypiane, add Jessica (menu names differ between One UI versions). Listening
+keeps the processor working, so leave the tablet on its charger.
 
 ## Status (2026-12-24)
 
@@ -113,15 +139,17 @@ Checked on a Galaxy Tab Active4 Pro (Android 15) over adb:
 - an injected "głośniej" is handled locally and spoken; an open question reaches
   paul, and both a missing token (401) and an unreachable address are spoken.
 
+- the wake word: the owner's voice scored 0.50–1.00, hence the threshold of 0.40;
+- room speech after an answer is dropped without speech or a request;
+- a reminder set for one minute ahead fired on time and was spoken;
+- with the wake models missing or damaged, the screen says "Dotknij, aby mówić";
+  with damaged ones the notification does too (with none, the service does not run).
+
 Not checked yet:
 
-- the wake word itself: the detector comes from `domains/jessica-wake`, which
-  is not in the library these checks used. Without it the app says so and works
-  by tap;
-- an answer from paul with a valid token;
-- how it sounds, and whether "stop" is heard over her own voice in a room;
+- reminders after a real reboot, or when Android has stopped the app;
+- how she sounds, and whether "stop" is heard over her own voice in a room;
 - battery use and Samsung's background limits over a day.
 
-Known limits: during a follow-up she takes any speech in the room (a playing
-video, too) as addressed to her. English recognition uses the system service
-until its on-device model is downloaded.
+English recognition uses the system service until its on-device model is
+downloaded.

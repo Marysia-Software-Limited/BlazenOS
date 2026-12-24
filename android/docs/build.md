@@ -29,7 +29,7 @@ into `app/src/main/jniLibs/`. `make wake-models` copies the three ONNX files fro
 `models/wake/` into `app/src/main/assets/wake/`. Both are gitignored, and the app
 runs without them (Kotlin intent matcher, tap-to-talk).
 
-ONNX Runtime comes from `com.microsoft.onnxruntime:onnxruntime-android` 1.22.0.
+ONNX Runtime comes from `com.microsoft.onnxruntime:onnxruntime-android` 1.23.2.
 Rust opens its `libonnxruntime.so` by path, hence `useLegacyPackaging = true`.
 
 ## Signing (release)

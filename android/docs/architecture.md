@@ -12,13 +12,15 @@ app/   Compose UI, voice loop, foreground service
  │    ├── JessicaForegroundService   keeps WakeListener alive off screen
  │    ├── JessicaAsr            SpeechRecognizer, on-device first
  │    ├── JessicaTts            TextToSpeech, sentence queue, audio focus
+ │    ├── Reminders            alarms, receivers, the service that speaks them
  │    └── SpokenWords           wake-word stripping, stop words
  ├── brain/
  │    ├── Commands              catalogue match → local action / paul / not yet
+ │    ├── ReminderPhrase        spoken time → date
  │    ├── PaulClient            streaming chat completions from paul's gateway
  │    ├── SentenceSplitter      stream → sentences
  │    └── Phrases               spoken PL/EN strings by conversation language
- └── data/                      settings (token under a Keystore key), notes, volume
+ └── data/                      settings (token under a Keystore key), notes, reminders, volume
         │ Kotlin
 core/  JessicaCore, JessicaCoreNative (JNI), PureKotlinIntents (fallback)
         │ JNI
@@ -38,6 +40,9 @@ domains/jessica-ffi → jessica-core (intents, notes), jessica-wake (detector)
   recogniser and drops the request to paul.
 - The conversation holds the microphone (`WakeGate.pause`) from start to end, so
   the wake listener never hears Jessica. A fresh engine is opened afterwards.
+- In the follow-up an utterance is matched first. It is acted on when it is a
+  `LOCAL` command, starts with the wake word, or follows a reply that ended with a
+  question; otherwise it is dropped (`freeConversation` turns this off).
 - While she speaks, the recogniser listens for a stop word only. A stop word that
   is part of her own sentence is ignored. A switch in the settings turns this off.
 - Paul's answer is spoken sentence by sentence while it streams. After four
@@ -51,6 +56,17 @@ On first use of a language `JessicaAsr` asks the on-device recogniser which
 models are installed (API 33+). Installed: it is used. Otherwise the default
 system service is used and a download is requested once. Errors 12/13 at run time
 lead to the same fallback; errors 8/11 (busy, disconnected) are retried.
+Every session uses a new `SpeechRecognizer`, created 200 ms after the previous
+audio user let go. `retry after error … rescued=true|false` counts the retries.
+
+## Reminders
+
+`ReminderPhrase` parses the time, `ReminderStore` keeps `reminders.json`, and
+`DeviceReminders` arms one exact alarm for each. `ReminderReceiver` hands a due
+one to `ReminderService` (type `mediaPlayback`, never the microphone), which waits
+for the conversation to end and speaks. `BootReceiver` re-arms after a reboot or
+an update. The parser and the store are Kotlin only because `jessica-ffi` has no
+reminder calls; they belong in `domains/jessica-core`.
 
 ## Why two modules
 

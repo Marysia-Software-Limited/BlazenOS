@@ -401,9 +401,8 @@ human intervention.
 Wake word, Polish speech in and out, local commands, open questions to paul.
 What is verified on the device and what is not: [`android/README.md`](../android/README.md).
 
-Open: the wake word on the device with the Rust detector, an answer from paul
-with a token, reminders (`jessica-ffi` does not expose them), weather and news,
-sync of notes with the other devices.
+Open: moving the reminder parser and store into the Rust core, deleting
+reminders by voice, weather and news, sync of notes with the other devices.
 
 ---
 
