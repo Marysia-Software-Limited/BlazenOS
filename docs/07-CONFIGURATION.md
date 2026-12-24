@@ -535,8 +535,9 @@ HAT button delimits its own held window as a push-to-talk fallback.
 [czym]", **"obudź mnie o 6:30"** (stored as category `alarm`; rings verbosely —
 "Pobudka! Jest godzina szósta trzydzieści. Pobudka, wstawaj!" with the hour in
 Polish words), "jakie alarmy/budziki/przypomnienia" to list, and "skasuj/usuń/
-odwołaj/wyłącz alarm [o 6:30]" to cancel by time or the next upcoming one
-(`context.delete_reminder` → `MemoryStore.cancel_reminders`). Firing is atomic
+odwołaj/anuluj/wyłącz alarm [o 6:30]" to cancel by time or the next upcoming one
+(`context.delete_reminder` → `MemoryStore.cancel_reminders`); "usuń wszystkie
+przypomnienia" cancels all of them. Firing is atomic
 (a restart can't double-ring; a Pi off past the due time rings once, late). A
 reminder due while a stream owns the Jabra stops the stream first — a budzik
 outranks the radio.

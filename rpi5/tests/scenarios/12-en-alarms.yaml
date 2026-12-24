@@ -37,5 +37,21 @@ turns:
       assistant_says_any: ["Cancelled", "06:30"]
       assistant_language: en
 
+  # Cancel everything at once (2026-12-24).
+  - user: "remind me in an hour about the laundry"
+    expect:
+      assistant_says_contains: "laundry"
+      assistant_language: en
+
+  - user: "delete all reminders"
+    expect:
+      assistant_says_any: ["Cancelled"]
+      assistant_language: en
+
+  - user: "what reminders do I have"
+    expect:
+      assistant_says_contains: "You have no reminders"
+      assistant_language: en
+
 postconditions:
   no_unit_restarts: true

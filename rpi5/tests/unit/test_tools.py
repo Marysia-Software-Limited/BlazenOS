@@ -518,6 +518,21 @@ def test_delete_reminder_by_time_and_next(tmp_path) -> None:
     assert res3.payload.get("cancelled") == 0
 
 
+def test_delete_all_reminders(tmp_path) -> None:
+    from datetime import datetime, timedelta
+
+    from blazend.domains.context.adapters.rpi5.memory import MemoryStore
+    t = _tools(openai=_FakeOpenAi(available=False), news=_FakeNews())
+    t.memory = MemoryStore(tmp_path / "m.json")
+    now = datetime.now()
+    for hours, text in [(5, "spotkanie"), (2, "herbata")]:
+        t.memory.add_reminder(text, due=now + timedelta(hours=hours), now=now)
+    res = t.run("context.delete_reminder", {"text": "", "all": "wszystkie"}, "pl")
+    assert res.payload.get("cancelled") == 2
+    assert "herbata" in res.text and "spotkanie" in res.text
+    assert not t.memory.pending()
+
+
 def test_alarm_tools_are_dispatchable() -> None:
     from blazend.domains.ai_orchestrator.adapters.rpi5.dispatch import _TOOL_INTENTS
     assert "context.delete_reminder" in _TOOL_INTENTS

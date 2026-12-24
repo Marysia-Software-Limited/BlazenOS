@@ -214,7 +214,7 @@ class Tools:
         if tool == "context.add_reminder":
             return self.add_reminder(str(args.get("text", "")), lang)
         if tool == "context.delete_reminder":
-            return self.delete_reminder(str(args.get("text", "")), lang)
+            return self.delete_reminder(str(args.get("text", "")), lang, every=bool(args.get("all")))
         if tool == "weather.query":
             return self.weather_now(args.get("place"), lang)
         if tool == "rain.forecast":
@@ -456,13 +456,13 @@ class Tools:
         lead = msg(lead_key, lang, time=hhmm)
         return ToolResult(True, f"{lead}: {task}.", "reminder", {"id": rem.id, "due": rem.due, "category": category})
 
-    def delete_reminder(self, text: str, lang: str) -> ToolResult:
+    def delete_reminder(self, text: str, lang: str, *, every: bool = False) -> ToolResult:
         """Cancel an alarm/reminder ("skasuj alarm o siódmej trzydzieści" /
         "skasuj alarm") — by HH:MM when the utterance names a time, else the
-        next upcoming one. Speaks exactly what was cancelled (verbose-state)."""
+        next upcoming one, or all of them with ``every`` ("usuń wszystkie"). Speaks exactly what was cancelled (verbose-state)."""
         now = datetime.now()
         at = parse_when(text, now) if text.strip() else None
-        gone = self.memory.cancel_reminders(at=at)
+        gone = self.memory.cancel_reminders(at=at, every=every)
         if not gone:
             return ToolResult(
                 True,

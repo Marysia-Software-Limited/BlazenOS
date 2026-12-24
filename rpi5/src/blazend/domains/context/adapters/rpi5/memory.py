@@ -480,10 +480,10 @@ class MemoryStore:
         self._maybe_reload()
         return [Reminder(**r) for r in self._db.reminders if not r.get("fired")]
 
-    def cancel_reminders(self, *, at: datetime | None = None) -> list[Reminder]:
+    def cancel_reminders(self, *, at: datetime | None = None, every: bool = False) -> list[Reminder]:
         """Cancel pending reminders ("skasuj alarm [o 7:00]"): those whose due
-        time-of-day matches ``at``'s HH:MM when given, else the single next
-        upcoming one. Marks them fired (the firing loop skips them) and returns
+        time-of-day matches ``at``'s HH:MM when given, else all with ``every``,
+        else the single next upcoming one. Marks them fired (the firing loop skips them) and returns
         what was cancelled so the assistant can say it."""
         self._maybe_reload()
         pend = [r for r in self._db.reminders if not r.get("fired")]
@@ -493,6 +493,8 @@ class MemoryStore:
             hhmm = at.strftime("%H:%M")
             hits = [r for r in pend
                     if datetime.fromisoformat(r["due"]).strftime("%H:%M") == hhmm]
+        elif every:
+            hits = sorted(pend, key=lambda r: r["due"])
         else:
             hits = [min(pend, key=lambda r: r["due"])]
         for r in hits:

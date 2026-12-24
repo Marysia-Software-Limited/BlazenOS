@@ -42,5 +42,21 @@ turns:
       assistant_says_any: ["Skasowałam", "06:30"]
       assistant_language: pl
 
+  # Cancel everything at once (2026-12-24).
+  - user: "przypomnij mi za godzinę o praniu"
+    expect:
+      assistant_says_contains: "praniu"
+      assistant_language: pl
+
+  - user: "usuń wszystkie przypomnienia"
+    expect:
+      assistant_says_any: ["Skasowałam"]
+      assistant_language: pl
+
+  - user: "jakie mam przypomnienia"
+    expect:
+      assistant_says_contains: "Nie masz żadnych przypomnień"
+      assistant_language: pl
+
 postconditions:
   no_unit_restarts: true

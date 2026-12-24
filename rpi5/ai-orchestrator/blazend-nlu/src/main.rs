@@ -386,5 +386,70 @@ intents:
             .expect("name");
         assert_eq!(n.name, "set_name");
         assert_eq!(n.params.get("name").map(String::as_str), Some("Paweł"));
+
+        // Cancelling: one reminder by its subject, or all of them.
+        let cancel = |text: &str, language: &str| {
+            let m = router.match_intent(text, language).expect("cancel");
+            assert_eq!(m.name, "reminder_delete", "{text}");
+            let subject = m.params["text"].trim().to_string();
+            (subject, m.params.contains_key("all"))
+        };
+        assert_eq!(
+            cancel("usuń przypomnienie o herbacie", "pl"),
+            ("o herbacie".into(), false)
+        );
+        assert_eq!(cancel("anuluj budzik", "pl"), (String::new(), false));
+        assert!(!cancel("odwołaj przypomnienie", "pl").1);
+        assert!(cancel("usuń wszystkie przypomnienia", "pl").1);
+        assert_eq!(
+            cancel("delete the reminder about tea", "en"),
+            ("about tea".into(), false)
+        );
+        assert!(cancel("delete all reminders", "en").1);
+
+        // What add_reminder captures is enough for the shared time parser.
+        let now = "2026-12-24T14:05:00".parse().unwrap();
+        for (text, language, due, subject) in [
+            (
+                "przypomnij mi o lekach o ósmej",
+                "pl",
+                "2026-12-25T08:00:00",
+                "o lekach",
+            ),
+            ("nastaw budzik na siódmą", "pl", "2026-12-25T07:00:00", ""),
+            (
+                "ustaw budzik za kwadrans ósma",
+                "pl",
+                "2026-12-25T07:45:00",
+                "",
+            ),
+            (
+                "obudź mnie o wpół do siódmej",
+                "pl",
+                "2026-12-25T06:30:00",
+                "",
+            ),
+            (
+                "remind me to take my pills at eight",
+                "en",
+                "2026-12-25T08:00:00",
+                "take my pills",
+            ),
+            (
+                "set an alarm for half past seven",
+                "en",
+                "2026-12-25T07:30:00",
+                "",
+            ),
+        ] {
+            let m = router.match_intent(text, language).expect("reminder");
+            assert_eq!(m.name, "add_reminder", "{text}");
+            let r = jessica_core::parse_reminder(&m.params["text"], now).expect("time");
+            assert_eq!(
+                (r.due.to_string().as_str(), r.text.as_str()),
+                (due, subject),
+                "{text}"
+            );
+        }
     }
 }

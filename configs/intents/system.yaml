@@ -895,12 +895,13 @@ intents:
 
   # Cancel BEFORE add: "skasuj alarm o 7" must not fall through to chat, and
   # none of add's verbs (przypomnij/ustaw/dodaj) collide with delete's.
+  # <all> ("wszystkie") cancels every reminder; <kind> is used by the tablet.
   - name: reminder_delete
     triggers:
       pl:
-        - "\\b(skasuj|usu(ń|n)|odwo(ł|l)aj|wy(ł|l)(ą|a)cz)\\b\\s+(ten\\s+|to\\s+)?(alarm|budzik|przypomnienie)\\w*(?P<text>.*)"
+        - "\\b(skasuj|usu(ń|n)|odwo(ł|l)aj|anuluj|wy(ł|l)(ą|a)cz)\\b\\s+((ten|to|te|m(ó|o)j|moje|(?P<all>wszystkie))\\s+)*(?P<kind>alarm|budzik|przypomnieni)\\w*(?P<text>.*)"
       en:
-        - "\\b(cancel|delete|remove|turn\\s+off)\\b\\s+(the\\s+|that\\s+)?(alarm|reminder)(?P<text>.*)"
+        - "\\b(cancel|delete|remove|turn\\s+off)\\b\\s+((the|that|those|my|(?P<all>all)(\\s+of)?)\\s+)*(?P<kind>alarm|reminder)s?(?P<text>.*)"
     action: tool_call
     tool: context.delete_reminder
 

@@ -385,9 +385,26 @@ def test_alarm_list_fires_list_reminders(q):
     "usuń budzik",
     "odwołaj przypomnienie o 15:00",
     "wyłącz alarm",
+    "anuluj budzik",
+    "usuń przypomnienie o herbacie",
+    "usuń wszystkie przypomnienia",
+    "skasuj wszystkie alarmy",
 ])
 def test_alarm_cancel_fires_reminder_delete(q):
     assert _matches("reminder_delete", q)
+
+
+def test_cancel_all_reminders_is_told_from_cancel_one():
+    from blazend.domains.ai_orchestrator.adapters.rpi5.assistant.command_index import IntentMatcher
+    matcher = IntentMatcher(yaml.safe_load(INTENTS.read_text(encoding="utf-8"))["intents"])
+    for q, lang in [("usuń wszystkie przypomnienia", "pl"), ("delete all reminders", "en"),
+                    ("cancel all of the alarms", "en")]:
+        name, params = matcher.match(q, lang)
+        assert name == "reminder_delete" and params.get("all"), q
+    for q, lang in [("usuń przypomnienie o herbacie", "pl"), ("delete the reminder about tea", "en")]:
+        name, params = matcher.match(q, lang)
+        assert name == "reminder_delete" and not params.get("all"), q
+        assert params["text"].strip() in {"o herbacie", "about tea"}
 
 
 @pytest.mark.parametrize("q", ["wake me up at 7am", "cancel the alarm", "delete reminder at 3pm"])
