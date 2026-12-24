@@ -125,7 +125,9 @@ llm-gate-rag collect                       # system-state snapshot only
 
 Index timers: `blazen-rag-index-hourly.timer` (jessica, system — on the 780M
 or rachel) and `blazen-rag-index-nightly.timer` at 03:00 (all sources,
-3090 + 780M + rachel together; stops cleanly at 07:00 with `--until`). Both
+3090 + 780M + rachel together; stops cleanly at 07:00 with `--until`; on paul a
+drop-in makes it wait until the nightly learning job has ended, since
+2026-12-24, so the two do not fight for the embed workers). Both
 skip themselves (`ExecCondition`) while `rag.yaml enabled` is false. Their unit
 names did not change with the move to the package.
 

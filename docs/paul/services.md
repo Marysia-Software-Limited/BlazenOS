@@ -20,7 +20,7 @@ The machine as a whole (disks, desktop, backups) is documented in
 | `claude-proxy` | older Anthropic translation, replaced by the gate | `127.0.0.1:12082` | at login |
 | `blazend-fabric-snapshot` | notes and reminders for the other Jessicas | `0.0.0.0:7475` | **stopped and disabled 2026-12-23** (no auth) |
 | `jessica-fleet` | GPU service states | `0.0.0.0:7476` | at login |
-| `blazen-rag-index-hourly.timer`, `-nightly.timer` | knowledge index: hourly, and 03:00–07:00 | — | timer |
+| `blazen-rag-index-hourly.timer`, `-nightly.timer` | knowledge index: hourly, and 03:00–07:00 (the nightly one waits for `blazend-self-improve` to end: drop-in `after-learning.conf`) | — | timer |
 
 rachel (LaunchAgents): `com.vibe.llama-big` (`qwen-big`, `*:12000`),
 `pl.blazen.ollama` (`*:11434`), `com.vibe.litellm-router` (`*:4000`),
