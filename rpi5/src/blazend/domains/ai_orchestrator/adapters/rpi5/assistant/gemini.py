@@ -10,19 +10,33 @@ Two modes:
     local LLM is loaded).
   * :meth:`grounded` — query with Google Search grounding, for "what's in the
     news" / "open this site and summarise".
+
+Where the site has a ``llm.yaml budget``, every call reserves room in the spend
+ledger first and books what the answer reports (``usageMetadata``); no room, no
+call (:class:`GeminiBudgetError`).
 """
 
 from __future__ import annotations
 
 import json
+import logging
 import os
 import urllib.error
 import urllib.request
 from collections.abc import Callable, Sequence
 from typing import Any
 
+from llm_gate.routing.cloud_budget import DAY, CloudBudget
+
+from blazend.domains.ai_orchestrator.core.cloud_spend import site_ledger
+
+log = logging.getLogger("blazend.domains.ai_orchestrator.gemini")
+
 DEFAULT_MODEL = "gemini-2.0-flash"
 _ENDPOINT = "https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={key}"
+
+# Output set aside for one call: a generous spoken answer, thinking included.
+_RESERVE_OUTPUT_TOKENS = 2048
 
 # A transport takes (url, json_body) and returns the parsed JSON response.
 Transport = Callable[[str, dict[str, Any]], dict[str, Any]]
@@ -30,6 +44,10 @@ Transport = Callable[[str, dict[str, Any]], dict[str, Any]]
 
 class GeminiError(RuntimeError):
     """Raised when a live Gemini call fails."""
+
+
+class GeminiBudgetError(GeminiError):
+    """The call was not made: the cloud budget has no room for it."""
 
 
 def _http_transport(url: str, body: dict[str, Any]) -> dict[str, Any]:
@@ -54,10 +72,18 @@ class GeminiClient:
         *,
         model: str | None = None,
         transport: Transport | None = None,
+        ledger: CloudBudget | None = None,
     ):
         self.api_key = api_key if api_key is not None else os.environ.get("GEMINI_API_KEY", "")
         self.model = model or os.environ.get("GEMINI_MODEL") or DEFAULT_MODEL
         self._transport = transport or _http_transport
+        self._ledger = ledger
+        if ledger is None:
+            try:
+                self._ledger = site_ledger()
+            except Exception as exc:  # noqa: BLE001 — a broken budget must not stop the voice path
+                log.warning("Gemini off: the spend ledger is unusable (%s)", exc)
+                self.api_key = ""
 
     @property
     def available(self) -> bool:
@@ -79,8 +105,39 @@ class GeminiClient:
         if tools:
             body["tools"] = tools
         url = _ENDPOINT.format(model=self.model, key=self.api_key)
-        resp = self._transport(url, body)
-        return _extract_text(resp)
+        return _extract_text(self._metered(url, body))
+
+    def _metered(self, url: str, body: dict[str, Any]) -> dict[str, Any]:
+        """One call, reserved before and booked after."""
+        ledger = self._ledger
+        if ledger is None:
+            return self._transport(url, body)
+        chars = len(json.dumps(body, ensure_ascii=False))
+        try:
+            hold = ledger.reserve(DAY, ledger.estimate(self.model, chars, _RESERVE_OUTPUT_TOKENS),
+                                  book=self.model)
+        except ValueError:  # an unreadable ledger: what can't be counted isn't spent
+            hold = None
+        if hold is None:
+            raise GeminiBudgetError("the cloud budget is used up")
+        try:
+            resp = self._transport(url, body)
+        except GeminiError:  # an HTTP error or no connection: nothing billed
+            ledger.release(hold)
+            raise
+        except BaseException:  # sent, but no answer came: it may be billed
+            ledger.charge(hold)
+            raise
+        usage = _usage(resp)
+        if usage is None:
+            ledger.charge(hold)
+            return resp
+        try:
+            ledger.record(DAY, self.model, usage, who="gemini")
+        except OSError:
+            return resp  # not written down: the reservation is booked when it expires
+        ledger.release(hold)
+        return resp
 
     def chat(
         self,
@@ -107,6 +164,19 @@ class GeminiClient:
             tools=[{"google_search": {}}],
             system=system,
         )
+
+
+def _usage(resp: dict[str, Any]) -> dict[str, int] | None:
+    """``usageMetadata`` under the ledger's names; ``None`` when not reported."""
+    u = resp.get("usageMetadata") if isinstance(resp, dict) else None
+    if not isinstance(u, dict) or not u:
+        return None
+
+    def n(*keys: str) -> int:
+        return sum(int(u.get(k) or 0) for k in keys)
+
+    return {"input_tokens": n("promptTokenCount", "toolUsePromptTokenCount"),
+            "output_tokens": n("candidatesTokenCount", "thoughtsTokenCount")}
 
 
 def _extract_text(resp: dict[str, Any]) -> str:

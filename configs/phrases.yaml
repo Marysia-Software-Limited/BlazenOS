@@ -803,6 +803,10 @@ messages:
   budget.none:
     pl: "Na tym urządzeniu nie liczę wydatków na Claude'a — liczy je paul."
     en: "I don't track Claude spending on this device — paul does."
+  # A Gemini call refused by the same budget (engine chat, web lookup).
+  budget.cloud_spent:
+    pl: "Budżet na modele w chmurze jest na razie wyczerpany, więc nie mogę tego teraz sprawdzić."
+    en: "The cloud budget is used up for now, so I can't check that."
   # The scorecard's clause (learning.yaml nightly.scorecard); none when nothing changed.
   learning.scorecard_better:
     pl: "Nocny sprawdzian wypadł lepiej niż poprzedni."

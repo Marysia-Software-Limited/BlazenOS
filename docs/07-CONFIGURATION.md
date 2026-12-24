@@ -664,7 +664,7 @@ cloud. The split:
 |------|----------------------|
 | Voice commands (regex, by meaning, or the LLM's `POLECENIE:` decision) | **Bocian-S on paul** (on-device); Bielik 1.5B on a Pi when paul is unreachable |
 | A plain conversation reply | **Claude → ChatGPT → Bocian-S** (first that answers) |
-| Nightly learning (review of everything heard) | **local** (`Task.COMMAND`); since 2026-12-22 one Claude batch at the end over what was said *to* Jessica (see below) |
+| Nightly learning (review of everything heard) | **local** (the `command` chain without its cloud members; none left = no review); since 2026-12-22 one Claude batch at the end over what was said *to* Jessica (see below) |
 
 Keys: `secrets.env` `ANTHROPIC_API_KEY` (Claude), `OPENAI_API_KEY` (ChatGPT) —
 on paul only. Missing keys simply drop those backends from the chain.
@@ -788,6 +788,15 @@ runs a package CLI with blazen's wiring. Generic key reference: llm-gate's
   possible cost first, so several at once can't pass a cap together; OpenAI calls
   are recorded without a price and are not capped. No `budget` block = no metering
   (the Pi; paul spends for it).
+  **Calls outside the router (2026-12-24)** — news, web lookup, the brain's direct
+  OpenAI/Gemini fallbacks, `blazend-inference`, the Linux agent — use the same
+  ledger (`core/cloud_spend.py`). OpenAI is recorded there without a price too,
+  but refused once the daytime allowance is used up. Gemini is recorded in
+  dollars and reserves room first; llm-gate lists no Gemini price, so it counts
+  at the dearest list price ($10 / $50 per million tokens) until the site sets
+  `budget.prices.<model>: {input: …, output: …}`. Google's separate fee for
+  search grounding is not in the ledger. After a refusal the next step of the
+  chain answers (local model, RSS), or Jessica says the cloud budget is used up.
 - **`llm.yaml` open_qa on paul**: `[claude, gpt-5.5, rachel-bielik-11b,
   bocian-s, ollama-11b]`. A turn whose best RAG passage is private uses only
   the non-cloud members.
@@ -795,6 +804,10 @@ runs a package CLI with blazen's wiring. Generic key reference: llm-gate's
   claude-opus-5-5, effort: high, max_tokens: 16000, min_tokens: 6000,
   max_usd_per_night: 0.6, max_history: 400, passages: 10, eval_chunks: 12}`:
   the last step of the night (local digest first). Needs `ANTHROPIC_API_KEY`.
+  Its worst-case cost is reserved while the batch runs, then replaced by the real
+  usage (an errored, expired or cancelled request is free). When the outcome is
+  not known (a crash, or no end within 5 minutes of a cancel) the ledger gets the
+  whole reserved amount, marked `unsettled`.
 - **Gateway**: `POST /v1/rag/search {query, top_k?, sources?,
   include_private?, project?, language?, path?, kind?}` (Bearer token; each
   filter a string or a list; `path` a glob or prefix of the project-relative

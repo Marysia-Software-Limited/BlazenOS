@@ -71,3 +71,14 @@ def test_local_tier_is_unavailable_on_a_linux_node():
     assert stub.available is False
     with pytest.raises(RuntimeError):
         stub.chat("hej")
+
+
+def test_the_nodes_openai_client_books_its_spend(tmp_path, monkeypatch):
+    ledger = tmp_path / "spend.jsonl"
+    (tmp_path / "llm.yaml").write_text(f"budget: {{monthly_usd: 0, ledger: '{ledger}'}}\n")
+    monkeypatch.setenv("BLAZEN_CONFIG_ROOT", f"{REPO / 'configs'}:{tmp_path}")
+    monkeypatch.setenv("OPENAI_API_KEY", "k")
+    client = build_router(_mesh_with_ollama(), ollama=_FakeLlm("ollama"))._built["gpt-5.5"]
+    client._on_usage("gpt-5.5", {"prompt_tokens": 7, "completion_tokens": 1})
+    assert '"input_tokens": 7' in ledger.read_text()
+    assert not client.available  # a $0 budget: refused
