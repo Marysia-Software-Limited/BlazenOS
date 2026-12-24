@@ -105,16 +105,17 @@ class JessicaOrchestrator(
 
     /**
      * Speak [text] as soon as no conversation is running. Returns false when speech
-     * failed. With [stoppable] false the microphone stays closed.
+     * failed. With [stoppable] false the microphone stays closed; with [alarm] it
+     * plays at the alarm volume.
      */
-    suspend fun announceWhenFree(text: String, stoppable: Boolean): Boolean {
+    suspend fun announceWhenFree(text: String, stoppable: Boolean, alarm: Boolean = false): Boolean {
         var spoken = false
         while (true) {
             conversation?.join()
             val job = exclusively {
                 spoken = true // a user who interrupts has heard it
                 speechFailed = false
-                speak(flowOf(text), transcript = "", stoppable)
+                speak(flowOf(text), transcript = "", stoppable, alarm)
                 spoken = !speechFailed
             } ?: continue
             job.join()
@@ -280,6 +281,7 @@ class JessicaOrchestrator(
         sentences: Flow<String>,
         transcript: String,
         stoppable: Boolean = true,
+        alarm: Boolean = false,
     ): Boolean = coroutineScope {
         val lang = language.value
         val said = StringBuilder()
@@ -294,6 +296,7 @@ class JessicaOrchestrator(
                     started.complete(Unit)
                 },
                 lang,
+                alarm,
             )
         }
         val stopped = async {

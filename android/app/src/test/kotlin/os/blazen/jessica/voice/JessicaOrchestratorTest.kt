@@ -324,4 +324,15 @@ class JessicaOrchestratorTest {
         assertEquals(listOf("Przypomnienie."), rig.speaker.spoken)
         assertEquals(emptyList<String>(), rig.asr.languages)
     }
+
+    @Test
+    fun `only a reminder asks for the alarm volume`() = runTest {
+        val rig = Rig(this, FakeAsr(Heard("która godzina")))
+        rig.jessica.onWake()
+        advanceTimeBy(700)
+        backgroundScope.launch { rig.jessica.announceWhenFree("Przypomnienie.", stoppable = false, alarm = true) }
+        advanceTimeBy(65_000)
+        assertEquals("Przypomnienie.", rig.speaker.spoken.last())
+        assertEquals(listOf(false, true), rig.speaker.alarms)
+    }
 }

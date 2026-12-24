@@ -115,9 +115,10 @@ to reach the app as digits ("o 7", not "o siódmej"); if she does not understand
 the time, she asks for it.
 
 Reminders are kept on the tablet and re-armed after a reboot. She speaks a due
-reminder once the current conversation is over, at the **media** volume, and
-leaves a notification. The notification makes a sound only when speech failed or
-the media volume is zero, and a silent ringer mode mutes that too.
+reminder once the current conversation is over, at the **alarm** volume (her
+other speech follows the media volume), and leaves a notification. The
+notification makes a sound only when speech failed or the alarm volume is zero,
+and a silent ringer mode mutes that too.
 
 ### Battery (Samsung)
 

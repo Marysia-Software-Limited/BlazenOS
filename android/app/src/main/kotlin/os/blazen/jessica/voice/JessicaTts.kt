@@ -48,6 +48,10 @@ class JessicaTts(context: Context, private val settings: () -> Settings) : Speak
         .setUsage(AudioAttributes.USAGE_MEDIA) // follows the volume the voice commands change
         .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
         .build()
+    private val alarmAttributes = AudioAttributes.Builder()
+        .setUsage(AudioAttributes.USAGE_ALARM) // reminders: heard with the media volume down
+        .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+        .build()
 
     private val _voice = MutableStateFlow<String?>(null)
     /** Name of the voice used last. */
@@ -64,9 +68,11 @@ class JessicaTts(context: Context, private val settings: () -> Settings) : Speak
     suspend fun voices(language: String): List<VoiceOption> =
         engine()?.options().orEmpty().filter { it.language == language && it.installed }.sortedBy { it.name }
 
-    override suspend fun speak(sentences: Flow<String>, language: String): Boolean {
+    override suspend fun speak(sentences: Flow<String>, language: String, alarm: Boolean): Boolean {
         val tts = engine() ?: return false
         configure(tts, language)
+        val attributes = if (alarm) alarmAttributes else attributes
+        tts.setAudioAttributes(attributes)
 
         val results = Channel<Pair<String, Boolean>>(Channel.UNLIMITED).also { finished = it }
         val pending = mutableSetOf<String>()

@@ -47,9 +47,12 @@ class FakeAsr(vararg script: AsrResult) : Asr {
 
 class FakeSpeaker(private val sentenceMs: Long = 1_000) : Speaker {
     val spoken = mutableListOf<String>()
+    /** Per [speak] call: was the alarm volume asked for. */
+    val alarms = mutableListOf<Boolean>()
     var cutOff = false
 
-    override suspend fun speak(sentences: Flow<String>, language: String): Boolean {
+    override suspend fun speak(sentences: Flow<String>, language: String, alarm: Boolean): Boolean {
+        alarms += alarm
         var done = false
         try {
             sentences.collect {

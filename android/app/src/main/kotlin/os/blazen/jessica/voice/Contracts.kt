@@ -17,8 +17,11 @@ interface Asr {
 
 /** Speech output. Cancelling the coroutine silences it at once. */
 interface Speaker {
-    /** Speak [sentences] as they arrive; returns when the last one was heard. False when speech failed. */
-    suspend fun speak(sentences: Flow<String>, language: String): Boolean
+    /**
+     * Speak [sentences] as they arrive; returns when the last one was heard. False when speech failed.
+     * With [alarm] the speech plays at the device's alarm volume (reminders), not the media volume.
+     */
+    suspend fun speak(sentences: Flow<String>, language: String, alarm: Boolean = false): Boolean
 }
 
 /** Access to the microphone held by the wake-word listener. */

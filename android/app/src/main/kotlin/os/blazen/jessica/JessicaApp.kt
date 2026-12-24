@@ -75,9 +75,14 @@ class JessicaApp : Application() {
 
     /** Speak a due reminder. False when the user cannot have heard it. */
     suspend fun speakReminder(text: String): Boolean {
-        val audible = volume.percent > 0
+        // Reminders play on the alarm stream, so the media volume does not silence them.
+        val audible = getSystemService(AudioManager::class.java).getStreamVolume(AudioManager.STREAM_ALARM) > 0
         // Without the microphone service (after a reboot) the microphone must stay closed.
-        val spoken = orchestrator.announceWhenFree(text, stoppable = wakeListener.status.value != WakeStatus.OFF)
+        val spoken = orchestrator.announceWhenFree(
+            text,
+            stoppable = wakeListener.status.value != WakeStatus.OFF,
+            alarm = true,
+        )
         return audible && spoken
     }
 
