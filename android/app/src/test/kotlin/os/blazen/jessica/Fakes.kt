@@ -104,11 +104,13 @@ val catalogue: String = File("../../configs/intents/system.yaml").readText()
 
 class FakeReminders(private val exact: Boolean = true) : Reminders {
     private val reminders = mutableListOf<Reminder>()
+    private var lastId = 0
     override fun add(text: String, due: ZonedDateTime, language: String): Boolean {
-        reminders += Reminder(reminders.size + 1, text, due.toInstant().toEpochMilli(), language)
+        reminders += Reminder(++lastId, text, due.toInstant().toEpochMilli(), language)
         return exact
     }
     override fun pending() = reminders.sortedBy { it.dueMs }
+    override fun cancel(id: Int) = reminders.removeAll { it.id == id }
 }
 
 fun testCommands(

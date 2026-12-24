@@ -6,11 +6,9 @@ import java.time.ZonedDateTime
 data class ReminderRequest(val due: ZonedDateTime, val text: String)
 
 /**
- * Parser for spoken reminder times, in digits and a few fixed forms.
- *
- * Follows the Pi's `timeparse.py` and adds the common Polish variants
- * ("na 7", "o godzinie 17", "pojutrze", "wieczorem", "za kwadrans").
- * Belongs in `domains/jessica-core` once the core gets a time parser.
+ * Fallback for builds without `libjessica_ffi.so` (JVM tests): spoken reminder times
+ * in digits and a few fixed forms. The app uses `domains/jessica-core/src/reminder_time.rs`,
+ * which also knows hours and amounts in words; new forms belong there.
  */
 object ReminderPhrase {
 

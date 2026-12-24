@@ -87,7 +87,7 @@
     <string name="reply_language_pl">Mówimy po polsku.</string>
     <string name="reply_language_en">Switching to English.</string>
     <string name="reply_languages">I speak Polish and English. Say: speak Polish.</string>
-    <string name="reply_help">I\'m Jessica. I can tell the time and date, change the volume, remember a note, remind you of something or set an alarm. Anything else I ask Paul. For example, say: remind me in 10 minutes about the tea. To interrupt me, say stop.</string>
+    <string name="reply_help">I\'m Jessica. I can tell the time and date, change the volume, remember a note, remind you of something, set an alarm or cancel it. Anything else I ask Paul. For example, say: remind me in 10 minutes about the tea. To interrupt me, say stop.</string>
     <string name="reply_note_saved">I\'ll remember: %1$s.</string>
     <string name="reply_note_empty">Say “remember” and then the note itself.</string>
     <string name="reply_notes">Number of notes: %1$d. The latest: %2$s.</string>
@@ -122,7 +122,10 @@
     <string name="reply_reminder_inexact">I may be late, because the system does not allow me exact alarms.</string>
     <string name="reply_reminders">Number of reminders: %1$d. %2$s.</string>
     <string name="reply_alarm_item">alarm</string>
-    <string name="reply_no_reminder_delete">I can\'t delete reminders on the tablet yet.</string>
+    <string name="reply_reminder_cancelled">I have cancelled this reminder: %1$s.</string>
+    <string name="reply_reminders_cancelled">I have cancelled your reminders, %1$d in total: %2$s.</string>
+    <string name="reply_reminder_not_found">I found no such reminder or alarm, so I have cancelled nothing. To hear what you have, say: my reminders.</string>
+    <string name="reply_reminder_which">Several reminders fit, %1$d in total: %2$s. I have cancelled nothing. Name one, for example: delete the reminder about the tea, or: cancel the alarm at 7. You can also say: delete all reminders.</string>
     <string name="time_today">today at %1$s</string>
     <string name="time_tomorrow">tomorrow at %1$s</string>
     <string name="time_other_day">%1$s at %2$s</string>

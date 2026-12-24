@@ -87,7 +87,7 @@
     <string name="reply_language_pl">Mówimy po polsku.</string>
     <string name="reply_language_en">Switching to English.</string>
     <string name="reply_languages">Mówię po polsku i po angielsku. Powiedz: mów po angielsku.</string>
-    <string name="reply_help">Jestem Dżesika. Podam godzinę i datę, zmienię głośność, zapamiętam notatkę, przypomnę o czymś albo ustawię budzik. O wszystko inne zapytam Paula. Powiedz na przykład: przypomnij mi za 10 minut o herbacie. Gdy chcesz mi przerwać, powiedz stop.</string>
+    <string name="reply_help">Jestem Dżesika. Podam godzinę i datę, zmienię głośność, zapamiętam notatkę, przypomnę o czymś, ustawię albo skasuję budzik. O wszystko inne zapytam Paula. Powiedz na przykład: przypomnij mi za 10 minut o herbacie. Gdy chcesz mi przerwać, powiedz stop.</string>
     <string name="reply_note_saved">Zapamiętałam: %1$s.</string>
     <string name="reply_note_empty">Powiedz „zapamiętaj” i od razu treść notatki.</string>
     <string name="reply_notes">Liczba notatek: %1$d. Najnowsze: %2$s.</string>
@@ -122,7 +122,10 @@
     <string name="reply_reminder_inexact">Mogę się spóźnić, bo system nie pozwala mi na dokładne budziki.</string>
     <string name="reply_reminders">Liczba przypomnień: %1$d. %2$s.</string>
     <string name="reply_alarm_item">budzik</string>
-    <string name="reply_no_reminder_delete">Kasować przypomnień na tablecie jeszcze nie potrafię.</string>
+    <string name="reply_reminder_cancelled">Skasowałam to przypomnienie: %1$s.</string>
+    <string name="reply_reminders_cancelled">Skasowałam przypomnienia, łącznie %1$d: %2$s.</string>
+    <string name="reply_reminder_not_found">Nie znalazłam takiego przypomnienia ani budzika, więc niczego nie skasowałam. Żeby usłyszeć, co masz, powiedz: jakie mam przypomnienia.</string>
+    <string name="reply_reminder_which">Pasuje kilka przypomnień, łącznie %1$d: %2$s. Niczego nie skasowałam. Powiedz, które, na przykład: usuń przypomnienie o herbacie, albo: skasuj budzik o 7. Możesz też powiedzieć: usuń wszystkie przypomnienia.</string>
     <string name="time_today">dziś o %1$s</string>
     <string name="time_tomorrow">jutro o %1$s</string>
     <string name="time_other_day">%1$s o %2$s</string>

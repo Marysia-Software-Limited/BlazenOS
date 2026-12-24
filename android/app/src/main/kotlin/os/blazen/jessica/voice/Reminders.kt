@@ -42,6 +42,12 @@ class DeviceReminders(private val context: Context, private val store: ReminderS
 
     override fun pending(): List<Reminder> = store.pending()
 
+    override fun cancel(id: Int): Boolean {
+        val removed = store.remove(id) != null
+        alarms.cancel(fire(id))
+        return removed
+    }
+
     /** Android forgets alarms at reboot and force-stop. Overdue ones fire at once. */
     fun rearm() {
         val pending = store.pending()
@@ -51,12 +57,7 @@ class DeviceReminders(private val context: Context, private val store: ReminderS
 
     /** Returns false when Android only allows an inexact alarm. */
     private fun arm(reminder: Reminder): Boolean {
-        val fire = PendingIntent.getBroadcast(
-            context,
-            reminder.id,
-            Intent(context, ReminderReceiver::class.java).putExtra(EXTRA_ID, reminder.id),
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-        )
+        val fire = fire(reminder.id)
         val exact = Build.VERSION.SDK_INT < Build.VERSION_CODES.S || alarms.canScheduleExactAlarms()
         if (exact) {
             alarms.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, reminder.dueMs, fire)
@@ -65,6 +66,14 @@ class DeviceReminders(private val context: Context, private val store: ReminderS
         }
         return exact
     }
+
+    /** The same intent sets and cancels the alarm of a reminder. */
+    private fun fire(id: Int): PendingIntent = PendingIntent.getBroadcast(
+        context,
+        id,
+        Intent(context, ReminderReceiver::class.java).putExtra(EXTRA_ID, id),
+        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+    )
 }
 
 /** A reminder is due. */

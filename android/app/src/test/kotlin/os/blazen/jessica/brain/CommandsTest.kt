@@ -63,7 +63,6 @@ class CommandsTest {
         assertEquals("pl:reply_not_on_tablet", say("włącz radio"))
         assertEquals("pl:reply_not_on_tablet", say("jaka będzie pogoda"))
         assertEquals("pl:reply_not_on_tablet", say("nie dzwoń do chmury"))
-        assertEquals("pl:reply_no_reminder_delete", say("skasuj przypomnienie"))
     }
 
     @Test
@@ -99,6 +98,81 @@ class CommandsTest {
             say("jakie mam przypomnienia").startsWith(
                 "pl:reply_reminders[5,pl:time_today[14:15]: o herbacie. pl:time_tomorrow[6:30]: pl:reply_alarm_item.",
             ),
+        )
+    }
+
+    private val tea = "pl:time_today[14:15]: o herbacie"
+    private val pills = "pl:time_tomorrow[8:00]: o lekach"
+    private val alarm = "pl:time_tomorrow[7:00]: pl:reply_alarm_item"
+
+    private fun setThree() {
+        say("przypomnij mi za 10 minut o herbacie")
+        say("przypomnij mi jutro o 8 o lekach")
+        say("ustaw budzik na 7")
+    }
+
+    @Test
+    fun `the only reminder is cancelled without naming it`() {
+        assertEquals("pl:reply_no_reminders", say("odwołaj przypomnienie"))
+        say("przypomnij mi za 10 minut o herbacie")
+        assertEquals("pl:reply_reminder_cancelled[$tea]", say("odwołaj przypomnienie"))
+        assertEquals("pl:reply_no_reminders", say("jakie mam przypomnienia"))
+    }
+
+    @Test
+    fun `a reminder is cancelled by its subject`() {
+        setThree()
+        assertEquals("pl:reply_reminder_cancelled[$tea]", say("usuń przypomnienie o herbacie"))
+        assertEquals("pl:reply_reminder_not_found", say("usuń przypomnienie o herbacie"))
+        assertEquals("pl:reply_reminder_cancelled[$pills]", say("skasuj przypomnienie o leki"))
+        assertEquals("pl:reply_reminders[1,$alarm]", say("jakie mam przypomnienia"))
+        say("remind me in 10 minutes about the tea", "en")
+        assertEquals(
+            "en:reply_reminder_cancelled[en:time_today[2:15 PM]: about the tea]",
+            say("delete the reminder about tea", "en"),
+        )
+    }
+
+    @Test
+    fun `an alarm is cancelled by its kind or time`() {
+        setThree()
+        assertEquals("pl:reply_reminder_cancelled[$alarm]", say("anuluj budzik"))
+        assertEquals("pl:reply_reminder_cancelled[$pills]", say("usuń przypomnienie o 8"))
+        say("przypomnij mi pojutrze o 9 o lekarzu")
+        assertEquals("pl:reply_reminder_not_found", say("usuń przypomnienie jutro o 9"))
+        assertEquals(
+            "pl:reply_reminder_cancelled[pl:time_other_day[26 grudnia,9:00]: o lekarzu]",
+            say("usuń przypomnienie o 9"),
+        )
+    }
+
+    @Test
+    fun `nothing is cancelled while several fit`() {
+        setThree()
+        assertEquals("pl:reply_reminder_which[3,$tea. $alarm. $pills]", say("usuń przypomnienie"))
+        say("przypomnij mi pojutrze o 8 o lekach")
+        assertTrue(say("usuń przypomnienie o lekach").startsWith("pl:reply_reminder_which[2,$pills."))
+        assertTrue(say("jakie mam przypomnienia").startsWith("pl:reply_reminders[4,"))
+    }
+
+    @Test
+    fun `all are cancelled at once`() {
+        setThree()
+        say("ustaw budzik na 6")
+        assertTrue(say("usuń wszystkie budziki").startsWith("pl:reply_reminders_cancelled[2,"))
+        assertEquals("pl:reply_reminder_not_found", say("usuń wszystkie budziki"))
+        assertEquals("pl:reply_reminders_cancelled[2,$tea. $pills]", say("usuń wszystkie przypomnienia"))
+        setThree()
+        assertTrue(say("usuń wszystkie alarmy i przypomnienia").startsWith("pl:reply_reminders_cancelled[3,"))
+        setThree()
+        assertTrue(say("delete all reminders", "en").startsWith("en:reply_reminders_cancelled[3,"))
+    }
+
+    @Test
+    fun `a reminder to cancel something is a reminder`() {
+        assertEquals(
+            "pl:reply_reminder_set[pl:time_today[14:15],odwołaj alarm]",
+            say("przypomnij mi za 10 minut odwołaj alarm"),
         )
     }
 

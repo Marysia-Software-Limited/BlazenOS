@@ -3,6 +3,7 @@ package os.blazen.jessica.brain
 import java.time.Instant
 import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
+import java.time.temporal.ChronoUnit
 import java.util.Locale
 import os.blazen.jessica.R
 import os.blazen.jessica.core.IntentMatch
@@ -38,6 +39,8 @@ interface Reminders {
     /** Returns false when Android cannot promise the exact minute. */
     fun add(text: String, due: ZonedDateTime, language: String): Boolean
     fun pending(): List<Reminder>
+    /** Drop a reminder and its alarm; false when it is already gone. */
+    fun cancel(id: Int): Boolean
 }
 
 /** Matches an utterance against the intent catalogue and runs the commands that work on the tablet. */
@@ -107,7 +110,10 @@ class Commands(
             }
             "add_reminder", "reminder_create" -> addReminder(match.params["text"] ?: utterance, language)
             "list_reminders" -> listReminders(language)
-            "reminder_delete" -> say(R.string.reply_no_reminder_delete)
+            "reminder_delete" ->
+                // "przypomnij mi, żeby odwołać alarm" also contains a cancelling verb.
+                if (REMIND.containsMatchIn(utterance)) addReminder(utterance, language)
+                else cancelReminders(match, language)
             "listen_pause", "listen_resume", "listen_status" -> say(R.string.reply_recording)
             "wake_up" -> say(R.string.reply_awake)
             "go_to_sleep" -> Outcome.Say(phrases.text(R.string.reply_sleep, language), endsConversation = true)
@@ -116,7 +122,7 @@ class Commands(
     }
 
     private fun addReminder(request: String, language: String): Outcome {
-        val parsed = ReminderPhrase.parse(request, now())
+        val parsed = parseTime(request)
             ?: return Outcome.Say(phrases.text(R.string.reply_reminder_when, language))
         val exact = reminders.add(parsed.text, parsed.due, language)
         val time = spokenTime(parsed.due, language)
@@ -128,16 +134,72 @@ class Commands(
         return Outcome.Say(if (exact) reply else reply + " " + phrases.text(R.string.reply_reminder_inexact, language))
     }
 
+    /** The Rust parser, or the Kotlin one (digits only) where the library is missing. */
+    private fun parseTime(request: String): ReminderRequest? {
+        val now = now()
+        if (!core.isNative) return ReminderPhrase.parse(request, now)
+        return core.parseReminder(request, now)?.let { ReminderRequest(it.dueFrom(now), it.text) }
+    }
+
     private fun listReminders(language: String): Outcome {
         val pending = reminders.pending()
         if (pending.isEmpty()) return Outcome.Say(phrases.text(R.string.reply_no_reminders, language))
-        val spoken = pending.take(ITEMS_READ).joinToString(". ") {
-            val time = spokenTime(Instant.ofEpochMilli(it.dueMs).atZone(now().zone), language)
-            val text = it.text.ifEmpty { phrases.text(R.string.reply_alarm_item, language) }
-            "$time: $text"
-        }
-        return Outcome.Say(phrases.text(R.string.reply_reminders, language, pending.size, spoken))
+        return Outcome.Say(phrases.text(R.string.reply_reminders, language, pending.size, spokenItems(pending, language)))
     }
+
+    /**
+     * Cancels what was named by time, by subject or as "all"; without a name, the only
+     * reminder there is. When several fit she reads them and cancels none: a question
+     * would send the answer to paul, a repeated command stays on the tablet.
+     */
+    private fun cancelReminders(match: IntentMatch, language: String): Outcome {
+        val pending = reminders.pending()
+        if (pending.isEmpty()) return Outcome.Say(phrases.text(R.string.reply_no_reminders, language))
+        val request = match.params["text"].orEmpty().replaceFirst(MORE_KINDS, "")
+        val time = parseTime(request)
+        val words = ReminderMatch.words(time?.text ?: request)
+        val all = !match.params["all"].isNullOrEmpty()
+        val alarmsMeant = match.params["kind"].orEmpty().lowercase().let { it == "alarm" || it == "budzik" } &&
+            request == match.params["text"].orEmpty()
+
+        var found = if (time == null) pending else dueAt(time.due, pending, dayNamed = DAY.containsMatchIn(request))
+        if (words.isNotEmpty()) {
+            found = ReminderMatch.best(words, found)
+        } else if (alarmsMeant) {
+            val alarms = found.filter { it.text.isEmpty() }
+            if (alarms.isNotEmpty() || all) found = alarms
+        }
+        if (found.isEmpty()) return Outcome.Say(phrases.text(R.string.reply_reminder_not_found, language))
+        if (found.size > 1 && !all) {
+            return Outcome.Say(
+                phrases.text(R.string.reply_reminder_which, language, found.size, spokenItems(found, language)),
+            )
+        }
+        found.forEach { reminders.cancel(it.id) }
+        val spoken = spokenItems(found, language)
+        return Outcome.Say(
+            if (found.size == 1) phrases.text(R.string.reply_reminder_cancelled, language, spoken)
+            else phrases.text(R.string.reply_reminders_cancelled, language, found.size, spoken),
+        )
+    }
+
+    /** Due at that moment, else at that hour of any day, unless the day was named. */
+    private fun dueAt(due: ZonedDateTime, pending: List<Reminder>, dayNamed: Boolean): List<Reminder> {
+        val minute = due.truncatedTo(ChronoUnit.MINUTES)
+        fun minuteOf(it: Reminder) = localTime(it).truncatedTo(ChronoUnit.MINUTES)
+        val exact = pending.filter { minuteOf(it).isEqual(minute) }
+        if (exact.isNotEmpty() || dayNamed) return exact
+        return pending.filter { minuteOf(it).toLocalTime() == minute.toLocalTime() }
+    }
+
+    private fun localTime(reminder: Reminder): ZonedDateTime = Instant.ofEpochMilli(reminder.dueMs).atZone(now().zone)
+
+    /** The first few, each with its time. */
+    private fun spokenItems(items: List<Reminder>, language: String): String =
+        items.take(ITEMS_READ).joinToString(". ") {
+            val text = it.text.ifEmpty { phrases.text(R.string.reply_alarm_item, language) }
+            "${spokenTime(localTime(it), language)}: $text"
+        }
 
     /** "dziś o 17:30", "jutro o 8:00", "26 grudnia o 8:00". */
     private fun spokenTime(time: ZonedDateTime, language: String): String {
@@ -180,6 +242,12 @@ class Commands(
         private const val VOLUME_STEP = 30
         private const val VOLUME_FLOOR = 10
         private const val ITEMS_READ = 5
+        private val REMIND = Regex("^\\s*(?:przypomnij|remind\\s+me)(?!\\p{L})", RegexOption.IGNORE_CASE)
+
+        /** "(wszystkie alarmy) i przypomnienia" */
+        private val MORE_KINDS =
+            Regex("^\\s*(?:i|oraz|and)\\s+(?:alarm|budzik|przypomnieni|reminder)\\p{L}*", RegexOption.IGNORE_CASE)
+        private val DAY = Regex("(?<!\\p{L})(?:jutro|pojutrze|dzi[sś]|dzisiaj|tomorrow|today)(?!\\p{L})", RegexOption.IGNORE_CASE)
 
         /** Every intent of `configs/intents/system.yaml`; a unit test keeps this complete. */
         internal val ROUTES: Map<String, Route> = buildMap {
