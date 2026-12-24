@@ -62,7 +62,9 @@ nightly:
     url: ""                 # whisper_server.py endpoint ('' = no transcription)
     server_cmd: ""          # started for the run when url is down, stopped after
     min_logprob: -1.0       # less certain transcripts are not reviewed
-  max_segments: 4000        # per run; the rest waits for the next night
+  max_segments: 6000        # per run; the rest waits for the next night
+                            # (night review 2026-12-24: 4000 left 2278 waiting;
+                            # wake/owner-first order, self_improve.py)
   owner_sim: 0.45           # speaker-ID similarity that counts as the owner
                             # (the only definition: report, digest, wake material)
   examples_per_intent: 60   # learned examples kept per intent (newest)
