@@ -19,7 +19,7 @@ data class Settings(
     val paulUrl: String = "http://192.168.50.102:18100",
     val hasToken: Boolean = false,
     val wakeEnabled: Boolean = true,
-    val wakeThreshold: Float = 0.5f,
+    val wakeThreshold: Float = 0.4f,
     val stopByVoice: Boolean = true,
     val voicePl: String = "",
     val voiceEn: String = "",
