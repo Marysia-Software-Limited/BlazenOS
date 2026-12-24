@@ -108,6 +108,12 @@ def test_the_scorecard_gives_names_and_counts_of_curated_examples_only():
         ("Kup lepszy mikrofon do poleceń", False),
         ("Przetrenuj model wake na nowych poleceniach (retrening)", False),
         ("Popraw bufor w kodzie Rust", False),
+        # the shapes of the first real night (2026-12-22): the job's own data flow
+        ("Logować każde wykrycie i odrzucenie wraz z wynikiem", True),
+        ("Transkrybować najpierw segmenty z mową właściciela", True),
+        ("Przekazywać wygenerowany digest do raportu", True),
+        ("Do listy wpisywać tylko pytania skierowane do asystentki", True),
+        ("Sprawdzić klasyfikację: jeden licznik pokazuje 10, drugi 200", True),
         ("Mówić milej", False),
         ("", False),
     ],

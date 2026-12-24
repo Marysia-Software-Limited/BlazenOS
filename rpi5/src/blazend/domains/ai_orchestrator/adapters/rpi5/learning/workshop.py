@@ -128,7 +128,10 @@ _CODE = re.compile(
     r"trigger|wyzwalacz|reg(ex|uł)|wyrażeni|wzorzec|wzorc|\bkod|\bcode|konfig|config|\.ya?ml|\.py\b"
     r"|pr[oó]g|threshold|funkcj|function|handler|pars(er|ow|ing)|inten(t|cj)|polece|command"
     r"|fraz|phrase|odpowied|repl(y|ies)|prompt|\btest|leksykon|lexicon|synonim|synonym|alias"
-    r"|obsłu|obsług|popraw|napraw|\bfix|\bbug|błąd|błęd",
+    r"|obsłu|obsług|popraw|napraw|\bfix|\bbug|błąd|błęd"
+    # what the review of 2026-12-22 really wrote: the job's own data flow
+    r"|\blog(ow|u[jg]|\b|ging|s\b)|zapis|przekaz|wpis(yw|a)|transkry|raport|\breport|digest"
+    r"|klasyfik|classif|segment|\bpol[eau]\b|\bfield|licz(y|nik|ba|enie)|\bcount",
     re.IGNORECASE,
 )
 _RISKY = re.compile(
