@@ -26,6 +26,9 @@ Settings: `learning.yaml`, `nightly.workshop` ([07-CONFIGURATION.md](07-CONFIGUR
    local models write, `make check-night` judges every round, Claude reviews what
    looks risky. The result is the branch `night/<day>`. When you need the GPU, the
    ladder gives it back; at `deadline` it stops.
+   Before the ladder starts, `make check-night` runs once on the untouched tree:
+   a gate that is already red ends the night as `failed` and no model is called.
+   The agent may also run single test files (`cd`, `../.venv/bin/python -m pytest`).
 4. **The verdict.** `make test-fast` on the branch, then the scorecard's replay of
    all known commands, run by the branch's code and compared with tonight's card.
 5. **Going live**, only with `apply: true` (next section).

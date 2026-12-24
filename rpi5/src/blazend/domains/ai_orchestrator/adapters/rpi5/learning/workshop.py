@@ -647,6 +647,16 @@ class Workshop:
     ) -> Result | None:
         """Run it and read its answer; a :class:`Result` when the night ends here."""
         cfg = self.cfg
+        # A gate that is red before any change can pass no task (2026-12-24: the
+        # ladder still worked half an hour on one); `-o venv` as in the verdict.
+        r = self.run(
+            ["make", "-o", "venv", "check-night"],
+            cwd=tree,
+            env=self._make_env(),
+            timeout=cfg.gate_timeout_s,
+        )
+        if r.code != 0:
+            return res.end(FAILED, f"bramka czerwona przed zmianami: {r.tail()}"[:400])
         argv = ["llm-gate", "code", "--ladder", "-p", _JOB, "--tasks", str(tasks)]
         argv += ["--branch", branch, "--deadline", cfg.deadline, "--purpose", cfg.purpose]
         argv += ["--max-usd", f"{cfg.max_usd:g}", "--output", "json"]
@@ -950,7 +960,8 @@ def _check_commands(tree: Path) -> list[str]:
     words of a command, so ``make check-night`` does not cover ``make -s check-night``."""
     import yaml
 
-    out = ["make check-night"]
+    # `cd` and the linked interpreter: one test file at a time, from rpi5/.
+    out = ["make check-night", "cd", "../.venv/bin/python -m pytest", ".venv/bin/python -m pytest"]
     try:
         data = yaml.safe_load((tree / ".llm-gate" / "checks.yaml").read_text(encoding="utf-8"))
     except (OSError, yaml.YAMLError):

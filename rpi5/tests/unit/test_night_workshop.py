@@ -186,6 +186,7 @@ class Rig:
         self.result: dict = {}
         self.ladder: Done | None = None
         self.gate = Done(0)
+        self.baseline = Done(0)
         self.pins = Done(0, "ruff==0.15.19\n")
         self.card: dict | None = _card()
         self.imports = Done(0)
@@ -222,6 +223,9 @@ class Rig:
         self.envs[f"{what} {argv[1]}" if what == "make" else what] = dict(env or {})
         if what == "llm-gate":
             return self.ladder or self._ladder(argv, cwd)
+        if what == "make" and argv[-1] == "check-night":
+            self.envs["make check-night"] = dict(env or {})
+            return self.baseline
         if what == "make":
             return Done(0) if argv[1:] == ["venv"] else self.gate
         if what == "systemctl":
@@ -338,7 +342,7 @@ def test_every_ending_of_the_ladder_is_an_outcome(tmp_path, ladder, outcome, not
     res = rig.night()
     assert res.outcome == outcome and note in res.note
     assert rig.untouched() and not rig.units()
-    assert (workshop.spoken(res), len(rig.ran("make"))) == ({}, 1)  # the venv only
+    assert (workshop.spoken(res), len(rig.ran("make"))) == ({}, 2)  # the venv and the check before the ladder
 
 
 @pytest.mark.parametrize(
@@ -712,3 +716,20 @@ def test_the_command_line_checks_the_day(configured):
 def test_the_nightly_run_calls_it_after_the_scorecard():
     source = Path(str(entry.__file__)).read_text(encoding="utf-8")
     assert source.index("scorecard.nightly(state") < source.index("workshop.nightly(state")
+
+
+def test_a_gate_that_is_red_before_any_change_starts_no_ladder(tmp_path):
+    rig = Rig(tmp_path)
+    rig.baseline = Done(2, "1 failed, 135 passed")
+    res = rig.night()
+    assert res.outcome == "failed" and "przed zmianami" in res.note
+    assert rig.ran("llm-gate") == []
+    env = rig.envs["make check-night"]
+    assert not any("TOKEN" in k or "KEY" in k or k.startswith("BLAZEN") for k in env)
+
+
+def test_the_agent_may_run_single_test_files(tmp_path):
+    rig = Rig(tmp_path)
+    rig.night()
+    (cmd,) = rig.ran("llm-gate")
+    assert "bash:cd" in cmd and "bash:../.venv/bin/python -m pytest" in cmd
