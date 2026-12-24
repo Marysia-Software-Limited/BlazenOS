@@ -27,6 +27,17 @@ import pytest
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
+# A run started BY the live node inherits its environment (2026-12-24: the night
+# workshop ran this gate from the learning job — site config, the live runtime
+# directory and the mesh file came along, one test failed on the mesh and the
+# rest ran against the live directories). Such a run gets the repo's baseline
+# like any other; BLAZEN_TEST_KEEP_ENV=1 keeps the caller's values on purpose.
+if os.environ.get("BLAZEN_TEST_KEEP_ENV") != "1":
+    for _var in ("BLAZEN_CONFIG_ROOT", "BLAZEN_RUNTIME_DIR", "BLAZEN_DATA_DIR",
+                 "BLAZEN_MODELS_DIR", "BLAZEN_MESH", "BLAZEN_LLM_OLLAMA_URL"):
+        os.environ.pop(_var, None)
+    # Unit handling goes through this command; no test may reach real units.
+    os.environ["BLAZEN_SYSTEMCTL"] = "true"
 os.environ.setdefault("BLAZEN_CONFIG_ROOT", str(REPO_ROOT / "configs"))
 os.environ.setdefault("BLAZEN_RUNTIME_DIR", tempfile.mkdtemp(prefix="blazen-test-rt-"))
 

@@ -321,3 +321,31 @@ def test_the_digest_is_reported_even_when_a_later_step_fails(home, monkeypatch):
     md = path.read_text(encoding="utf-8")
     assert "segmenty właściciela: 1" in md and "temat: wakacje (paczek: 1)" in md
     assert "w górach" not in md
+
+
+def test_tuning_is_skipped_when_the_embedder_is_down(tmp_path):
+    """Weights measured without query vectors must not replace the tuned ones."""
+    import json
+    from types import SimpleNamespace
+
+    from blazend.domains.ai_orchestrator.adapters.rpi5.learning import day_review
+
+    class Down:
+        def embed_query(self, text):
+            raise TimeoutError("timed out")
+
+    class Store:
+        def search(self, *a, **k):
+            raise AssertionError("nothing may be measured")
+
+    (tmp_path / "eval").mkdir()
+    (tmp_path / "eval" / "questions.jsonl").write_text(
+        "".join(json.dumps({"question": f"q{i}", "path": "a.py", "start": 1, "end": 2}) + "\n"
+                for i in range(12)), encoding="utf-8")
+    (tmp_path / "tuning.json").write_text('{"w_vec": 1.0, "w_fts": 0.5}', encoding="utf-8")
+    k = SimpleNamespace(root=tmp_path, embedder=Down(), store=Store(),
+                        search_params=lambda: {"w_vec": 1.0, "w_fts": 0.5, "min_cos": 0.4})
+    out = day_review.tune(k)
+    assert out["embed_failed"] == 12
+    assert "tuned" not in out
+    assert json.loads((tmp_path / "tuning.json").read_text()) == {"w_vec": 1.0, "w_fts": 0.5}

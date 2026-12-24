@@ -620,6 +620,13 @@ def tune(knowledge: Any, *, grid: Sequence[tuple[float, float]] = (
             vecs.append(knowledge.embedder.embed_query(str(q["question"])))
         except Exception:  # noqa: BLE001
             vecs.append(None)
+    failed = sum(v is None for v in vecs)
+    if failed:
+        # Without the query vectors only the text half is measured, and the
+        # weights it favours are wrong for a working embedder (2026-12-24: every
+        # embed worker timed out and the night moved the weights on that).
+        return {"questions": len(qs), "embed_failed": failed,
+                "note": "embedder niedostępny — strojenie pominięte"}
     cur = knowledge.search_params()
 
     def evaluate(w_vec: float, w_fts: float) -> tuple[float, float, list[float]]:
