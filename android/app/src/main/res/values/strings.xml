@@ -5,7 +5,7 @@
     <!-- Home -->
     <string name="home_greeting">Hi, I\'m Jessica.</string>
     <string name="home_status_intents">%1$d intents loaded.</string>
-    <string name="home_listen_hint">Tap the mic and ask me something.</string>
+    <string name="home_listen_hint">Say “Dżesika” or tap the microphone and ask.</string>
     <string name="last_turn_you">You: %1$s</string>
     <string name="last_turn_jessica">Jessica: %1$s</string>
 
@@ -31,7 +31,7 @@
 
     <!-- Permission gate -->
     <string name="permission_rationale_title">Jessica needs the microphone</string>
-    <string name="permission_rationale_body">She listens for your voice on-device, so the audio never leaves the phone. Without the mic she can\'t answer you.</string>
+    <string name="permission_rationale_body">The wake word is recognised on the device. Requests go to Android\'s speech service, which may use Google\'s servers. Without the microphone I can\'t answer.</string>
     <string name="permission_request_button">Allow microphone</string>
 
     <!-- Foreground service -->
@@ -40,14 +40,72 @@
     <string name="service_channel_name">Listening</string>
     <string name="service_channel_description">Notifications shown while Jessica\'s always-listening loop is active.</string>
 
-    <!-- Spoken replies (ReplyGenerator) -->
-    <string name="reply_volume_up">Turning it up.</string>
-    <string name="reply_volume_down">Turning it down.</string>
-    <string name="reply_time_query">Let me check the time for you.</string>
-    <string name="reply_language_pin_pl">Mówimy po polsku.</string>
-    <string name="reply_language_pin_en">Switching to English.</string>
-    <string name="reply_language_unpin">I\'ll listen and pick the language myself.</string>
-    <string name="reply_what_can_you_do">I can change the volume, check the time, or read the news.</string>
-    <string name="reply_stop">Going quiet.</string>
-    <string name="reply_unknown">I don\'t have that one wired up yet. Try again?</string>
+    <string name="state_follow_up">Still listening…</string>
+
+    <!-- Wake listener -->
+    <string name="wake_listening">Listening for “Dżesika”</string>
+    <string name="wake_paused">Wake word paused during the conversation</string>
+    <string name="wake_off">Wake word off — tap the microphone</string>
+    <string name="wake_unavailable">Wake word unavailable: %1$s</string>
+    <string name="wake_no_models">this build has no wake-word models</string>
+    <string name="wake_no_engine">the detector could not be started</string>
+    <string name="wake_no_mic">the microphone is not available</string>
+
+    <!-- Settings -->
+    <string name="settings_title">Settings</string>
+    <string name="settings_open">Settings</string>
+    <string name="settings_back">Back</string>
+    <string name="settings_paul_url">Paul\'s address</string>
+    <string name="settings_paul_token">Paul\'s token</string>
+    <string name="settings_token_saved">A token is saved. Type a new one to replace it.</string>
+    <string name="settings_token_missing">No token</string>
+    <string name="settings_save">Save</string>
+    <string name="settings_wake">Wake word “Dżesika”</string>
+    <string name="settings_wake_threshold">Wake threshold: %1$.2f</string>
+    <string name="settings_voice_stop">“Stop” works while Jessica speaks</string>
+    <string name="settings_recogniser">Speech recognition: %1$s</string>
+    <string name="recogniser_unknown">not used yet</string>
+    <string name="recogniser_on_device">on the device</string>
+    <string name="recogniser_default">system service (may use Google\'s servers)</string>
+    <string name="recogniser_unavailable">unavailable</string>
+    <string name="settings_voice">Voice: %1$s</string>
+    <string name="settings_voice_auto">Best available</string>
+    <string name="settings_rate">Speech rate: %1$.1f</string>
+    <string name="settings_pitch">Voice pitch: %1$.1f</string>
+    <string name="settings_test_voice">Test the voice</string>
+    <string name="settings_test_paul">Test the connection to Paul</string>
+    <string name="paul_checking">Checking…</string>
+    <string name="paul_ok">Paul answers.</string>
+    <string name="paul_unreachable">Paul does not answer at this address.</string>
+    <string name="paul_unauthorized">Paul rejected the token.</string>
+    <string name="paul_error">Paul reported an error.</string>
+
+    <!-- Spoken replies (Commands, JessicaOrchestrator) -->
+    <string name="reply_time">It\'s %1$s.</string>
+    <string name="reply_date">Today is %1$s.</string>
+    <string name="reply_volume">Volume %1$d percent.</string>
+    <string name="reply_language_pl">Mówimy po polsku.</string>
+    <string name="reply_language_en">Switching to English.</string>
+    <string name="reply_languages">I speak Polish and English. Say: speak Polish.</string>
+    <string name="reply_help">I\'m Jessica. I can tell the time and date, change the volume, remember a note and read your notes back. Anything else I ask Paul. For example, say: remember that I need to buy milk. To interrupt me, say stop.</string>
+    <string name="reply_note_saved">I\'ll remember: %1$s.</string>
+    <string name="reply_note_empty">Say “remember” and then the note itself.</string>
+    <string name="reply_notes">Number of notes: %1$d. The latest: %2$s.</string>
+    <string name="reply_no_notes">I have no such notes.</string>
+    <string name="reply_note_count">Number of notes: %1$d.</string>
+    <string name="reply_name_saved">I\'ll remember that. Nice to meet you, %1$s.</string>
+    <string name="reply_know">Your name is %1$s. Number of notes on this tablet: %2$d.</string>
+    <string name="reply_know_nameless">I don\'t know your name yet. Number of notes on this tablet: %1$d.</string>
+    <string name="reply_recording">I keep no recordings on the tablet. I only wait for my name and then listen to your request.</string>
+    <string name="reply_awake">I\'m here and listening.</string>
+    <string name="reply_sleep">All right, going quiet. Call me by name when you need me.</string>
+    <string name="reply_not_on_tablet">I can\'t do that on the tablet yet.</string>
+    <string name="reply_no_reminders">Reminders and alarms are not on the tablet yet. I can remember a note instead.</string>
+    <string name="reply_nothing_to_repeat">I have nothing to repeat.</string>
+    <string name="reply_asking_paul">One moment, I\'m asking Paul.</string>
+    <string name="reply_paul_unreachable">I have no connection to Paul right now.</string>
+    <string name="reply_paul_unauthorized">Paul does not accept my token. It has to be entered in the settings.</string>
+    <string name="reply_paul_error">Paul can\'t answer right now.</string>
+    <string name="reply_asr_failed">I can\'t recognise speech right now. Try again in a moment.</string>
+    <string name="reply_test_voice">Hello, this is Jessica. This is how I sound.</string>
 </resources>

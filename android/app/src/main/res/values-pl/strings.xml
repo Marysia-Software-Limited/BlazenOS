@@ -5,7 +5,7 @@
     <!-- Home -->
     <string name="home_greeting">Cześć, jestem Jessica.</string>
     <string name="home_status_intents">Załadowano %1$d intencji.</string>
-    <string name="home_listen_hint">Stuknij w mikrofon i o coś zapytaj.</string>
+    <string name="home_listen_hint">Powiedz „Dżesika” albo stuknij w mikrofon i zapytaj.</string>
     <string name="last_turn_you">Ty: %1$s</string>
     <string name="last_turn_jessica">Jessica: %1$s</string>
 
@@ -31,7 +31,7 @@
 
     <!-- Permission gate -->
     <string name="permission_rationale_title">Jessica potrzebuje mikrofonu</string>
-    <string name="permission_rationale_body">Nasłuchuje Twojego głosu na urządzeniu, więc dźwięk nigdy nie opuszcza telefonu. Bez mikrofonu nie odpowie.</string>
+    <string name="permission_rationale_body">Słowo wybudzające rozpoznaję na urządzeniu. Polecenia rozpoznaje usługa mowy Androida, która może korzystać z serwerów Google. Bez mikrofonu nie odpowiem.</string>
     <string name="permission_request_button">Pozwól na mikrofon</string>
 
     <!-- Foreground service -->
@@ -40,14 +40,72 @@
     <string name="service_channel_name">Słuchanie</string>
     <string name="service_channel_description">Powiadomienia, gdy działa tryb ciągłego nasłuchu Jessiki.</string>
 
-    <!-- Spoken replies (ReplyGenerator) -->
-    <string name="reply_volume_up">Robi się głośniej.</string>
-    <string name="reply_volume_down">Robi się ciszej.</string>
-    <string name="reply_time_query">Sprawdzę zegar i powiem za chwilę.</string>
-    <string name="reply_language_pin_pl">Mówimy po polsku.</string>
-    <string name="reply_language_pin_en">Switching to English.</string>
-    <string name="reply_language_unpin">Słucham uważnie — wybiorę język sama.</string>
-    <string name="reply_what_can_you_do">Mogę zmienić głośność, sprawdzić godzinę albo przeczytać wiadomości.</string>
-    <string name="reply_stop">Zamilkam.</string>
-    <string name="reply_unknown">Nie rozumiem jeszcze tego polecenia. Powiedz inaczej?</string>
+    <string name="state_follow_up">Słucham dalej…</string>
+
+    <!-- Wake listener -->
+    <string name="wake_listening">Nasłuchuję słowa „Dżesika”</string>
+    <string name="wake_paused">Nasłuch wstrzymany na czas rozmowy</string>
+    <string name="wake_off">Nasłuch wyłączony — stuknij w mikrofon</string>
+    <string name="wake_unavailable">Nasłuch niedostępny: %1$s</string>
+    <string name="wake_no_models">w tej wersji brakuje modeli słowa wybudzającego</string>
+    <string name="wake_no_engine">nie udało się uruchomić detektora</string>
+    <string name="wake_no_mic">mikrofon jest niedostępny</string>
+
+    <!-- Settings -->
+    <string name="settings_title">Ustawienia</string>
+    <string name="settings_open">Ustawienia</string>
+    <string name="settings_back">Wróć</string>
+    <string name="settings_paul_url">Adres Paula</string>
+    <string name="settings_paul_token">Token Paula</string>
+    <string name="settings_token_saved">Token jest zapisany. Wpisz nowy, aby go zmienić.</string>
+    <string name="settings_token_missing">Brak tokenu</string>
+    <string name="settings_save">Zapisz</string>
+    <string name="settings_wake">Słowo wybudzające „Dżesika”</string>
+    <string name="settings_wake_threshold">Próg wybudzenia: %1$.2f</string>
+    <string name="settings_voice_stop">„Stop” działa, gdy Jessica mówi</string>
+    <string name="settings_recogniser">Rozpoznawanie mowy: %1$s</string>
+    <string name="recogniser_unknown">jeszcze nieużywane</string>
+    <string name="recogniser_on_device">na urządzeniu</string>
+    <string name="recogniser_default">usługa systemowa (może korzystać z serwerów Google)</string>
+    <string name="recogniser_unavailable">niedostępne</string>
+    <string name="settings_voice">Głos: %1$s</string>
+    <string name="settings_voice_auto">Najlepszy dostępny</string>
+    <string name="settings_rate">Tempo mowy: %1$.1f</string>
+    <string name="settings_pitch">Wysokość głosu: %1$.1f</string>
+    <string name="settings_test_voice">Sprawdź głos</string>
+    <string name="settings_test_paul">Sprawdź połączenie z Paulem</string>
+    <string name="paul_checking">Sprawdzam…</string>
+    <string name="paul_ok">Paul odpowiada.</string>
+    <string name="paul_unreachable">Paul nie odpowiada pod tym adresem.</string>
+    <string name="paul_unauthorized">Paul odrzucił token.</string>
+    <string name="paul_error">Paul zgłosił błąd.</string>
+
+    <!-- Spoken replies (Commands, JessicaOrchestrator) -->
+    <string name="reply_time">Jest %1$s.</string>
+    <string name="reply_date">Dziś jest %1$s.</string>
+    <string name="reply_volume">Głośność %1$d procent.</string>
+    <string name="reply_language_pl">Mówimy po polsku.</string>
+    <string name="reply_language_en">Switching to English.</string>
+    <string name="reply_languages">Mówię po polsku i po angielsku. Powiedz: mów po angielsku.</string>
+    <string name="reply_help">Jestem Dżesika. Podam godzinę i datę, zmienię głośność, zapamiętam notatkę i przeczytam zapisane. O wszystko inne zapytam Paula. Powiedz na przykład: zapamiętaj, że mam kupić mleko. Gdy chcesz mi przerwać, powiedz stop.</string>
+    <string name="reply_note_saved">Zapamiętałam: %1$s.</string>
+    <string name="reply_note_empty">Powiedz „zapamiętaj” i od razu treść notatki.</string>
+    <string name="reply_notes">Liczba notatek: %1$d. Najnowsze: %2$s.</string>
+    <string name="reply_no_notes">Nie mam takich notatek.</string>
+    <string name="reply_note_count">Liczba notatek: %1$d.</string>
+    <string name="reply_name_saved">Dobrze, zapamiętam. Miło mi, %1$s.</string>
+    <string name="reply_know">Masz na imię %1$s. Liczba notatek na tym tablecie: %2$d.</string>
+    <string name="reply_know_nameless">Nie znam jeszcze twojego imienia. Liczba notatek na tym tablecie: %1$d.</string>
+    <string name="reply_recording">Na tablecie nie zapisuję nagrań. Czekam tylko na swoje imię, a potem słucham polecenia.</string>
+    <string name="reply_awake">Jestem i słucham.</string>
+    <string name="reply_sleep">Dobrze, milknę. Zawołaj Dżesika, gdy będę potrzebna.</string>
+    <string name="reply_not_on_tablet">Tego jeszcze nie potrafię na tablecie.</string>
+    <string name="reply_no_reminders">Przypomnień i budzików nie ma jeszcze na tablecie. Mogę za to zapamiętać notatkę.</string>
+    <string name="reply_nothing_to_repeat">Nie mam czego powtórzyć.</string>
+    <string name="reply_asking_paul">Chwileczkę, pytam Paula.</string>
+    <string name="reply_paul_unreachable">Nie mam teraz połączenia z Paulem.</string>
+    <string name="reply_paul_unauthorized">Paul nie przyjmuje mojego tokenu. Trzeba go wpisać w ustawieniach.</string>
+    <string name="reply_paul_error">Paul nie umie teraz odpowiedzieć.</string>
+    <string name="reply_asr_failed">Nie mogę teraz rozpoznawać mowy. Spróbuj za chwilę.</string>
+    <string name="reply_test_voice">Dzień dobry, tu Dżesika. Tak brzmi mój głos.</string>
 </resources>
