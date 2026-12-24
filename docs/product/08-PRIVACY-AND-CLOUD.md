@@ -117,7 +117,11 @@ private turns and the note and reminder commands. Notes shared on purpose
 details the owner says again in a new, plain question.
 
 Every Claude call is metered (`llm.yaml budget`; the IDE under its own
-`ide_daily_usd`); over the allowance Claude is skipped. Removing `ANTHROPIC_API_KEY` stops both the daytime and the nightly
+`ide_daily_usd`); over the allowance Claude is skipped. The ChatGPT and Gemini
+calls Jessica makes herself (news, web lookup, the direct chat fallbacks) go into
+the same ledger and are refused when the allowance is used up (2026-12-24). The
+nightly review and digest of heard speech skip every cloud backend, also when a
+task chain lists one first; without a local model they don't run. Removing `ANTHROPIC_API_KEY` stops both the daytime and the nightly
 Claude use; `learning.yaml nightly.claude.enabled: false` stops only the night.
 
 Asked "skąd to wiesz", Jessica must say honestly which engine answered (the

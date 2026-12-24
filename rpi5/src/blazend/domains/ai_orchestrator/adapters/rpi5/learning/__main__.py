@@ -101,21 +101,6 @@ def _deps(state: Path, whisper: WhisperHttp | None) -> Deps:
             return []
         return [(h.intent, examples.get(h.intent, [h.example])) for h in index.search(text, 5)]
 
-    chat = None
-    try:
-        from llm_gate.routing.model_router import Task
-
-        from blazend.domains.ai_orchestrator.core.registry import build_model_router
-
-        router = build_model_router()
-        first = router.first(Task.COMMAND) if router is not None else None
-        if first is not None:
-            name, llm = first
-            log.info("review LLM: %s", name)
-            chat = lambda user, system: llm.chat(user, system=system)  # noqa: E731
-    except Exception as exc:  # noqa: BLE001
-        log.warning("no LLM for the review: %s", exc)
-
     voice: Any = None
     try:
         from blazend.domains.voice_input.adapters.rpi5.asr.speaker import SpeakerId
@@ -125,7 +110,7 @@ def _deps(state: Path, whisper: WhisperHttp | None) -> Deps:
     except Exception as exc:  # noqa: BLE001
         log.warning("speaker-ID unavailable: %s", exc)
     return Deps(seed=seed, matcher=matcher, embedder=embedder, candidates=candidates,
-                chat=chat, whisper=whisper, voice=voice)
+                chat=_local_chat("command", "review"), whisper=whisper, voice=voice)
 
 
 def _marker(learn: Path) -> dict[str, Any]:
@@ -137,22 +122,21 @@ def _marker(learn: Path) -> dict[str, Any]:
     return d if isinstance(d, dict) else {}
 
 
-def _local_chat() -> Any:
-    """The first LOCAL backend of the open-question chain (rachel's Bielik 11B,
-    Bocian, …) — the digest of everything heard never leaves paul."""
+def _local_chat(task: str = "open_qa", what: str = "digest") -> Any:
+    """The first LOCAL backend of ``task``'s chain (rachel's Bielik 11B, Bocian,
+    …) for a step that reads heard speech: it never leaves paul, whatever cloud
+    model the chain lists. ``None`` when no local one answers."""
     try:
-        from llm_gate.routing.model_router import Task
-
         from blazend.domains.ai_orchestrator.core.registry import build_model_router
 
         router = build_model_router()
         if router is None:
             return None
-        for name, llm in router.route(Task.OPEN_QA, local_only=True):
-            log.info("digest LLM: %s", name)
+        for name, llm in router.route(task, local_only=True):
+            log.info("%s LLM: %s", what, name)
             return lambda user, system: llm.chat(user, system=system)
     except Exception as exc:  # noqa: BLE001
-        log.warning("no local LLM for the digest: %s", exc)
+        log.warning("no local LLM for the %s: %s", what, exc)
     return None
 
 

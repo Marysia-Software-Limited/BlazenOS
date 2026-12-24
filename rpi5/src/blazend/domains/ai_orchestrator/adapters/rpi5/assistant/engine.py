@@ -20,7 +20,11 @@ from llm_gate.llm.openai import OpenAiClient, OpenAiError
 from llm_gate.routing.model_router import ModelRouter, Task
 
 from blazend.domains.ai_orchestrator.adapters.rpi5.assistant import wake
-from blazend.domains.ai_orchestrator.adapters.rpi5.assistant.gemini import GeminiClient, GeminiError
+from blazend.domains.ai_orchestrator.adapters.rpi5.assistant.gemini import (
+    GeminiBudgetError,
+    GeminiClient,
+    GeminiError,
+)
 from blazend.domains.ai_orchestrator.adapters.rpi5.assistant.news import NewsClient, NewsError
 from blazend.domains.ai_orchestrator.adapters.rpi5.assistant.prompts import (
     PromptLibrary,
@@ -1219,6 +1223,8 @@ class Assistant:
         sys = msg("prompts.web_lookup.system", lang, persona=self.persona)
         try:
             answer = self.gemini.grounded(query, system=sys)
+        except GeminiBudgetError:
+            return Reply(msg("budget.cloud_spent", lang), lang, "error", {"reason": "budget"})
         except GeminiError as e:
             log.warning("site lookup via Gemini failed (%s)", e)
             return Reply(
@@ -1316,6 +1322,9 @@ class Assistant:
             try:
                 answer = self.gemini.chat(text, system=system_cloud,
                                           **self._history(cloud=True))
+            except GeminiBudgetError:
+                return Reply(msg("budget.cloud_spent", lang), lang, "error",
+                             {"reason": "budget"})
             except GeminiError as e:
                 return Reply(msg("error.chat_failed", lang, error=e), lang, "error")
             return Reply(answer, lang, "chat", {"engine": "gemini"})

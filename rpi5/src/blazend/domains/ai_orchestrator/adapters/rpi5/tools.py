@@ -36,6 +36,7 @@ from blazend.domains.ai_orchestrator.adapters.rpi5.assistant.audiobooks import (
     Book,
 )
 from blazend.domains.ai_orchestrator.adapters.rpi5.assistant.gemini import (
+    GeminiBudgetError,
     GeminiClient,
     GeminiError,
 )
@@ -48,6 +49,7 @@ from blazend.domains.ai_orchestrator.adapters.rpi5.assistant.weather import (
     WeatherError,
     describe_code,
 )
+from blazend.domains.ai_orchestrator.core.cloud_spend import openai_client
 from blazend.domains.context.adapters.rpi5.embeddings import EmbedderError
 from blazend.domains.context.adapters.rpi5.memory import MemoryStore
 from blazend.domains.context.adapters.rpi5.timeparse import parse_when
@@ -561,7 +563,7 @@ class Tools:
         brief (translation + summarisation — a standard chat model, not search).
         Injectable via the ``openai`` ctor arg; key from OPENAI_API_KEY / CHAT_GPT_KEY."""
         if self._openai is None:
-            self._openai = OpenAiClient()  # OPENAI_MODEL (default gpt-4o)
+            self._openai = openai_client()  # OPENAI_MODEL (default gpt-4o)
         return self._openai
 
     def _headline_block(self, tiers: dict[str, list[str]], lang: str) -> str:
@@ -790,6 +792,11 @@ class Tools:
         sys = msg("prompts.web_lookup.system", lang, persona=self.persona)
         try:
             answer = self.gemini.grounded(query, system=sys)
+        except GeminiBudgetError:
+            return ToolResult(
+                False, msg("budget.cloud_spent", lang),
+                "error", {"reason": "budget"},
+            )
         except GeminiError as e:
             log.warning("site lookup via Gemini failed (%s)", e)
             return ToolResult(

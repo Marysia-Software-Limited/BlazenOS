@@ -19,6 +19,8 @@ Owner decisions (2026-12-22):
   and proposals for the owner (reported, never applied).
 * **Budget:** the request is shrunk until its worst-case cost fits the night
   allowance (``cloud_budget``); no key or no allowance → skipped and reported.
+  That cost is reserved while the batch runs, and booked in full when nobody can
+  say what the batch cost (:class:`ClaudeBatch`).
 """
 
 from __future__ import annotations
@@ -33,6 +35,8 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
+
+from llm_gate.routing.cloud_budget import not_billed
 
 from blazend.domains.ai_orchestrator.adapters.rpi5.assistant.command_index import (
     IntentMatcher,
@@ -438,8 +442,17 @@ def fit(turns: list[Turn], make_prompt: Callable[[list[Turn]], str], budget: Any
             return None
 
 
+# A cancelled batch may still finish the request it had started, and bill it.
+_CANCEL_WAIT_S = 300.0
+
+
 class ClaudeBatch:
-    """One Message Batches request → parsed JSON (and the spend recorded)."""
+    """One Message Batches request → parsed JSON (and the spend recorded).
+
+    The worst-case cost is reserved in the ledger before the batch is sent. A
+    result settles it: ``succeeded`` costs its ``usage``; ``errored``,
+    ``canceled`` and ``expired`` are not billed (Anthropic, "Batch processing").
+    A batch whose result was never seen is booked at the reserved amount."""
 
     def __init__(self, cfg: ClaudeCfg, budget: Any, *, client: Any = None,
                  sleep: Callable[[float], None] = time.sleep,
@@ -449,6 +462,9 @@ class ClaudeBatch:
         self._client = client
         self._sleep = sleep
         self._key = api_key
+        self._hold = ""
+        self._held_usd = 0.0
+        self._held_for = 0.0
 
     def available(self) -> bool:
         import os  # noqa: PLC0415
@@ -463,6 +479,66 @@ class ClaudeBatch:
                 else anthropic.Anthropic()
         return self._client
 
+    # -- the reservation -----------------------------------------------------------
+    def _reserve(self, usd: float) -> bool:
+        self._hold = self.budget.reserve("night", usd, book=self.cfg.model) or ""
+        self._held_usd, self._held_for = usd, 0.0
+        return bool(self._hold)
+
+    def _wait(self, bid: str) -> Any:
+        """One poll. A reservation lives for ``hold_ttl_s`` and a batch for hours,
+        so it is renewed on the way (else another process books it as spent)."""
+        self._sleep(self.cfg.poll_s)
+        self._held_for += self.cfg.poll_s
+        if self._hold and self._held_for + self.cfg.poll_s > self.budget.hold_ttl_s / 2:
+            self.budget.release(self._hold)
+            if not self._reserve(self._held_usd):
+                log.warning("the batch's reservation could not be renewed")
+        return self._sdk().messages.batches.retrieve(bid)
+
+    def _release(self) -> None:
+        if self._hold:
+            self.budget.release(self._hold)
+            self._hold = ""
+
+    def _charge(self) -> None:
+        """Nobody can say what the batch cost: it counts at the reserved amount."""
+        if self._hold:
+            self.budget.charge(self._hold)
+            self._hold = ""
+
+    def _settle(self, results: Sequence[Any]) -> None:
+        """The real cost of a finished batch in place of the reservation."""
+        if not results:
+            return
+        for res in results:
+            out = res.result
+            if out.type != "succeeded":
+                continue
+            if getattr(out.message, "usage", None) is None:
+                return
+            try:
+                self.budget.record("night", str(getattr(out.message, "model", "")
+                                                or self.cfg.model),
+                                   out.message.usage, batch=True, who="day-review")
+            except OSError:
+                # Not written down; the answer is still good. The reservation
+                # stays, and is booked when it expires.
+                self._hold = ""
+                return
+        self._release()
+
+    def _cancel(self, bid: str) -> Any:
+        """Cancel, then wait for the end: only then is it known what was billed
+        (and only then can the batch be deleted)."""
+        c = self._sdk()
+        batch = c.messages.batches.cancel(bid)
+        waited = 0.0
+        while getattr(batch, "processing_status", "") != "ended" and waited < _CANCEL_WAIT_S:
+            batch = self._wait(bid)
+            waited += self.cfg.poll_s
+        return batch
+
     def run(self, prompt: str, max_tokens: int, stop: Callable[[], bool] = lambda: False
             ) -> tuple[dict[str, Any] | None, str]:
         c = self._sdk()
@@ -474,26 +550,36 @@ class ClaudeBatch:
             "output_config": {"effort": self.cfg.effort,
                               "format": {"type": "json_schema", "schema": CLAUDE_SCHEMA}},
         }
-        batch = c.messages.batches.create(requests=[{"custom_id": "day-review",
-                                                     "params": params}])
+        usd = estimate_usd(self.budget, self.cfg.model, len(CLAUDE_SYSTEM) + len(prompt),
+                           max_tokens)
+        if not self._reserve(usd):
+            return None, "budżet Claude wyczerpany — nie wysłano"
+        try:
+            batch = c.messages.batches.create(requests=[{"custom_id": "day-review",
+                                                         "params": params}])
+        except BaseException as exc:
+            if not_billed(exc):
+                self._release()
+            self._charge()
+            raise
         bid = batch.id
         waited = 0.0
         try:
             while batch.processing_status != "ended":
                 if waited >= self.cfg.timeout_s or stop():
-                    c.messages.batches.cancel(bid)
+                    batch = self._cancel(bid)
+                    if getattr(batch, "processing_status", "") == "ended":
+                        self._settle(list(c.messages.batches.results(bid)))
                     return None, "przerwane (okno nocy / limit czasu)"
-                self._sleep(self.cfg.poll_s)
+                batch = self._wait(bid)
                 waited += self.cfg.poll_s
-                batch = c.messages.batches.retrieve(bid)
-            for res in c.messages.batches.results(bid):
+            results = list(c.messages.batches.results(bid))
+            self._settle(results)
+            for res in results:
                 out = res.result
                 if out.type != "succeeded":
                     return None, f"wynik: {out.type}"
                 msg = out.message
-                if getattr(msg, "usage", None) is not None:
-                    self.budget.record("night", str(getattr(msg, "model", "") or self.cfg.model),
-                                       msg.usage, batch=True, who="day-review")
                 if msg.stop_reason != "end_turn":
                     return None, f"stop_reason: {msg.stop_reason}"
                 text = "".join(getattr(b, "text", "") for b in msg.content
@@ -505,9 +591,10 @@ class ClaudeBatch:
                 return (data if isinstance(data, dict) else None), "ok"
             return None, "brak wyniku"
         finally:
+            self._charge()  # whatever was not settled above
             # Privacy: the batch (input + output) is deleted as soon as it is read.
             try:
-                if batch.processing_status == "ended":
+                if getattr(batch, "processing_status", "") == "ended":
                     c.messages.batches.delete(bid)
             except Exception as exc:  # noqa: BLE001
                 log.warning("could not delete batch %s: %s", bid, exc)

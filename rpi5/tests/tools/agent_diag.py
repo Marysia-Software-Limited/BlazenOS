@@ -30,7 +30,6 @@ from pathlib import Path
 import numpy as np
 import numpy.typing as npt
 from llm_gate.llm.localllm import LocalLlm
-from llm_gate.llm.openai import OpenAiClient
 
 from blazend.config import load
 from blazend.domains.ai_orchestrator.adapters.rpi5.assistant.engine import (
@@ -39,6 +38,7 @@ from blazend.domains.ai_orchestrator.adapters.rpi5.assistant.engine import (
     detect_lang,
 )
 from blazend.domains.ai_orchestrator.adapters.rpi5.assistant.gemini import GeminiClient
+from blazend.domains.ai_orchestrator.core.cloud_spend import openai_client
 from blazend.domains.context.adapters.rpi5.embeddings import Embedder
 from blazend.domains.context.adapters.rpi5.memory import MemoryStore
 from blazend.domains.voice_input.adapters.rpi5.asr.engine import Transcriber, Transcript
@@ -211,7 +211,7 @@ def _build(data_dir: Path, *, use_llm: bool, speak: bool) -> tuple[Assistant, _D
         memory=_LoggingMemory(real_mem),  # type: ignore[arg-type]
         gemini=_LoggingClient(GeminiClient(), "gemini"),  # type: ignore[arg-type]
         llm=_LoggingClient(llm, "local") if llm is not None else None,  # type: ignore[arg-type]
-        openai=_LoggingClient(OpenAiClient(), "openai"),  # type: ignore[arg-type]
+        openai=_LoggingClient(openai_client(), "openai"),  # type: ignore[arg-type]
         embedder=embedder,
         always_awake=True,
     )

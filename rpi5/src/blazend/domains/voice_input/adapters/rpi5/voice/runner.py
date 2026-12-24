@@ -463,13 +463,13 @@ def build_runner(
     APA102 status LED is opened here (no-op when SPI is absent). `radio` is the
     caller's stream player (it owns the ALSA device); defaults to a no-op."""
     from llm_gate.llm.localllm import LocalLlm
-    from llm_gate.llm.openai import OpenAiClient
 
     from blazend.config import load
     from blazend.domains.ai_orchestrator.adapters.rpi5.assistant.context_wiring import (
         notes_context_wiring,
     )
     from blazend.domains.ai_orchestrator.adapters.rpi5.assistant.gemini import GeminiClient
+    from blazend.domains.ai_orchestrator.core.cloud_spend import openai_client
     from blazend.domains.context.adapters.rpi5.memory import MemoryStore
     from blazend.domains.systems.adapters.rpi5.led_hw import open_status_led
     from blazend.domains.voice_input.adapters.rpi5.asr.engine import Transcriber
@@ -483,7 +483,7 @@ def build_runner(
     # utterance is by definition addressed to Jessica → always_awake.
     brain = Assistant(
         memory=memory, gemini=GeminiClient(), llm=LocalLlm(),
-        openai=OpenAiClient(), embedder=wiring.embedder, always_awake=True,
+        openai=openai_client(), embedder=wiring.embedder, always_awake=True,
         notes_top_k=wiring.top_k,
         notes_min_score=wiring.min_score,
         notes_rel_margin=wiring.rel_margin,

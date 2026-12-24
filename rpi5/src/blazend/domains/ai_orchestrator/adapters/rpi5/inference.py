@@ -31,6 +31,7 @@ from blazend.domains.ai_orchestrator.adapters.rpi5.assistant.gemini import (
     GeminiClient,
     GeminiError,
 )
+from blazend.domains.ai_orchestrator.core.cloud_spend import openai_client
 from blazend.domains.ai_orchestrator.core.registry import select_chat_llm
 from blazend.events import (
     TOPIC_BRAIN_REPLY,
@@ -60,7 +61,7 @@ class InferenceServer:
         gemini: GeminiClient | None = None,
     ) -> None:
         self.primary = primary if primary is not None else select_chat_llm()
-        self.openai = openai if openai is not None else OpenAiClient()
+        self.openai = openai if openai is not None else openai_client()
         self.gemini = gemini if gemini is not None else GeminiClient()
 
     def infer(

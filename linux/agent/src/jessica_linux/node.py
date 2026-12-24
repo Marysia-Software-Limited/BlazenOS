@@ -13,6 +13,7 @@ from pathlib import Path
 
 from blazend.domains.ai_orchestrator.adapters.rpi5.assistant.engine import Assistant
 from blazend.domains.ai_orchestrator.adapters.rpi5.assistant.gemini import GeminiClient
+from blazend.domains.ai_orchestrator.core.cloud_spend import openai_client
 from llm_gate.llm.ollama import OllamaLlm
 from llm_gate.llm.openai import OpenAiClient
 from llm_gate.routing.model_router import ModelRouter
@@ -80,7 +81,7 @@ def build_router(
     return ModelRouter(
         cfg=_NODE_LOCAL_TASKS,
         ollama=ollama,  # None → the router resolves the URL from `mesh`
-        openai=openai or OpenAiClient(),
+        openai=openai or openai_client(),
         local_factory=lambda model: _NoLocalModel(model),
         mesh=mesh,
     )
@@ -109,7 +110,7 @@ def build_assistant(
         memory=MemoryStore(data),
         gemini=GeminiClient(),
         router=router,
-        openai=OpenAiClient(),
+        openai=openai_client(),
         always_awake=True,
         embedder=wiring.embedder,
         notes_top_k=wiring.top_k,
