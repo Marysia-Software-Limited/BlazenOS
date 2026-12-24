@@ -70,11 +70,22 @@ object JessicaCoreNative {
     /**
      * `jessica_ffi_wake_push` — feeds the first [length] samples of mono 16 kHz PCM.
      * Returns the score (≥ 0) once per detection, -1 when there is none, -2 on failure.
-     * Every 200 ms of audio one call runs the models: use a dedicated thread.
+     * Every 200 ms of audio one call runs the models, unless the gate skips them:
+     * use a dedicated thread.
      */
     external fun nativeWakePush(handle: Long, pcm: ShortArray, length: Int): Float
 
-    /** `jessica_ffi_wake_last_score` — score of the last scored window, -2 on a bad handle. */
+    /**
+     * `jessica_ffi_wake_set_gate` — run the models only if a frame of at most 80 ms
+     * reached [rmsFloor] (RMS of the 16-bit samples) in the last [hangoverMs]. Skipped
+     * windows count as score 0, all others are scored as without a gate. [rmsFloor] 0
+     * turns the gate off. A new detector starts with 150 and 2500 ms, the
+     * whole scoring window; a shorter hangover can lose a detection, because the score
+     * often peaks after the word.
+     */
+    external fun nativeWakeSetGate(handle: Long, rmsFloor: Int, hangoverMs: Int)
+
+    /** `jessica_ffi_wake_last_score` — score of the last window (0 when the gate skipped it), -2 on a bad handle. */
     external fun nativeWakeLastScore(handle: Long): Float
 
     /** `jessica_ffi_wake_free` — no other wake call may be using [handle]. */

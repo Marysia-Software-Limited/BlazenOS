@@ -69,6 +69,10 @@ enum JessicaFFI {
     /// else `JESSICA_WAKE_NONE` or `JESSICA_WAKE_ERROR`.
     static func wakePush(_ wake: OpaquePointer?, pcm: [Int16]) -> Float { JESSICA_WAKE_ERROR }
 
+    /// `jessica_ffi_wake_set_gate` — skip the models unless a frame reached `rmsFloor`
+    /// in the last `hangoverMs`; `rmsFloor` 0 turns the gate off.
+    static func setWakeGate(_ wake: OpaquePointer?, rmsFloor: UInt16, hangoverMs: UInt32) {}
+
     /// `jessica_ffi_wake_last_score`.
     static func wakeLastScore(_ wake: OpaquePointer?) -> Float { JESSICA_WAKE_ERROR }
 

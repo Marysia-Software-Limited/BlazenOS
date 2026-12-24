@@ -213,7 +213,8 @@ mod wake {
     use super::*;
     use crate::wake::{
         jessica_ffi_wake_free, jessica_ffi_wake_last_error, jessica_ffi_wake_last_score,
-        jessica_ffi_wake_new, jessica_ffi_wake_push, set_error, JessicaWake, JESSICA_WAKE_ERROR,
+        jessica_ffi_wake_new, jessica_ffi_wake_push, jessica_ffi_wake_set_gate, set_error,
+        JessicaWake, JESSICA_WAKE_ERROR,
     };
     use jni::objects::JShortArray;
     use jni::sys::jfloat;
@@ -275,6 +276,25 @@ mod wake {
         }
         unsafe {
             jessica_ffi_wake_push(handle as *mut JessicaWake, samples.as_ptr(), samples.len())
+        }
+    }
+
+    /// `nativeWakeSetGate(handle: Long, rmsFloor: Int, hangoverMs: Int)` — out-of-range
+    /// values are clamped.
+    #[unsafe(no_mangle)]
+    pub extern "system" fn Java_os_blazen_jessica_core_JessicaCoreNative_nativeWakeSetGate(
+        _env: JNIEnv,
+        _class: JClass,
+        handle: jlong,
+        rms_floor: jint,
+        hangover_ms: jint,
+    ) {
+        unsafe {
+            jessica_ffi_wake_set_gate(
+                handle as *mut JessicaWake,
+                rms_floor.clamp(0, i32::from(u16::MAX)) as u16,
+                hangover_ms.max(0) as u32,
+            );
         }
     }
 

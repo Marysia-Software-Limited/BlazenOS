@@ -8,9 +8,9 @@ use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::path::Path;
 use std::sync::Mutex;
 
-use jessica_wake::{init_ort, Detector, WakeModel};
+use jessica_wake::{init_ort, Detector, Gate, WakeModel};
 
-use crate::{read_slice, utf8};
+use crate::{read_slice, utf8, JESSICA_ERR_BAD_HANDLE, JESSICA_OK};
 
 /// Returned by [`jessica_ffi_wake_push`] when nothing was detected.
 pub const JESSICA_WAKE_NONE: f32 = -1.0;
@@ -45,6 +45,9 @@ fn guarded<R>(op: impl FnOnce() -> Result<R, String>) -> Option<R> {
 /// After a detection the detector stays silent for `refractory_ms`; the word remains
 /// in its 2.5 s window, so less than 2500 can report one word twice.
 ///
+/// A new detector skips the models while the room is quiet; see
+/// [`jessica_ffi_wake_set_gate`].
+///
 /// Returns NULL on failure (see [`jessica_ffi_wake_last_error`]). The caller owns
 /// the detector and MUST release it with [`jessica_ffi_wake_free`]. This loads
 /// models: call it off the UI thread.
@@ -70,9 +73,13 @@ pub unsafe extern "C" fn jessica_ffi_wake_new(
             return Err(format!("threshold {threshold} is outside (0, 1]"));
         }
         init_ort(Path::new(ort_path)).map_err(|e| format!("{e:#}"))?;
-        let model = WakeModel::load(Path::new(model_dir)).map_err(|e| format!("{e:#}"))?;
+        let model = WakeModel::load(Path::new(model_dir))
+            .map_err(|e| format!("{e:#}"))?
+            .reuse_embeddings();
+        let mut detector = Detector::new(model, threshold, refractory_ms);
+        detector.set_gate(Some(Gate::default()));
         Ok(Box::into_raw(Box::new(JessicaWake {
-            detector: Mutex::new(Detector::new(model, threshold, refractory_ms)),
+            detector: Mutex::new(detector),
         })))
     })
     .unwrap_or(std::ptr::null_mut())
@@ -82,7 +89,7 @@ pub unsafe extern "C" fn jessica_ffi_wake_new(
 ///
 /// Returns the score (≥ 0) once per detection, [`JESSICA_WAKE_NONE`] when there is
 /// none, [`JESSICA_WAKE_ERROR`] on failure. Every 200 ms of audio one call runs the
-/// models (about 0.1 s on a mid-range tablet): do not call it on the UI thread or
+/// models unless the gate skips them (about 0.1 s on a mid-range tablet): do not call it on the UI thread or
 /// inside an audio callback.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn jessica_ffi_wake_push(
@@ -109,7 +116,33 @@ pub unsafe extern "C" fn jessica_ffi_wake_push(
     .unwrap_or(JESSICA_WAKE_ERROR)
 }
 
-/// Score of the most recently scored window: 0 before the first one,
+/// Set the energy gate: the models run only if a frame of at most 80 ms reached
+/// `rms_floor` (RMS of the `i16` samples) in the last `hangover_ms`. Skipped windows
+/// count as score 0; all others are scored exactly as without a gate. `rms_floor` 0
+/// turns the gate off. A new detector uses 150 and 2500 ms, the whole
+/// scoring window; a shorter hangover saves more but can lose a detection, because the
+/// score often peaks after the word.
+///
+/// Returns `JESSICA_OK`, or `JESSICA_ERR_BAD_HANDLE` on a NULL handle.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn jessica_ffi_wake_set_gate(
+    wake: *mut JessicaWake,
+    rms_floor: u16,
+    hangover_ms: u32,
+) -> i32 {
+    guarded(|| {
+        let wake = unsafe { wake.as_ref() }.ok_or("wake handle is null")?;
+        let mut detector = wake.detector.lock().map_err(|e| e.to_string())?;
+        detector.set_gate((rms_floor > 0).then_some(Gate {
+            rms_floor,
+            hangover_ms,
+        }));
+        Ok(JESSICA_OK)
+    })
+    .unwrap_or(JESSICA_ERR_BAD_HANDLE)
+}
+
+/// Score of the most recent window: 0 before the first one and while the gate skips,
 /// [`JESSICA_WAKE_ERROR`] on a bad handle. For near-miss logs and threshold tuning.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn jessica_ffi_wake_last_score(wake: *mut JessicaWake) -> f32 {
@@ -183,6 +216,10 @@ mod tests {
             );
             assert_eq!(last_error(), "wake handle is null");
             assert_eq!(jessica_ffi_wake_last_score(null), JESSICA_WAKE_ERROR);
+            assert_eq!(
+                jessica_ffi_wake_set_gate(null, 150, 1000),
+                JESSICA_ERR_BAD_HANDLE
+            );
             jessica_ffi_wake_free(null);
         }
     }
