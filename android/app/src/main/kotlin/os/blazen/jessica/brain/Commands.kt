@@ -1,0 +1,172 @@
+package os.blazen.jessica.brain
+
+import java.time.ZonedDateTime
+import java.time.format.DateTimeFormatter
+import java.util.Locale
+import os.blazen.jessica.R
+import os.blazen.jessica.core.IntentMatch
+import os.blazen.jessica.core.JessicaCore
+
+/** Where an intent of the shared catalogue is handled on the tablet. */
+enum class Route { LOCAL, PAUL, NOT_YET }
+
+/** What the orchestrator should do with an utterance. */
+sealed interface Outcome {
+    data class Say(val text: String, val endsConversation: Boolean = false) : Outcome
+    data class SwitchLanguage(val language: String?) : Outcome
+    data object Stop : Outcome
+    data object RepeatLast : Outcome
+    data object AskPaul : Outcome
+}
+
+/** Media volume in percent. */
+interface Volume {
+    var percent: Int
+}
+
+/** The owner's name and notes, kept across restarts. */
+interface Memory {
+    var ownerName: String
+    fun addNote(text: String)
+    fun notes(query: String = ""): List<String>
+}
+
+/** Matches an utterance against the intent catalogue and runs the commands that work on the tablet. */
+class Commands(
+    private val core: JessicaCore,
+    private val phrases: Phrases,
+    private val volume: Volume,
+    private val memory: Memory,
+    private val now: () -> ZonedDateTime = ZonedDateTime::now,
+) {
+
+    fun handle(utterance: String, language: String): Outcome {
+        // Some catalogue triggers require the name, which has been stripped by now.
+        val match = core.matchIntent(utterance, language)
+            ?: core.matchIntent("jess, $utterance", language)
+            ?: return Outcome.AskPaul
+        return when (routeOf(match.name)) {
+            Route.PAUL -> Outcome.AskPaul
+            Route.NOT_YET -> notYet(match.name, language)
+            Route.LOCAL -> local(match, language)
+        }
+    }
+
+    private fun local(match: IntentMatch, language: String): Outcome {
+        fun say(id: Int, vararg args: Any) = Outcome.Say(phrases.text(id, language, *args))
+        val locale = Locale.forLanguageTag(if (language == "en") "en-US" else "pl-PL")
+        return when (match.name) {
+            "stop_talking", "radio_stop", "media_pause" -> Outcome.Stop
+            "repeat_last" -> Outcome.RepeatLast
+            "what_time" -> say(
+                R.string.reply_time,
+                now().format(DateTimeFormatter.ofPattern(if (language == "en") "h:mm a" else "H:mm", locale)),
+            )
+            "what_date" -> say(
+                R.string.reply_date,
+                now().format(
+                    DateTimeFormatter.ofPattern(if (language == "en") "EEEE, MMMM d, yyyy" else "EEEE, d MMMM yyyy", locale),
+                ),
+            )
+            "volume_up" -> setVolume(volume.percent + VOLUME_STEP, language)
+            "volume_down" -> setVolume(volume.percent - VOLUME_STEP, language)
+            "volume_set" -> setVolume(match.params["value"]?.toIntOrNull() ?: volume.percent, language)
+            "switch_language" -> when (match.params["lang"]?.lowercase()) {
+                "polsku", "polski", "polish" -> Outcome.SwitchLanguage("pl")
+                "angielsku", "angielski", "english" -> Outcome.SwitchLanguage("en")
+                else -> say(R.string.reply_languages)
+            }
+            "detect_language" -> Outcome.SwitchLanguage(null)
+            "list_languages" -> say(R.string.reply_languages)
+            "what_can_you_do", "list_commands" -> say(R.string.reply_help)
+            "remember_note", "note_create" -> remember(match.params["text"] ?: match.params["body"], language)
+            // No voice recordings on the tablet; tell how to leave a text note instead.
+            "voice_memo_record" -> say(R.string.reply_note_empty)
+            "list_notes", "note_recall" -> listNotes("", language)
+            "memory_search" -> listNotes(match.params["query"].orEmpty(), language)
+            "memory_count" -> say(R.string.reply_note_count, memory.notes().size)
+            "set_name" -> {
+                memory.ownerName = match.params["name"].orEmpty().replaceFirstChar { it.titlecase(locale) }
+                say(R.string.reply_name_saved, memory.ownerName)
+            }
+            "privacy_what_do_you_know" -> {
+                val count = memory.notes().size
+                if (memory.ownerName.isBlank()) say(R.string.reply_know_nameless, count)
+                else say(R.string.reply_know, memory.ownerName, count)
+            }
+            "listen_pause", "listen_resume", "listen_status" -> say(R.string.reply_recording)
+            "wake_up" -> say(R.string.reply_awake)
+            "go_to_sleep" -> Outcome.Say(phrases.text(R.string.reply_sleep, language), endsConversation = true)
+            else -> Outcome.AskPaul
+        }
+    }
+
+    private fun notYet(intent: String, language: String): Outcome = Outcome.Say(
+        phrases.text(
+            if (intent in REMINDERS) R.string.reply_no_reminders else R.string.reply_not_on_tablet,
+            language,
+        ),
+    )
+
+    /** Never below the floor: a user without a screen must still hear the way back. */
+    private fun setVolume(percent: Int, language: String): Outcome {
+        volume.percent = percent.coerceIn(VOLUME_FLOOR, 100)
+        return Outcome.Say(phrases.text(R.string.reply_volume, language, volume.percent))
+    }
+
+    private fun remember(text: String?, language: String): Outcome {
+        if (text.isNullOrBlank()) return Outcome.Say(phrases.text(R.string.reply_note_empty, language))
+        memory.addNote(text.trim())
+        return Outcome.Say(phrases.text(R.string.reply_note_saved, language, text.trim()))
+    }
+
+    private fun listNotes(query: String, language: String): Outcome {
+        val notes = memory.notes(query)
+        if (notes.isEmpty()) return Outcome.Say(phrases.text(R.string.reply_no_notes, language))
+        val newest = notes.takeLast(NOTES_READ).reversed().joinToString(". ") { it.trimEnd('.') }
+        return Outcome.Say(phrases.text(R.string.reply_notes, language, notes.size, newest))
+    }
+
+    companion object {
+        private const val VOLUME_STEP = 30
+        private const val VOLUME_FLOOR = 10
+        private const val NOTES_READ = 5
+
+        private val REMINDERS = setOf("add_reminder", "reminder_create", "reminder_delete", "list_reminders")
+
+        /** Every intent of `configs/intents/system.yaml`; a unit test keeps this complete. */
+        internal val ROUTES: Map<String, Route> = buildMap {
+            fun route(route: Route, vararg names: String) = names.forEach { put(it, route) }
+            route(
+                Route.LOCAL,
+                "stop_talking", "radio_stop", "media_pause", "repeat_last", "what_time", "what_date",
+                "volume_up", "volume_down", "volume_set", "switch_language", "detect_language", "list_languages",
+                "what_can_you_do", "list_commands", "remember_note", "note_create", "voice_memo_record",
+                "list_notes", "note_recall", "memory_search", "memory_count", "set_name",
+                "privacy_what_do_you_know", "listen_pause", "listen_resume", "listen_status", "wake_up", "go_to_sleep",
+            )
+            // Plain conversation, including the bare "tak" / "nie" / "kontynuuj" that answer paul.
+            route(
+                Route.PAUL,
+                "wake_ack", "cancel_change", "apply_change", "proxy_answer", "call_accept", "call_reject",
+                "media_resume", "gemini_ask", "gemini_deep_research", "library_search", "daily_briefing",
+                "register_formal", "register_casual",
+            )
+            route(
+                Route.NOT_YET,
+                "call_peer", "learning_summary", "claude_budget", "reboot", "shutdown", "enable_ssh", "disable_ssh",
+                "switch_voice", "web_read_page", "email_list_unread", "email_reply", "facebook_messenger",
+                "facebook_feed", "facebook_add_friend", "media_play", "cloud_kill_switch", "cloud_re_enable",
+                "voice_learn", "fabric_pair_new_device", "fabric_join_existing", "fabric_leave", "fabric_kick_peer",
+                "fabric_share_internet", "fabric_stop_share_internet", "fabric_use_pi_brain", "fabric_use_local_brain",
+                "fabric_route_speaker", "fabric_route_buds", "fabric_show_on_tablet", "rain_forecast", "weather_query",
+                "sport_brief", "news_brief", "memory_delete_last", "list_audiobooks", "audiobook_play",
+                "chapter_next", "chapter_prev", "voice_memo_play", "voice_memo_play_last", "music_prev", "music_next",
+                "music_shuffle", "music_now_playing", "music_play", "radio_play",
+                "add_reminder", "reminder_create", "reminder_delete", "list_reminders",
+            )
+        }
+
+        fun routeOf(intent: String): Route = ROUTES[intent] ?: Route.PAUL
+    }
+}

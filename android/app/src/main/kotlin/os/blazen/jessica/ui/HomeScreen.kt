@@ -27,17 +27,21 @@ import androidx.compose.ui.unit.dp
 import os.blazen.jessica.R
 import os.blazen.jessica.voice.JessicaState
 import os.blazen.jessica.voice.Turn
+import os.blazen.jessica.voice.WakeStatus
 
 /**
  * Visual contract:
  *   - One large mic button. Tap to start a turn, tap again to interrupt.
  *   - State badge above it (Idle / Listening / Thinking / Speaking / Error).
  *   - Last interaction below it (transcript + reply).
- *   - Language toggle (PL / EN) at the bottom.
+ *   - Wake-word indicator under the greeting.
+ *   - Language toggle (PL / EN) and settings at the bottom.
  */
 @Composable
 fun HomeScreen(
     state: JessicaState,
+    wakeStatus: WakeStatus,
+    hasWakeModels: Boolean,
     language: String,
     isPinned: Boolean,
     lastTurn: Turn?,
@@ -45,6 +49,7 @@ fun HomeScreen(
     onTap: () -> Unit,
     onPinLanguage: (String) -> Unit,
     onUnpinLanguage: () -> Unit,
+    onOpenSettings: () -> Unit,
 ) {
     Column(
         modifier = Modifier
@@ -61,6 +66,7 @@ fun HomeScreen(
             text = stringResource(R.string.home_status_intents, intentCount),
             style = MaterialTheme.typography.bodyMedium,
         )
+        WakeIndicator(wakeStatus, hasWakeModels)
         Spacer(Modifier.height(12.dp))
         StateBadge(state = state)
         MicButton(state = state, onTap = onTap)
@@ -73,7 +79,31 @@ fun HomeScreen(
             onPinLanguage = onPinLanguage,
             onUnpinLanguage = onUnpinLanguage,
         )
+        TextButton(onClick = onOpenSettings) {
+            Text(stringResource(R.string.settings_open))
+        }
     }
+}
+
+/** Says whether the wake word works right now, and if not, why. */
+@Composable
+internal fun WakeIndicator(status: WakeStatus, hasModels: Boolean) {
+    val text = when {
+        !hasModels -> stringResource(R.string.wake_unavailable, stringResource(R.string.wake_no_models))
+        status == WakeStatus.NO_ENGINE ->
+            stringResource(R.string.wake_unavailable, stringResource(R.string.wake_no_engine))
+        status == WakeStatus.NO_MICROPHONE ->
+            stringResource(R.string.wake_unavailable, stringResource(R.string.wake_no_mic))
+        status == WakeStatus.LISTENING -> stringResource(R.string.wake_listening)
+        status == WakeStatus.PAUSED -> stringResource(R.string.wake_paused)
+        else -> stringResource(R.string.wake_off)
+    }
+    val active = status == WakeStatus.LISTENING
+    Text(
+        text = (if (active) "● " else "○ ") + text,
+        style = MaterialTheme.typography.titleSmall,
+        color = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+    )
 }
 
 @Composable
@@ -83,6 +113,7 @@ private fun StateBadge(state: JessicaState) {
         is JessicaState.Listening -> R.string.state_listening to MaterialTheme.colorScheme.primary
         is JessicaState.Thinking -> R.string.state_thinking to MaterialTheme.colorScheme.tertiary
         is JessicaState.Speaking -> R.string.state_speaking to MaterialTheme.colorScheme.primary
+        is JessicaState.FollowUp -> R.string.state_follow_up to MaterialTheme.colorScheme.primary
         is JessicaState.Error -> R.string.state_error to MaterialTheme.colorScheme.error
     }
     Text(
@@ -91,9 +122,14 @@ private fun StateBadge(state: JessicaState) {
         style = MaterialTheme.typography.titleMedium,
         fontWeight = FontWeight.SemiBold,
     )
-    if (state is JessicaState.Listening && state.partial.isNotBlank()) {
+    val partial = when (state) {
+        is JessicaState.Listening -> state.partial
+        is JessicaState.FollowUp -> state.partial
+        else -> ""
+    }
+    if (partial.isNotBlank()) {
         Text(
-            text = state.partial,
+            text = partial,
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -110,12 +146,12 @@ private fun StateBadge(state: JessicaState) {
 private fun MicButton(state: JessicaState, onTap: () -> Unit) {
     val labelRes = when (state) {
         JessicaState.Idle -> R.string.button_listen
-        is JessicaState.Listening -> R.string.button_cancel
+        is JessicaState.Listening, is JessicaState.FollowUp, is JessicaState.Thinking -> R.string.button_cancel
         is JessicaState.Speaking -> R.string.button_interrupt
-        is JessicaState.Thinking, is JessicaState.Error -> R.string.button_busy
+        is JessicaState.Error -> R.string.button_busy
     }
     val container = when (state) {
-        is JessicaState.Listening -> MaterialTheme.colorScheme.primary
+        is JessicaState.Listening, is JessicaState.FollowUp -> MaterialTheme.colorScheme.primary
         is JessicaState.Speaking -> MaterialTheme.colorScheme.secondary
         else -> MaterialTheme.colorScheme.primaryContainer
     }
@@ -129,7 +165,6 @@ private fun MicButton(state: JessicaState, onTap: () -> Unit) {
                 onClick = onTap,
                 shape = CircleShape,
                 colors = ButtonDefaults.buttonColors(containerColor = container),
-                enabled = state !is JessicaState.Thinking,
                 modifier = Modifier.size(160.dp),
             ) {
                 Text(stringResource(labelRes))
@@ -206,6 +241,8 @@ private fun LanguageToggle(
 private fun HomeScreenPreviewPlIdle() {
     HomeScreen(
         state = JessicaState.Idle,
+        wakeStatus = WakeStatus.LISTENING,
+        hasWakeModels = true,
         language = "pl",
         isPinned = false,
         lastTurn = null,
@@ -213,6 +250,7 @@ private fun HomeScreenPreviewPlIdle() {
         onTap = {},
         onPinLanguage = {},
         onUnpinLanguage = {},
+        onOpenSettings = {},
     )
 }
 
@@ -221,12 +259,15 @@ private fun HomeScreenPreviewPlIdle() {
 private fun HomeScreenPreviewEnTurn() {
     HomeScreen(
         state = JessicaState.Idle,
+        wakeStatus = WakeStatus.LISTENING,
+        hasWakeModels = true,
         language = "en",
         isPinned = true,
-        lastTurn = Turn("what time is it", "Let me check the time for you.", "en"),
+        lastTurn = Turn("what time is it", "It's 2:05 PM.", "en"),
         intentCount = 8,
         onTap = {},
         onPinLanguage = {},
         onUnpinLanguage = {},
+        onOpenSettings = {},
     )
 }

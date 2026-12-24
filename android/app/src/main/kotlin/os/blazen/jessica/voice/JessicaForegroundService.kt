@@ -1,5 +1,6 @@
 package os.blazen.jessica.voice
 
+import android.Manifest
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -7,23 +8,22 @@ import android.app.PendingIntent
 import android.app.Service
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
-import android.os.Build
 import android.os.IBinder
+import android.util.Log
 import androidx.core.app.NotificationCompat
+import androidx.core.content.ContextCompat
+import os.blazen.jessica.JessicaApp
 import os.blazen.jessica.MainActivity
 import os.blazen.jessica.R
 
 /**
- * Foreground-service shell for the always-listening wake-word loop.
+ * Keeps the wake-word listener running while the app is not on screen.
  *
- * M1 keeps the service minimal — it just posts the "Jessica is listening"
- * notification and hangs around until [stopSelf] is called. M2 wires the
- * actual wake-word ONNX loop here (openWakeWord via TFLite) so the user
- * can interact without unlocking the phone.
- *
- * Lifecycle is owned by [JessicaOrchestrator] — UI never starts/stops
- * the service directly; orchestrator state changes do.
+ * Android allows a microphone service to start only while the app is
+ * visible, so [MainActivity] starts it and it is not restarted by the
+ * system (START_NOT_STICKY).
  */
 class JessicaForegroundService : Service() {
 
@@ -31,17 +31,29 @@ class JessicaForegroundService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         ensureChannel()
-        startForegroundCompat(buildNotification())
-        return START_STICKY
+        try {
+            startForeground(NOTIFICATION_ID, buildNotification(), ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE)
+        } catch (e: RuntimeException) { // SecurityException / ForegroundServiceStartNotAllowedException
+            Log.e(TAG, "microphone service refused", e)
+            stopSelf()
+            return START_NOT_STICKY
+        }
+        Log.i(TAG, "service started")
+        (application as JessicaApp).wakeListener.enable()
+        return START_NOT_STICKY
+    }
+
+    override fun onDestroy() {
+        (application as JessicaApp).wakeListener.disable()
+        Log.i(TAG, "service stopped")
+        super.onDestroy()
     }
 
     private fun buildNotification(): Notification {
         val openApp = PendingIntent.getActivity(
             this,
             0,
-            Intent(this, MainActivity::class.java).apply {
-                addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP)
-            },
+            Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
         return NotificationCompat.Builder(this, CHANNEL_ID)
@@ -54,48 +66,32 @@ class JessicaForegroundService : Service() {
             .build()
     }
 
-    private fun startForegroundCompat(notification: Notification) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-            startForeground(
-                NOTIFICATION_ID,
-                notification,
-                ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE,
-            )
-        } else {
-            startForeground(NOTIFICATION_ID, notification)
-        }
-    }
-
     private fun ensureChannel() {
-        val manager = getSystemService(NotificationManager::class.java) ?: return
-        val existing = manager.getNotificationChannel(CHANNEL_ID)
-        if (existing != null) return
-        manager.createNotificationChannel(
-            NotificationChannel(
-                CHANNEL_ID,
-                getString(R.string.service_channel_name),
-                NotificationManager.IMPORTANCE_LOW,
-            ).apply {
-                description = getString(R.string.service_channel_description)
-            },
+        val channel = NotificationChannel(
+            CHANNEL_ID,
+            getString(R.string.service_channel_name),
+            NotificationManager.IMPORTANCE_LOW,
         )
+        channel.description = getString(R.string.service_channel_description)
+        getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
     }
 
     companion object {
+        private const val TAG = "JessicaService"
         private const val CHANNEL_ID = "jessica.listening"
         private const val NOTIFICATION_ID = 17
 
-        fun start(context: Context) {
-            val intent = Intent(context, JessicaForegroundService::class.java)
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                context.startForegroundService(intent)
+        /** Start or stop the service to match the settings. Call while the app is visible. */
+        fun sync(context: Context) {
+            val app = context.applicationContext as JessicaApp
+            val intent = Intent(app, JessicaForegroundService::class.java)
+            val micGranted = ContextCompat.checkSelfPermission(app, Manifest.permission.RECORD_AUDIO) ==
+                PackageManager.PERMISSION_GRANTED
+            if (app.settings.current.wakeEnabled && micGranted && WakeModels.packaged(app)) {
+                app.startForegroundService(intent)
             } else {
-                context.startService(intent)
+                app.stopService(intent)
             }
-        }
-
-        fun stop(context: Context) {
-            context.stopService(Intent(context, JessicaForegroundService::class.java))
         }
     }
 }

@@ -24,3 +24,7 @@ local.properties
 
 # OS junk
 .DS_Store
+
+# Generated inputs: Rust library, wake models, intent catalogue copy
+app/src/main/jniLibs/
+app/src/main/assets/wake/

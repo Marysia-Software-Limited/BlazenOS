@@ -1,31 +1,89 @@
 package os.blazen.jessica
 
 import android.app.Application
+import android.media.AudioManager
+import android.media.ToneGenerator
+import android.util.Log
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
+import os.blazen.jessica.brain.Commands
+import os.blazen.jessica.brain.PaulClient
+import os.blazen.jessica.brain.PaulEndpoint
+import os.blazen.jessica.brain.ResourcePhrases
 import os.blazen.jessica.core.JessicaCore
+import os.blazen.jessica.data.DeviceMemory
+import os.blazen.jessica.data.MediaVolume
+import os.blazen.jessica.data.SettingsStore
+import os.blazen.jessica.voice.JessicaAsr
 import os.blazen.jessica.voice.JessicaOrchestrator
+import os.blazen.jessica.voice.JessicaTts
+import os.blazen.jessica.voice.NativeWakeEngine
+import os.blazen.jessica.voice.WakeListener
+import os.blazen.jessica.voice.WakeModels
 
+/** Owns the process-wide parts of the assistant and wires them together. */
 class JessicaApp : Application() {
 
-    val core: JessicaCore by lazy { JessicaCore.create() }
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
-    /**
-     * Process-wide orchestrator. Lazy so unit tests that spin up the
-     * application class without an Android system service stack can
-     * avoid constructing TTS/SpeechRecognizer.
-     */
+    val settings by lazy { SettingsStore(this) }
+    val phrases by lazy { ResourcePhrases(this) }
+    val asr by lazy { JessicaAsr(this) }
+    val tts by lazy { JessicaTts(this) { settings.current } }
+    val paul by lazy { PaulClient({ PaulEndpoint(settings.current.paulUrl, settings.token) }) }
+
+    val core: JessicaCore by lazy {
+        JessicaCore.create().also { core ->
+            val yaml = assets.open("intents-system.yaml").bufferedReader().use { it.readText() }
+            val loaded = core.loadIntents(yaml)
+            Log.i(TAG, "core native=${core.isNative}, catalogue loaded=$loaded, intents=${core.intentCount()}")
+        }
+    }
+
+    val wakeListener: WakeListener by lazy {
+        WakeListener(scope, ::openWakeEngine) { orchestrator.onWake() }
+    }
+
     val orchestrator: JessicaOrchestrator by lazy {
-        JessicaOrchestrator(this, core)
+        JessicaOrchestrator(
+            asr = asr,
+            speaker = tts,
+            brain = paul,
+            commands = Commands(core, phrases, MediaVolume(this), DeviceMemory(this, core, settings)),
+            phrases = phrases,
+            wake = wakeListener,
+            scope = scope,
+            chime = ::chime,
+            stopByVoice = { settings.current.stopByVoice },
+        )
     }
 
-    override fun onCreate() {
-        super.onCreate()
-        val yaml = assets.open("intents-system.yaml").bufferedReader().use { it.readText() }
-        runCatching { core.loadIntents(yaml) }
+    private suspend fun openWakeEngine() = withContext(Dispatchers.IO) {
+        WakeModels.install(this@JessicaApp)?.let { models ->
+            NativeWakeEngine.open(
+                modelDir = models.path,
+                ortLibPath = "${applicationInfo.nativeLibraryDir}/libonnxruntime.so",
+                threshold = settings.current.wakeThreshold,
+            )
+        }
     }
 
-    override fun onTerminate() {
-        orchestrator.shutdown()
-        core.close()
-        super.onTerminate()
+    private suspend fun chime() {
+        val tone = runCatching { ToneGenerator(AudioManager.STREAM_MUSIC, CHIME_VOLUME) }.getOrNull() ?: return
+        try {
+            tone.startTone(ToneGenerator.TONE_PROP_ACK, CHIME_MS)
+            delay(CHIME_MS + 50L)
+        } finally {
+            tone.release()
+        }
+    }
+
+    private companion object {
+        const val TAG = "Jessica"
+        const val CHIME_MS = 200
+        const val CHIME_VOLUME = 70
     }
 }

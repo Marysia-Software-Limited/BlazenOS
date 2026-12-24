@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- HTTPS everywhere except paul's gateway: its LAN and Tailscale addresses. -->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="false" />
+    <domain-config cleartextTrafficPermitted="true">
+        <domain includeSubdomains="false">192.168.50.102</domain>
+        <domain includeSubdomains="false">100.87.206.37</domain>
+    </domain-config>
+</network-security-config>

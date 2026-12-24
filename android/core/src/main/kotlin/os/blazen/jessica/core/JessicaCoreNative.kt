@@ -5,20 +5,15 @@ package os.blazen.jessica.core
  * library is loaded once on first reference to this object; signatures
  * here MUST match `domains/jessica-ffi/src/jni_bridge.rs` byte-for-byte.
  *
- * In M0 this object is **not actually called** — [JessicaCore] returns
- * fixtures so the UI builds end-to-end without cargo-ndk wired in.
- * M1 flips [JessicaCore] to delegate every call here.
+ * When the library is not packaged (JVM unit tests, an APK built without
+ * `make native`), [LIB_AVAILABLE] is false and [JessicaCore] uses its
+ * pure-Kotlin fallback.
  */
-internal object JessicaCoreNative {
+object JessicaCoreNative {
 
-    /** Toggle in M1 once cargo-ndk builds `libjessica_ffi.so`. */
-    const val LIB_AVAILABLE: Boolean = false
-
-    init {
-        if (LIB_AVAILABLE) {
-            System.loadLibrary("jessica_ffi")
-        }
-    }
+    /** True once `libjessica_ffi.so` has been loaded into this process. */
+    val LIB_AVAILABLE: Boolean =
+        runCatching { System.loadLibrary("jessica_ffi") }.isSuccess
 
     /** `jessica_ffi_new` — returns an opaque handle. */
     external fun nativeNew(): Long

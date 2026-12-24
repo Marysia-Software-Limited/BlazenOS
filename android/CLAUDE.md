@@ -22,13 +22,13 @@ When in doubt about an FFI contract, also read:
 
 ## 2. Project snapshot
 
-- Kotlin 2.0 / AGP 8.7 / Gradle 8.10 / minSdk 30 / target 35.
-- Two modules: `:app` (Compose UI + ML wiring), `:core` (Kotlin port of
-  the Rust mobile core — placeholder in M0, JNI in M1).
+- Kotlin 2.0 / AGP 8.7 / Gradle 8.11.1 / JDK 21 / minSdk 30 / target 35.
+- Two modules: `:app` (Compose UI + ML wiring), `:core` (façade over
+  the Rust mobile core, with a Kotlin fallback).
 - Namespace: `os.blazen.jessica` (matches the JNI class path baked into
   `domains/jessica-ffi/src/jni_bridge.rs`).
 - Native lib: `libjessica_ffi.so`, loaded via
-  `System.loadLibrary("jessica_ffi")` once `:core` switches to JNI.
+  `System.loadLibrary("jessica_ffi")`; built by `make native`.
 
 ## 3. Operational notes
 

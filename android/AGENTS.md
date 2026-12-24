@@ -15,9 +15,9 @@ Defers to the monorepo-level [`/AGENTS.md`](../AGENTS.md) and
    `res/values/strings.xml` and `res/values-pl/strings.xml`. A change that
    adds only the English copy is incomplete.
 3. **Shared core stays Rust.** Intent routing, sync log, adapter
-   contracts — `domains/jessica-core/`. The Kotlin port in `:core`
-   exists for M0 only and is a temporary stand-in. Do not extend the
-   business logic there; extend the Rust crate and re-bind.
+   contracts — `domains/jessica-core/`. The Kotlin matcher in `:core` is
+   only the fallback for builds without `libjessica_ffi.so`. Do not extend
+   the business logic there; extend the Rust crate and re-bind.
 4. **JNI signatures are the contract.** External-fun signatures in
    `core/src/main/kotlin/os/blazen/jessica/core/JessicaCoreNative.kt`
    MUST match `domains/jessica-ffi/src/jni_bridge.rs` byte-for-byte. If
@@ -39,7 +39,7 @@ Defers to the monorepo-level [`/AGENTS.md`](../AGENTS.md) and
 | App-level strings + themes    | `app/src/main/res/`                                 |
 | Kotlin API surface            | `core/src/main/kotlin/os/blazen/jessica/core/`      |
 | JNI external-fun signatures   | `core/.../JessicaCoreNative.kt`                     |
-| Unit tests (JVM)              | `core/src/test/kotlin/...`                          |
+| Unit tests (JVM)              | `core/src/test/kotlin/...`, `app/src/test/kotlin/...` |
 | Instrumented tests            | `app/src/androidTest/kotlin/...` (TBD)              |
 | Per-project docs              | `docs/`                                             |
 
@@ -48,7 +48,7 @@ belongs to the broader monorepo — do not edit from this project.
 
 ## 3. Maintenance loop ("let do maintenance")
 
-1. `make test` — `:core` JVM tests + lint
+1. `make test` — `:core` and `:app` JVM tests; `make lint`
 2. `make build` — assembleDebug; surface every warning
 3. If you touched `core/`: `cargo test -p jessica-core -p jessica-ffi`
    from the repo root to keep the JNI contract honest.
