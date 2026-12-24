@@ -4,47 +4,33 @@
 
 | Tool             | Version              | Install                                              |
 |------------------|----------------------|------------------------------------------------------|
-| JDK              | 17                   | `brew install openjdk@17` (or system package manager)|
+| JDK              | 21                   | `/usr/lib/jvm/java-21-openjdk`, picked by the Makefile (the Mac uses Homebrew 17) |
 | Android SDK      | 35                   | Android Studio → SDK Manager                         |
-| Android NDK (M1) | r26 / 26.3.11579264  | SDK Manager → SDK Tools → NDK (Side by side)         |
-| Gradle           | 8.10.2               | `brew install gradle` OR `make wrapper`              |
+| Android NDK      | 26 or newer          | SDK Manager; the Makefile takes the newest           |
+| Gradle           | 8.11.1               | `./gradlew`, committed                               |
 | `adb`            | platform-tools 35    | bundled with SDK                                     |
-| Rust + cargo-ndk (M1) | stable + cargo-ndk 3.5 | `cargo install cargo-ndk`                       |
-
-## One-time setup
-
-```bash
-cd android/
-make local-properties        # writes local.properties from $ANDROID_HOME
-make wrapper                 # installs ./gradlew (skip if `gradle` is global)
-```
+| Rust             | stable               | `rustup target add aarch64-linux-android x86_64-linux-android` |
 
 ## Build matrix
 
 ```bash
 make build                   # ./gradlew assembleDebug
-make test                    # :core JVM tests
+make test                    # :core and :app JVM tests
 make lint                    # ./gradlew lint
 make install                 # adb install -r app-debug.apk on a connected device
 make debug                   # installDebug + am start
 make clean                   # ./gradlew clean + wipe build/ dirs
 ```
 
-## M1: cross-compiling `libjessica_ffi.so`
+## Native library and wake models
 
-From the **monorepo root** (so cargo picks up the workspace):
+`make native` builds `domains/jessica-ffi` with plain cargo and the NDK linker
+into `app/src/main/jniLibs/`. `make wake-models` copies the three ONNX files from
+`models/wake/` into `app/src/main/assets/wake/`. Both are gitignored, and the app
+runs without them (Kotlin intent matcher, tap-to-talk).
 
-```bash
-cargo install cargo-ndk
-cargo ndk \
-    -t arm64-v8a \
-    -t x86_64 \
-    -o android/app/src/main/jniLibs \
-    build -p jessica-ffi --release
-```
-
-Then flip `JessicaCoreNative.LIB_AVAILABLE` to `true` in
-`core/src/main/kotlin/os/blazen/jessica/core/JessicaCoreNative.kt`.
+ONNX Runtime comes from `com.microsoft.onnxruntime:onnxruntime-android` 1.22.0.
+Rust opens its `libonnxruntime.so` by path, hence `useLegacyPackaging = true`.
 
 ## Signing (release)
 

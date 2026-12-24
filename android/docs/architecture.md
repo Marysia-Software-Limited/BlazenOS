@@ -1,63 +1,56 @@
 # Android architecture
 
 ```
-┌────────────────────────────────────────────────────────────┐
-│  app/  (Compose UI, voice loop, foreground service)         │
-│   ├── MainActivity   (hosts HomeScreen behind PermissionGate)│
-│   ├── JessicaApp     (Application — owns the orchestrator)  │
-│   ├── ui/            (HomeScreen, PermissionGate, theme)    │
-│   ├── voice/                                                 │
-│   │    ├── JessicaOrchestrator (state machine + StateFlow)  │
-│   │    ├── JessicaAsr   (SpeechRecognizer wrapper)          │
-│   │    ├── JessicaTts   (TextToSpeech wrapper)              │
-│   │    └── JessicaForegroundService (M2 wake-word host)     │
-│   └── brain/                                                 │
-│        └── ReplyGenerator (intent → canned PL+EN reply)     │
-└──────────────────────────────┬─────────────────────────────┘
-                               │  Kotlin call
-┌──────────────────────────────▼─────────────────────────────┐
-│  core/  (Kotlin façade — JessicaCore)                       │
-│   ├── JessicaCore        (idiomatic API)                    │
-│   ├── JessicaCoreNative  (internal external fun)            │
-│   ├── PureKotlinIntents  (M1 fallback matcher)              │
-│   └── IntentMatch        (data class)                       │
-└──────────────────────────────┬─────────────────────────────┘
-                               │  JNI                M2 only
-┌──────────────────────────────▼─────────────────────────────┐
-│  domains/jessica-ffi  (Rust → cdylib)                        │
-│   └── libjessica_ffi.so   (jniLibs/<abi>/)                  │
-└──────────────────────────────┬─────────────────────────────┘
-                               │  Rust call
-┌──────────────────────────────▼─────────────────────────────┐
-│  domains/jessica-core                                        │
-│   ├── intent.rs (regex router)                              │
-│   ├── lib.rs    (SyncLog, Fact, IntentRouter)               │
-│   └── (shared with iOS — single source of truth)            │
-└────────────────────────────────────────────────────────────┘
+app/   Compose UI, voice loop, foreground service
+ ├── JessicaApp                 wires everything together, one instance per process
+ ├── MainActivity, ui/          HomeScreen, SettingsScreen, PermissionGate
+ ├── voice/
+ │    ├── JessicaOrchestrator   the conversation (plain coroutines, unit-tested)
+ │    ├── Contracts             Asr, Speaker, WakeGate, WakeEngine
+ │    ├── WakeListener          AudioRecord 16 kHz → WakeEngine, 80 ms frames
+ │    ├── NativeWakeEngine      WakeEngine over JessicaCoreNative.nativeWake*
+ │    ├── JessicaForegroundService   keeps WakeListener alive off screen
+ │    ├── JessicaAsr            SpeechRecognizer, on-device first
+ │    ├── JessicaTts            TextToSpeech, sentence queue, audio focus
+ │    └── SpokenWords           wake-word stripping, stop words
+ ├── brain/
+ │    ├── Commands              catalogue match → local action / paul / not yet
+ │    ├── PaulClient            streaming chat completions from paul's gateway
+ │    ├── SentenceSplitter      stream → sentences
+ │    └── Phrases               spoken PL/EN strings by conversation language
+ └── data/                      settings (token under a Keystore key), notes, volume
+        │ Kotlin
+core/  JessicaCore, JessicaCoreNative (JNI), PureKotlinIntents (fallback)
+        │ JNI
+domains/jessica-ffi → jessica-core (intents, notes), jessica-wake (detector)
 ```
 
-## Voice loop (M1)
+## Voice loop
 
 ```
-  user taps mic            Idle ──tap──▶ Listening(lang, partial)
-                                         │
-  SpeechRecognizer fires    ─────────────┘
-                                         │ onResult(transcript, lang)
-                                         ▼
-                                   Thinking(transcript, lang)
-                                         │
-                                         │ JessicaCore.matchIntent → IntentMatch?
-                                         │ (+ applyLanguageIntent if language_*)
-                                         │ ReplyGenerator.reply(match, effectiveLang)
-                                         ▼
-                                   Speaking(reply, effectiveLang)
-                                         │
-                                         │ TTS onDone
-                                         ▼
-                                       Idle
+  Idle ──wake word (chime) | tap──▶ Listening ──▶ Thinking ──▶ Speaking ──▶ FollowUp
+   ▲                                  8 s            ▲                        8 s │
+   │                                                 └──────── more speech ───────┤
+   └────────────── silence, "stop", tap, "idź spać" ─────────────────────────────┘
 ```
 
-Tap during `Speaking` interrupts TTS; tap during `Listening` cancels ASR.
+- One coroutine runs one conversation. Cancelling it silences speech, closes the
+  recogniser and drops the request to paul.
+- The conversation holds the microphone (`WakeGate.pause`) from start to end, so
+  the wake listener never hears Jessica. A fresh engine is opened afterwards.
+- While she speaks, the recogniser listens for a stop word only. A stop word that
+  is part of her own sentence is ignored. A switch in the settings turns this off.
+- Paul's answer is spoken sentence by sentence while it streams. After four
+  seconds of silence she says she is asking; failures become a spoken phrase.
+  Connection limit 3 s, first token 12 s. Paul gets the last six turns that he
+  answered; notes and other local commands are never sent.
+
+## Speech recognition
+
+On first use of a language `JessicaAsr` asks the on-device recogniser which
+models are installed (API 33+). Installed: it is used. Otherwise the default
+system service is used and a download is requested once. Errors 12/13 at run time
+lead to the same fallback; errors 8/11 (busy, disconnected) are retried.
 
 ## Why two modules
 
@@ -67,23 +60,6 @@ Tap during `Speaking` interrupts TTS; tap during `Listening` cancels ASR.
 - **`:core`** is plain Kotlin JVM. It compiles on a laptop without the
   Android SDK, which keeps the round-trip for unit-test work fast and
   lets the iOS team check the contract by reading the Kotlin source.
-
-## Milestones
-
-| Concern              | M0                                       | M1 (now)                                                    | M2 (next)                                          |
-|----------------------|------------------------------------------|-------------------------------------------------------------|----------------------------------------------------|
-| `:core` body         | Pure Kotlin port (`PureKotlinIntents`)   | Same (PureKotlinIntents drives the M1 UI)                   | JNI delegate to `libjessica_ffi.so`                |
-| Native lib           | not built                                | not built                                                   | `cargo ndk -t arm64-v8a -t x86_64 build`           |
-| FFI consumer         | none                                     | none (Kotlin runs)                                          | `System.loadLibrary("jessica_ffi")` on first use   |
-| JSON parsing of FFI  | n/a                                      | n/a                                                         | kotlinx.serialization (new `:core` dep)            |
-| Voice loop           | UI placeholder                           | tap-to-talk: `SpeechRecognizer` → intent → `TextToSpeech`   | always-listen: openWakeWord TFLite + foreground service |
-| Permissions          | n/a                                      | `RECORD_AUDIO` runtime prompt via `PermissionGate`          | `POST_NOTIFICATIONS` + `FOREGROUND_SERVICE_MICROPHONE` runtime flow |
-| Language pinning     | n/a                                      | UI toggle + voice intents (`language_pin_pl/en`, `language_unpin`) | per-utterance auto-detect                     |
-| Reply path           | n/a                                      | canned per-intent PL+EN replies (`ReplyGenerator`)          | Gemini Nano via AICore (Pixel 8+ / S24+) behind `SDK_INT ≥ 36` |
-
-The Kotlin public API (`JessicaCore.create`, `.loadIntents`,
-`.matchIntent`, `.intentCount`, `.close`) stays identical across M0 → M2 — only the
-implementation behind it switches.
 
 ## Naming choices
 
@@ -96,9 +72,8 @@ implementation behind it switches.
 
 ## Threading
 
-- All `JessicaCore` calls are safe to invoke from any thread (the Rust
-  side guards the inner state with a `Mutex`).
-- Compose stays on the main thread; long-running calls (wake loop,
-  ASR, LLM) belong in a foreground service.
-- TODO M1: define the foreground service's lifecycle relative to
-  Activity death (the spec lives in `docs/product/`).
+- `JessicaCore` calls are safe from any thread (the Rust side holds a `Mutex`).
+- The orchestrator and `WakeListener` run on the main dispatcher; audio capture,
+  the wake engine and network reads run on `Dispatchers.IO`.
+- The service is `START_NOT_STICKY`: Android refuses a microphone service that
+  starts from the background, so `MainActivity` starts it.

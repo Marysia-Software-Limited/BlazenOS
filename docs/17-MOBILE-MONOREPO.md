@@ -11,7 +11,7 @@ This document is the map.
 | Surface       | Lives in                                       | Stack                                                     | Status |
 |---------------|------------------------------------------------|------------------------------------------------------------|--------|
 | Pi 5 appliance| [`rpi5/src/blazend/`](../rpi5/src/blazend/), [`rpi5/<domain>/blazend-*`](../rpi5/), [`scripts/`](../scripts/), [`rpi5/stage-blazen/`](../rpi5/stage-blazen/) | Python + Rust, Raspberry Pi OS Lite, voice-first, no GUI    | M0 scaffolding |
-| Android app   | [`android/`](../android/)                      | Kotlin 2.0 + Jetpack Compose + AGP 8.7, minSdk 30           | M0 scaffolding |
+| Android app   | [`android/`](../android/)                      | Kotlin 2.0 + Jetpack Compose + AGP 8.7, minSdk 30           | version 1 on a tablet, see [`android/README.md`](../android/README.md) |
 | iOS app       | [`ios/`](../ios/)                              | Swift 6.0 + SwiftUI + XcodeGen, iOS 17+                     | M0 scaffolding |
 
 Each surface owns its own `README.md`, `AGENTS.md`, `CLAUDE.md`, and
@@ -81,9 +81,8 @@ Three things are **identical** across all surfaces:
    Defined in `jessica-core::intent`, mirrored in Kotlin
    `os.blazen.jessica.core.IntentMatch` and Swift `JessicaCore.IntentMatch`.
 2. **YAML intent catalogue** —
-   `configs/intents/system.yaml` is the canonical source. The Android
-   and iOS bundles ship a snapshot under
-   `android/app/src/main/assets/intents-system.yaml` and
+   `configs/intents/system.yaml` is the canonical source. Gradle
+   copies it into the Android APK at build time; iOS ships a snapshot under
    `ios/Jessica/Resources/intents-system.yaml`. The sync log carries
    user-added entries.
 3. **Sync log facts** —
@@ -96,7 +95,8 @@ When you change the contract:
 - Regenerate the cbindgen header (`cargo build -p jessica-ffi`).
 - Update the JNI bridge if the signature changed.
 - Update the Kotlin and Swift mirrors in the same commit.
-- Update both bundled `intents-system.yaml` snapshots if the catalogue changed.
+- Update the iOS `intents-system.yaml` snapshot if the catalogue changed, and
+  give a new intent a route in `android/app/.../brain/Commands.kt`.
 
 ## 4. Who runs what on which host
 

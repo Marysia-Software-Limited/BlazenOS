@@ -57,6 +57,18 @@ authenticated LLM gateway over Tailscale (see `docs/07-CONFIGURATION.md`).
 | The last few conversation turns, without the private ones (see 2026-12-24 below) | The "heard" archive (the nightly Claude step gets only what was said *to* Jessica — see 2026-12-22 below) |
 | Matching notes — **only** if `embeddings.yaml share_with_cloud: true` (default off) | Anything while paul or the keys are unavailable — Bocian / Bielik answer instead |
 
+### Android tablet, version 1 (2026-12-24)
+
+* **Wake word:** on the tablet; that audio is neither stored nor sent.
+* **Speech:** Android's recogniser. The on-device Polish model is used when it is
+  installed; otherwise Android's default service, which may send the audio to
+  Google (owner decision). The settings show which one is in use. The recogniser
+  also listens for "stop" while Jessica speaks; a switch turns that off.
+* **Commands and notes:** handled and stored on the tablet, never sent to paul.
+* **Open questions:** go with the last six questions paul answered to paul's
+  gateway on the home network, over plain HTTP with a token. From there the rules
+  above apply, so Claude or ChatGPT may answer.
+
 ### Extended 2026-12-22: knowledge passages and the nightly Claude review
 
 Owner decisions: paul's resources become a knowledge base (RAG), and Claude
@@ -203,7 +215,7 @@ User can ask:
 |----------------|-----------------------------------------------------|
 | Appliance      | `/etc/jessica/secrets/*.yaml`, `0600 root:root`. Read by `blazend-config` only. |
 | iOS            | Keychain Services with `kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly`. |
-| Android        | EncryptedSharedPreferences (Tink-backed) + Keystore. |
+| Android        | SharedPreferences, encrypted with an AES-GCM key held in the Android Keystore. |
 
 No secrets in logs, ever. Schemas marked `secret: true` are redacted
 at log time.

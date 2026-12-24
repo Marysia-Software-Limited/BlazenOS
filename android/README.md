@@ -9,11 +9,11 @@ iOS app (`ios/`), the Pi 5 appliance (`rpi5/`), and the shared Rust core
 |-------------------|----------------------------------------------|
 | Language          | Kotlin 2.0                                   |
 | UI                | Jetpack Compose (Material 3)                 |
-| Build             | Gradle 8.10 / AGP 8.7                        |
+| Build             | Gradle 8.11.1 (wrapper committed) / AGP 8.7 / JDK 21 |
 | Min SDK           | **30** (Android 11) — modern foreground service rules, predictable bg tasks |
 | Target / Compile  | **35** (Android 15) — Compose 1.7 baseline; flip to 36 for AICore Gemini Nano |
 | Languages (PL+EN) | Polish is the development default (`pl`); English ships day-1 |
-| ML stack          | openWakeWord (TFLite/NNAPI) + Google on-device Speech + Gemini Nano (AICore) + Android `TextToSpeech` |
+| Voice stack       | openWakeWord in Rust (`domains/jessica-wake`, ONNX Runtime) + Android `SpeechRecognizer` (on-device first) + Android `TextToSpeech`; open questions go to paul |
 | Shared core       | `domains/jessica-core/` (Rust) via `libjessica_ffi.so` (JNI) |
 
 ## Repo layout
@@ -47,50 +47,81 @@ blazen_os/android/
 |--------------------------------------|------------------------------------------------|
 | Intent router, sync log (CRDT)       | `domains/jessica-core/`                  |
 | C ABI + JNI bridge                   | `domains/jessica-ffi/`                          |
-| Shared intent YAML catalogue         | `configs/intents/`                             |
+| Shared intent YAML catalogue         | `configs/intents/` (copied into the APK by Gradle) |
 | Product spec (PL+EN, shared with iOS)| `docs/product/`                                |
 | iOS twin                             | `ios/`                                         |
 | Pi 5 appliance                       | `rpi5/src/blazend/`, `rpi5/<domain>/blazend-*`, `scripts/` |
 
-The Rust workspace lives at `crates/Cargo.toml` (one workspace root for the
-whole repo). The Android `:core` module currently ships a **hand-written
-Kotlin port** of the public API so the UI compiles end-to-end in M0;
-during M1 the bodies are swapped for `external fun` JNI declarations
-against `libjessica_ffi.so` and the Rust crate becomes the source of truth.
+The Rust workspace lives at `domains/Cargo.toml`. `:core` calls
+`libjessica_ffi.so` when it is packaged (`make native`) and falls back to a
+pure-Kotlin matcher when it is not.
 
 ## Quick start
 
 ```bash
 cd android/
-make local-properties        # writes local.properties from your $ANDROID_HOME
-make wrapper                 # one-time: install the Gradle wrapper
-make build                   # ./gradlew assembleDebug
-make test                    # ./gradlew :core:test
-make install                 # adb install -r app-debug.apk on a connected device
+make native                  # libjessica_ffi.so (arm64-v8a, x86_64)
+make wake-models             # models/wake/*.onnx -> assets (WAKE_MODELS=… in a git worktree)
+make build                   # debug APK
+make test lint
+make install                 # DEVICE=<serial> when several devices are attached
+make provision               # paul's address and token, see below
 ```
 
-See [`docs/build.md`](docs/build.md) for the full build matrix (host
-toolchain, NDK, cargo-ndk, signing).
+`make provision` reads the gateway token from the caller's environment
+(`BLAZEN_GATEWAY_TOKEN_SHAREABLE`, else `BLAZEN_GATEWAY_TOKEN`) and hands it to
+a debug-only receiver that only the adb shell may call. The app keeps it
+encrypted with a Keystore key. It can also be typed in the settings. Plain HTTP
+is allowed only to the addresses in `res/xml/network_security_config.xml`
+(`192.168.50.102`, `100.87.206.37`); another address needs HTTPS or an entry there.
 
-## Status
+For work without a microphone: `make say TEXT="która godzina"` runs a
+conversation as if that had been heard, `make wake` as if the wake word had.
+Then `adb logcat -s Jessica JessicaWake JessicaAsr JessicaTts JessicaService`.
+Transcripts are never logged.
 
-**M0:** scaffold builds; Compose UI displays a placeholder Polish/English
-home screen; `:core` ships a pure-Kotlin reference implementation that
-returns the same intent matches as the Rust crate.
+See [`docs/build.md`](docs/build.md) for the toolchain.
 
-**M1 (now):** tap-to-talk voice loop end-to-end. `JessicaOrchestrator`
-drives `SpeechRecognizer` → `JessicaCore.matchIntent` → `ReplyGenerator`
-→ `TextToSpeech` through an `Idle/Listening/Thinking/Speaking/Error`
-state machine. `PermissionGate` handles the `RECORD_AUDIO` runtime
-prompt. Language toggle (PL / EN / Auto) on the home screen; voice
-intents `language_pin_pl/en` and `language_unpin` also flip it.
-Foreground-service shell (`JessicaForegroundService`) declared and
-notification-channel-ready for the M2 always-listen loop.
+## Using it
 
-**M2 (next):** wake word — openWakeWord ONNX via TFLite/NNAPI driving
-the foreground service; Gemini Nano via AICore for the open-domain
-reply path; pairing flow with the Pi appliance over the fabric sync
-log; flip `:core` to JNI against `libjessica_ffi.so`.
+Open the app once after every reboot: Android lets a microphone service start
+only from a visible app. From then on it listens in the background.
 
-See [`docs/15-DEV-WORKFLOW.md`](../docs/15-DEV-WORKFLOW.md) for how this
-project fits into the monorepo workflow on paul.
+1. Say "Dżesika" (or tap the microphone), wait for the chime, speak.
+2. After an answer she listens for eight more seconds without the wake word.
+3. "Stop", "dość", "cicho", "przestań" end speech or the conversation.
+
+| Handled | Commands |
+|---------|----------|
+| on the tablet | time, date, volume, notes (add, list, search, count), your name, language, repeat, help, what she knows, stop, sleep |
+| by paul | everything that matches no command, plus general questions |
+| refused: "not on the tablet yet" | radio, music, audiobooks, news, weather, mail, Facebook, intercom, voice recordings, device pairing, system power and SSH |
+| refused by name | reminders and alarms — the Rust core has them, but `jessica-ffi` does not expose them |
+
+The full table is `ROUTES` in `brain/Commands.kt`; a unit test fails when the
+shared catalogue gains an intent without a route.
+
+## Status (2026-12-24)
+
+Checked on a Galaxy Tab Active4 Pro (Android 15) over adb:
+
+- the Rust core loads and accepts all 91 intents of the shared catalogue;
+- the microphone service runs, `AudioRecord` delivers 80 ms frames, and the
+  microphone is released for a conversation and taken back after it;
+- Polish recognition runs **on the device** (the pl-PL model is installed);
+- Google's engine speaks with the offline voice `pl-PL-language`;
+- an injected "głośniej" is handled locally and spoken; an open question reaches
+  paul, and both a missing token (401) and an unreachable address are spoken.
+
+Not checked yet:
+
+- the wake word itself: the detector comes from `domains/jessica-wake`, which
+  is not in the library these checks used. Without it the app says so and works
+  by tap;
+- an answer from paul with a valid token;
+- how it sounds, and whether "stop" is heard over her own voice in a room;
+- battery use and Samsung's background limits over a day.
+
+Known limits: during a follow-up she takes any speech in the room (a playing
+video, too) as addressed to her. English recognition uses the system service
+until its on-device model is downloaded.

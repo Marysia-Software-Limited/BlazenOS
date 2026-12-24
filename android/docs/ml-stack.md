@@ -1,5 +1,9 @@
 # Android ML stack
 
+> **Built so far (2026-12-24):** wake word (Rust, ONNX Runtime, one Polish
+> model), ASR, TTS and paul as the brain — see [`architecture.md`](architecture.md).
+> The other rows are plans.
+
 Reference for which OS / framework owns which layer of the voice
 pipeline. Mirrors the iOS table in `/ios/docs/ml-stack.md` — when one
 side moves, the other has to follow or the spec stops being honest.
@@ -31,7 +35,9 @@ side moves, the other has to follow or the spec stops being honest.
 
 This implementation follows the Pi 5 contract verbatim:
 
-1. **No outbound call during normal operation.** Wake / ASR / LLM / TTS
+1. **No outbound call during normal operation** — except the owner's decisions
+   of 2026-12-24: open questions go to paul, and speech may go to Google's
+   recogniser when no on-device model exists. Otherwise wake / ASR / LLM / TTS
    all run on-device by default. Cloud calls are explicit, per-feature,
    and require an opt-in toggle that's mentioned by name in the briefing.
 2. **Telemetry off by default.** Anything that leaves the device flows
