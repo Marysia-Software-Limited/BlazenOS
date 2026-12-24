@@ -116,6 +116,26 @@ nightly:
     rate_change: 0.15         # ...and it has to move by at least this much
     health: true              # add `llm-gate health`'s sentence when it finds a problem
     health_timeout_s: 30      # give up after this (the night goes on)
+  # The night workshop (2026-12-24), after the scorecard: Claude's proposals of
+  # this night become up to max_tasks coding tasks for `llm-gate code --ladder`
+  # (local models write, Claude reviews) in a git worktree of its own. The
+  # result is a branch night/<day>; with apply: true a branch that passes
+  # everything also goes live, and is put back when the health check fails.
+  # Read docs/26-NIGHT-WORKSHOP.md before turning it on.
+  workshop:
+    enabled: false
+    apply: false              # false = propose only: the branch waits for the owner
+    repo: ""                  # the owner's checkout of this repository ('' = off)
+    ref: main                 # the branch that is deployed
+    max_tasks: 3              # per night, small ones first (at most 8)
+    deadline: "05:30"         # the ladder starts nothing after this
+    purpose: selfimprove      # llm-gate budget line; needs a cap in the site config
+    max_usd: 0.0              # API dollars per night (0 = subscription only)
+    slot: ""                  # llm-gate GPU slot ('' = the site's cascade.slot)
+    gate_timeout_s: 3600      # for `make test-fast` on the branch
+    restart_units: []         # e.g. [blazend-brain]; empty = nothing is applied
+    health_cmd: scripts/llm-gate-health  # must exit 0 before and after ('' = units only)
+    keep_days: 7              # worktrees and backups older than this are deleted
   wake:
     enabled: false
     repo: ""                  # repo checkout with .venv-train ('' = off)

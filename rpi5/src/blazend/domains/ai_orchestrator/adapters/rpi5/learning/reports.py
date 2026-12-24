@@ -67,15 +67,16 @@ def mark_spoken(day: str, state: Path | None = None) -> None:
         pass
 
 
-def attach_scorecard(day: str, card: dict[str, Any] | None, section: list[str],
-                     clauses: list[dict[str, str]], state: Path | None = None) -> None:
-    """Add the scorecard (scorecard.py) to a written report: the section to the
-    .md, the card and the spoken ``{lang: sentence}`` clauses to the .json."""
+def attach(day: str, key: str, value: dict[str, Any] | None, section: list[str],
+           clauses: list[dict[str, str]], state: Path | None = None) -> None:
+    """Add the result of a stage that runs after the report is written: its
+    section to the .md, ``value`` as ``key`` and the spoken ``{lang: sentence}``
+    clauses to the .json."""
     path = reports_dir(state) / f"{day}.json"
     rep = json.loads(path.read_text(encoding="utf-8"))
-    for lang, key in (("pl", "summary"), ("en", "summary_en")):
-        rep[key] = " ".join([str(rep.get(key, "")), *(c[lang] for c in clauses if c)]).strip()
-    rep["scorecard"] = card
+    for lang, k in (("pl", "summary"), ("en", "summary_en")):
+        rep[k] = " ".join([str(rep.get(k, "")), *(c[lang] for c in clauses if c)]).strip()
+    rep[key] = value
     path.write_text(json.dumps(rep, ensure_ascii=False, indent=1), encoding="utf-8")
     md = path.with_suffix(".md")
     lines = md.read_text(encoding="utf-8").rstrip().splitlines()
@@ -83,3 +84,9 @@ def attach_scorecard(day: str, card: dict[str, Any] | None, section: list[str],
         lines.pop()
     lines += [*section, "", f"_{rep['summary']}_", ""]
     md.write_text("\n".join(lines), encoding="utf-8")
+
+
+def attach_scorecard(day: str, card: dict[str, Any] | None, section: list[str],
+                     clauses: list[dict[str, str]], state: Path | None = None) -> None:
+    """The scorecard's (scorecard.py) section, card and clauses."""
+    attach(day, "scorecard", card, section, clauses, state)

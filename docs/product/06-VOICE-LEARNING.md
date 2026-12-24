@@ -171,6 +171,9 @@ a daily report):
 - **Checks herself** — a scorecard replays the known commands before and after
   the night and counts the day's misses; the morning sentence says when it went
   better or worse. It never undoes a night by itself.
+- **Works on herself** (off by default) — the night's proposals become small code
+  changes on a branch, tested before you see them; installed only if you allow it.
+  See [`../26-NIGHT-WORKSHOP.md`](../26-NIGHT-WORKSHOP.md).
 - The LLM's weights are **not** trained (drift, baked-in mistakes); it improves
   through examples and memory.
 

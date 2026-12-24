@@ -305,6 +305,33 @@ The morning summary gets one clause when the verdict is not `same`. With `health
 the check gives up after `health_timeout_s` (30), and is skipped where systemd
 cannot list its sockets, because it might then load an on-demand model.
 
+### Night workshop (`nightly.workshop:`) — 2026-12-24
+
+After the scorecard, the night's proposals become coding tasks for `llm-gate code
+--ladder` and the result a branch `night/<day>`. What it does, the safety rules and
+the rollback: [`26-NIGHT-WORKSHOP.md`](26-NIGHT-WORKSHOP.md).
+
+| Key | Default | |
+|---|---|---|
+| `enabled` | `false` | run the stage |
+| `apply` | `false` | install a branch that passes everything; `false` = propose only |
+| `repo` | `""` | your checkout of this repository; empty or missing = skipped |
+| `ref` | `main` | the branch that is deployed; the night starts from it |
+| `max_tasks` | `3` | tasks per night, small ones first (1 to 8) |
+| `deadline` | `"05:30"` | the ladder starts nothing after this local time |
+| `purpose` | `selfimprove` | llm-gate budget line; needs a cap in `agent.yaml cascade.purposes` or `llm.yaml budget.daily_caps` |
+| `max_usd` | `0.0` | API dollars per night; 0 = Claude only through the subscription |
+| `slot` | `""` | llm-gate GPU slot; empty = the site's `cascade.slot` |
+| `gate_timeout_s` | `3600` | limit for `make test-fast` on the branch |
+| `restart_units` | `[]` | units restarted after an install, in this order; empty = nothing is installed |
+| `health_cmd` | `scripts/llm-gate-health` | must exit 0 before and after an install; a relative path starts at the repository; empty = check the units only |
+| `keep_days` | `7` | workspaces and backups older than this are deleted |
+
+It also needs `.venv` in `agent.yaml worktree.link`. `… learning --workshop-dry-run`
+prints the tasks, `--workshop` runs only this stage (both take `--day`), and
+`--workshop-rollback DAY` puts back the code from before that night. A nightly run
+with `--no-gpu` leaves the workshop out.
+
 `push:` — an appliance that can't be pulled from (jessica-ts: GSM stick, NAT,
 offline for days) **pushes** its learning material to the learning host instead:
 `blazend-learn-push.timer` (01:30, `Persistent=true` so an offline node pushes

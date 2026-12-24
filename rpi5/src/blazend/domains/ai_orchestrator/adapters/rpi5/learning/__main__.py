@@ -4,6 +4,8 @@
       [--force] [--no-gpu] [--rollback YYYY-MM-DD]
       [--scorecard [--day YYYY-MM-DD]] [--compare DAY1 DAY2]
       [--wake-candidates] [--confirm-wake CLIP[@SECONDS] …] [--reject-wake CLIP …]
+      [--workshop | --workshop-dry-run [--day YYYY-MM-DD]]
+      [--workshop-rollback YYYY-MM-DD]
 
 Guards: ``learning.yaml nightly.enabled`` (else exit 0), the time window
 (``nightly.window``, default 02:00-07:00; ``--force`` ignores both) and the
@@ -26,7 +28,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import urlparse
 
-from blazend.domains.ai_orchestrator.adapters.rpi5.learning import scorecard
+from blazend.domains.ai_orchestrator.adapters.rpi5.learning import scorecard, workshop
 from blazend.domains.ai_orchestrator.adapters.rpi5.learning.self_improve import (
     Deps,
     NightlyCfg,
@@ -266,8 +268,14 @@ def main(argv: list[str] | None = None) -> int:
                     help="CLIP is not the owner saying the name")
     ap.add_argument("--scorecard", action="store_true",
                     help="print the scorecard of --day, or measure now (stores nothing)")
-    ap.add_argument("--day", metavar="DAY", help="with --scorecard: a stored day")
+    ap.add_argument("--day", metavar="DAY", help="with --scorecard, --workshop: a stored day")
     ap.add_argument("--compare", nargs=2, metavar="DAY", help="verdict between two scorecards")
+    ap.add_argument("--workshop", action="store_true",
+                    help="run only the night workshop, for --day (default: the last report)")
+    ap.add_argument("--workshop-dry-run", action="store_true",
+                    help="print the tasks the workshop would take; run nothing")
+    ap.add_argument("--workshop-rollback", metavar="DAY",
+                    help="put back the live code from before the workshop of DAY")
     args = ap.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
 
@@ -277,6 +285,8 @@ def main(argv: list[str] | None = None) -> int:
     state = _state_root()
     if args.scorecard or args.compare:
         return scorecard.cli(args, state)
+    if args.workshop_dry_run:
+        return workshop.cli_dry_run(state, args.day)
     learn = state / "learning"
     learn.mkdir(parents=True, exist_ok=True)
 
@@ -297,7 +307,8 @@ def main(argv: list[str] | None = None) -> int:
 
     now = datetime.now().astimezone()
     verdicts = args.wake_candidates or args.confirm_wake or args.reject_wake
-    if not args.force and not verdicts:
+    by_hand = verdicts or args.workshop or args.workshop_rollback
+    if not args.force and not by_hand:
         if not cfg.enabled:
             log.info("nightly learning disabled (learning.yaml nightly.enabled)")
             return 0
@@ -312,6 +323,10 @@ def main(argv: list[str] | None = None) -> int:
         log.info("another run is in progress")
         return 0
 
+    if args.workshop_rollback:
+        return workshop.cli_rollback(state, args.workshop_rollback, force=args.force)
+    if args.workshop:
+        return workshop.cli_run(state, args.day)
     if verdicts:
         return _wake_candidates(state, WakeCfg.from_config(load("learning").get(
             "nightly.wake", {})), args.confirm_wake, args.reject_wake)
@@ -354,6 +369,8 @@ def main(argv: list[str] | None = None) -> int:
     else:
         path = write_report(learn, rep)
         scorecard.nightly(state, rep, deps, before)
+        if not args.no_gpu:  # it needs the 3090
+            workshop.nightly(state, rep.day)
         log.info("report: %s — %s", path, rep.summary_pl())
     return 0
 

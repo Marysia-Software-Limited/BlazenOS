@@ -810,6 +810,14 @@ messages:
   learning.scorecard_worse:
     pl: "Nocny sprawdzian wypadł gorzej niż poprzedni, szczegóły są w raporcie."
     en: "My nightly check went worse than the last one; the details are in the report."
+  # The night workshop's clause (learning.yaml nightly.workshop); see also
+  # plurals.workshop_applied. None when nothing happened.
+  learning.workshop_kept:
+    pl: "Przygotowałam też gałąź ze zmianami w moim kodzie, do obejrzenia."
+    en: "I also prepared a branch with changes to my code for you to look at."
+  learning.workshop_rolled_back:
+    pl: "Próbowałam też zmienić swój kod, ale coś poszło nie tak i wszystko cofnęłam."
+    en: "I also tried a change to my own code, but something went wrong and I rolled it back."
   learning.no_report:
     pl: "Jeszcze nie mam raportu z nocnej nauki. Uczę się w nocy, od drugiej."
     en: "I don't have a report from my night learning yet. I learn at night, from two o'clock."
@@ -927,6 +935,10 @@ plurals:
   voice_notes_playing:
     pl: {one: "Odtwarzam ostatnią notatkę głosową.", few: "Odtwarzam {n} notatki głosowe.", many: "Odtwarzam {n} notatek głosowe."}
     en: {one: "Playing 1 voice note.", other: "Playing {n} voice notes."}
+  # -- the night workshop's morning clause ----------------------------------
+  workshop_applied:
+    pl: {one: "Wprowadziłam też jedną zmianę w swoim kodzie.", few: "Wprowadziłam też {n} zmiany w swoim kodzie.", many: "Wprowadziłam też {n} zmian w swoim kodzie."}
+    en: {one: "I also made one change to my own code.", other: "I also made {n} changes to my own code."}
 
 # ---------------------------------------------------------------------------
 # prompts: LLM prompt text (system personas + grounded-brief templates).
