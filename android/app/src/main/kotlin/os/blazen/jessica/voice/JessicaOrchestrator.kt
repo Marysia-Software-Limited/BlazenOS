@@ -142,6 +142,8 @@ class JessicaOrchestrator(
         if (playChime) chime()
         // False only in the follow-up, where the room may be talking to somebody else.
         var addressed = true
+        // "Słucham?" is said once per wait, however often the wake word is repeated.
+        var prompted = false
         var asrStart = clockMs()
         var heard = first ?: listen(addressed)
         while (true) {
@@ -157,10 +159,15 @@ class JessicaOrchestrator(
                     val utterance = SpokenWords.stripWakeWord(heard.transcript)
                     if (utterance.isEmpty()) {
                         addressed = true // only the wake word: wait for the request
+                        if (!prompted) {
+                            prompted = true
+                            say(phrases.text(R.string.reply_listening, language.value), transcript = "")
+                        }
                     } else {
                         val named = addressed || SpokenWords.startsWithWakeWord(heard.transcript)
                         if (!turn(utterance, named, asrMs = clockMs() - asrStart)) return@exclusively
                         addressed = false
+                        prompted = false
                     }
                 }
             }

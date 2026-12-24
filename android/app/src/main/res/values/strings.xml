@@ -101,6 +101,7 @@
     <string name="reply_sleep">All right, going quiet. Call me by name when you need me.</string>
     <string name="reply_not_on_tablet">I can\'t do that on the tablet yet.</string>
     <string name="reply_no_reminders">You have no reminders.</string>
+    <string name="reply_listening">Yes?</string>
     <string name="reply_nothing_to_repeat">I have nothing to repeat.</string>
     <string name="reply_asking_paul">One moment, I\'m asking Paul.</string>
     <string name="reply_paul_unreachable">I have no connection to Paul right now.</string>

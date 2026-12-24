@@ -187,11 +187,19 @@ class JessicaOrchestratorTest {
     }
 
     @Test
-    fun `the wake word alone waits for the request`() = runTest {
+    fun `the wake word alone is answered and waits for the request`() = runTest {
         val rig = Rig(this, FakeAsr(Heard("Dżesika"), Heard("która godzina")))
         rig.jessica.onWake()
         advanceTimeBy(60_000)
-        assertEquals(1, rig.speaker.spoken.size)
+        assertEquals(listOf("pl:reply_listening", "pl:reply_time[14:05]"), rig.speaker.spoken)
+    }
+
+    @Test
+    fun `a repeated wake word is answered only once`() = runTest {
+        val rig = Rig(this, FakeAsr(Heard("Dżesika"), Heard("Dżesika"), Heard("dżesika"), Heard("która godzina")))
+        rig.jessica.onWake()
+        advanceTimeBy(60_000)
+        assertEquals(listOf("pl:reply_listening", "pl:reply_time[14:05]"), rig.speaker.spoken)
     }
 
     @Test

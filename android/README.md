@@ -92,6 +92,7 @@ Open the app once after every reboot or update: Android lets a microphone servic
 only from a visible app. From then on it listens in the background.
 
 1. Say "Dżesika" (or tap the microphone), wait for the chime, speak.
+   If she hears only "Dżesika", she answers "Słucham?" once and waits for the request.
 2. After an answer she listens for eight more seconds. Without the wake word she
    then acts only on commands of the tablet and on answers to a question she has
    just asked; other speech in the room is dropped silently and goes nowhere.

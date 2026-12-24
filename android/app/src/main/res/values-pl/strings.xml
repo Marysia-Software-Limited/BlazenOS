@@ -101,6 +101,7 @@
     <string name="reply_sleep">Dobrze, milknę. Zawołaj Dżesika, gdy będę potrzebna.</string>
     <string name="reply_not_on_tablet">Tego jeszcze nie potrafię na tablecie.</string>
     <string name="reply_no_reminders">Nie masz żadnych przypomnień.</string>
+    <string name="reply_listening">Słucham?</string>
     <string name="reply_nothing_to_repeat">Nie mam czego powtórzyć.</string>
     <string name="reply_asking_paul">Chwileczkę, pytam Paula.</string>
     <string name="reply_paul_unreachable">Nie mam teraz połączenia z Paulem.</string>
