@@ -1096,6 +1096,11 @@ prompts:
   chat.user_name:
     pl: " Użytkownik ma na imię {name}."
     en: " The user's name is {name}."
+  # -- engine: hard rule appended after the name above (night review 2026-12-24:
+  # a reply addressed the owner by a name guessed from the transcript) -------
+  chat.user_name_rule:
+    pl: " Zwracaj się do użytkownika dokładnie tym imieniem, które podano powyżej ({name}) — zostało ono zapisane w jego profilu. Nigdy nie zgaduj imienia ani nazwiska użytkownika na podstawie treści zapytania ani transkrypcji."
+    en: " Address the user exactly by the name given above, {name} — that name was saved in their profile. Never guess the user's first or family name from the question or from the transcript."
   # -- engine: legacy Gemini news query. Near-duplicate of news_gemini.query
   # (which names Guardian/BBC/CNN/AP); the engine's names Reuters/AP/AFP/BBC —
   # kept apart verbatim; merge deliberately later. The engine reuses
