@@ -191,6 +191,12 @@ normally (seen on the SM-T636B tablet). `jessica-core` stays
 free of `ort`; in `jessica-ffi` it sits behind the cargo feature `wake` (on by
 default, `--no-default-features` removes it).
 
+Always-on listening is made cheaper for the mobile path only, without changing a
+score. `Detector::set_gate` skips the models while the whole 2.5 s window is quiet
+(default: no 80 ms frame reached RMS 150). `WakeModel::reuse_embeddings` reuses an
+embedding only when its mel patch is exactly the one seen before. The FFI turns both on
+(`nativeWakeSetGate` changes the gate); the Pi unit uses neither.
+
 **Python root libraries.** `domains/` also holds Python packages that the venv
 installs editable (`mesh-registry`, `mesh-llm`, `audiobook-catalog`,
 `context-sync`, and since 2026-12-23 **`llm-gate`**). `domains/llm-gate` is a

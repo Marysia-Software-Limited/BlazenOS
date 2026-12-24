@@ -215,6 +215,9 @@ char *jessica_ffi_recall_notes(struct JessicaHandle *handle,
  * After a detection the detector stays silent for `refractory_ms`; the word remains
  * in its 2.5 s window, so less than 2500 can report one word twice.
  *
+ * A new detector skips the models while the room is quiet; see
+ * [`jessica_ffi_wake_set_gate`].
+ *
  * Returns NULL on failure (see [`jessica_ffi_wake_last_error`]). The caller owns
  * the detector and MUST release it with [`jessica_ffi_wake_free`]. This loads
  * models: call it off the UI thread.
@@ -233,15 +236,33 @@ struct JessicaWake *jessica_ffi_wake_new(const uint8_t *model_dir_ptr,
  *
  * Returns the score (≥ 0) once per detection, [`JESSICA_WAKE_NONE`] when there is
  * none, [`JESSICA_WAKE_ERROR`] on failure. Every 200 ms of audio one call runs the
- * models (about 0.1 s on a mid-range tablet): do not call it on the UI thread or
+ * models unless the gate skips them (about 0.1 s on a mid-range tablet): do not call it on the UI thread or
  * inside an audio callback.
  */
-float jessica_ffi_wake_push(struct JessicaWake *wake, const int16_t *pcm, uintptr_t len);
+float jessica_ffi_wake_push(struct JessicaWake *wake,
+                            const int16_t *pcm,
+                            uintptr_t len);
 #endif
 
 #if defined(JESSICA_FFI_WAKE)
 /**
- * Score of the most recently scored window: 0 before the first one,
+ * Set the energy gate: the models run only if a frame of at most 80 ms reached
+ * `rms_floor` (RMS of the `i16` samples) in the last `hangover_ms`. Skipped windows
+ * count as score 0; all others are scored exactly as without a gate. `rms_floor` 0
+ * turns the gate off. A new detector uses 150 and 2500 ms, the whole
+ * scoring window; a shorter hangover saves more but can lose a detection, because the
+ * score often peaks after the word.
+ *
+ * Returns `JESSICA_OK`, or `JESSICA_ERR_BAD_HANDLE` on a NULL handle.
+ */
+int32_t jessica_ffi_wake_set_gate(struct JessicaWake *wake,
+                                  uint16_t rms_floor,
+                                  uint32_t hangover_ms);
+#endif
+
+#if defined(JESSICA_FFI_WAKE)
+/**
+ * Score of the most recent window: 0 before the first one and while the gate skips,
  * [`JESSICA_WAKE_ERROR`] on a bad handle. For near-miss logs and threshold tuning.
  */
 float jessica_ffi_wake_last_score(struct JessicaWake *wake);

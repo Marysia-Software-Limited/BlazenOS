@@ -7,9 +7,10 @@
 //! `(W, 96)` → each 16-embedding window → **jessica.onnx** → score.
 //! [`WakeModel::score`] takes the max score over the windows in the rolling buffer.
 
+use std::collections::VecDeque;
 use std::path::Path;
 
-use anyhow::{anyhow, Context, Result};
+use anyhow::{anyhow, ensure, Context, Result};
 use ndarray::{s, Array2, Array4, Axis};
 use ort::session::Session;
 use ort::value::Tensor;
@@ -27,6 +28,25 @@ pub struct WakeModel {
     melspec: Session,
     embedding: Session,
     classifier: Session,
+    /// The last two scored windows, newest last; `None` when reuse is off.
+    recent: Option<VecDeque<Embedded>>,
+}
+
+/// What the embedding stage saw and answered for one scored window.
+struct Embedded {
+    mel: Vec<f32>,
+    embeddings: Vec<f32>,
+}
+
+impl Embedded {
+    /// The embedding of a mel patch bit-equal in value to `patch`, if there is one.
+    fn find(&self, patch: &[f32]) -> Option<&[f32]> {
+        self.embeddings
+            .chunks_exact(EMB_DIM)
+            .zip(self.mel.windows(patch.len()).step_by(MEL_STEP * MEL_BINS))
+            .find(|(_, seen)| *seen == patch)
+            .map(|(embedding, _)| embedding)
+    }
 }
 
 impl WakeModel {
@@ -71,7 +91,19 @@ impl WakeModel {
             melspec: session(melspec)?,
             embedding: session(embedding)?,
             classifier: session(classifier)?,
+            recent: None,
         })
+    }
+
+    /// Reuse embeddings between overlapping calls of [`WakeModel::score`]. Scores stay
+    /// the same: an embedding is reused only when its 76-frame mel patch equals an
+    /// earlier one exactly. (Reusing by position alone would change them, because the
+    /// mel stage clips relative to the loudest value of the whole window.) With the
+    /// [`Detector`](crate::Detector)'s 200 ms step the patches of a window line up
+    /// with those of two steps before, which saves up to 17 of 22 embeddings.
+    pub fn reuse_embeddings(mut self) -> Self {
+        self.recent = Some(VecDeque::new());
+        self
     }
 
     /// `audio` (mono 16 kHz i16) → mel spectrogram `(frames, 32)`, with the
@@ -95,24 +127,55 @@ impl WakeModel {
         if frames < MEL_WINDOW {
             return Ok(Array2::zeros((0, EMB_DIM)));
         }
-        let mut flat: Vec<f32> = Vec::new();
-        let mut count = 0;
-        let mut i = 0;
-        while i + MEL_WINDOW <= frames {
-            for f in i..i + MEL_WINDOW {
-                for c in 0..MEL_BINS {
-                    flat.push(spec[[f, c]]);
-                }
-            }
-            count += 1;
-            i += MEL_STEP;
+        let mel = spec.as_slice().context("mel is not contiguous")?;
+        let patches: Vec<&[f32]> = mel
+            .windows(MEL_WINDOW * MEL_BINS)
+            .step_by(MEL_STEP * MEL_BINS)
+            .collect();
+        let known: Vec<Option<&[f32]>> = patches
+            .iter()
+            .map(|patch| {
+                self.recent
+                    .iter()
+                    .flatten()
+                    .rev()
+                    .find_map(|e| e.find(patch))
+            })
+            .collect();
+        let missing: Vec<&[f32]> = patches
+            .iter()
+            .zip(&known)
+            .filter_map(|(patch, known)| known.is_none().then_some(*patch))
+            .collect();
+        let fresh = if missing.is_empty() {
+            Vec::new()
+        } else {
+            let shape = (missing.len(), MEL_WINDOW, MEL_BINS, 1);
+            let batch = Array4::from_shape_vec(shape, missing.concat())?;
+            let out = self
+                .embedding
+                .run(ort::inputs!["input_1" => Tensor::from_array(batch)?])?;
+            let (_, data) = out[0].try_extract_tensor::<f32>()?;
+            ensure!(data.len() == missing.len() * EMB_DIM, "embedding size");
+            data.to_vec()
+        };
+        let mut fresh = fresh.chunks_exact(EMB_DIM);
+        let mut embeddings: Vec<f32> = Vec::with_capacity(patches.len() * EMB_DIM);
+        for known in &known {
+            let embedding = known.or_else(|| fresh.next()).context("embedding count")?;
+            embeddings.extend_from_slice(embedding);
         }
-        let batch = Array4::from_shape_vec((count, MEL_WINDOW, MEL_BINS, 1), flat)?;
-        let out = self
-            .embedding
-            .run(ort::inputs!["input_1" => Tensor::from_array(batch)?])?;
-        let (_, data) = out[0].try_extract_tensor::<f32>()?;
-        Array2::from_shape_vec((count, EMB_DIM), data.to_vec()).map_err(|e| anyhow!(e))
+        let count = patches.len();
+        if let Some(recent) = &mut self.recent {
+            if recent.len() == 2 {
+                recent.pop_front();
+            }
+            recent.push_back(Embedded {
+                mel: mel.to_vec(),
+                embeddings: embeddings.clone(),
+            });
+        }
+        Array2::from_shape_vec((count, EMB_DIM), embeddings).map_err(|e| anyhow!(e))
     }
 
     /// Max wake score over the 16-embedding windows in `audio`.
