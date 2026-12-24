@@ -50,6 +50,33 @@ enum JessicaFFI {
 
     /// `jessica_ffi_recall_notes` — JSON array of notes (empty query → all), or nil (M1).
     static func recallNotes(_ handle: OpaquePointer?, query: String) -> String? { nil }
+
+    // MARK: Wake word — declared to keep the FFI contract three-way; not wired to audio.
+    // The C declarations are visible when JESSICA_FFI_WAKE is defined.
+
+    /// `jessica_ffi_wake_new` — loads the wake models and ONNX Runtime from `ortLibPath`;
+    /// nil on failure, see `wakeLastError`.
+    static func makeWake(
+        modelDir: String,
+        ortLibPath: String,
+        threshold: Float,
+        refractoryMs: UInt32
+    ) -> OpaquePointer? {
+        nil
+    }
+
+    /// `jessica_ffi_wake_push` — mono 16 kHz PCM; the score (≥ 0) once per detection,
+    /// else `JESSICA_WAKE_NONE` or `JESSICA_WAKE_ERROR`.
+    static func wakePush(_ wake: OpaquePointer?, pcm: [Int16]) -> Float { JESSICA_WAKE_ERROR }
+
+    /// `jessica_ffi_wake_last_score`.
+    static func wakeLastScore(_ wake: OpaquePointer?) -> Float { JESSICA_WAKE_ERROR }
+
+    /// `jessica_ffi_wake_free`.
+    static func freeWake(_ wake: OpaquePointer?) {}
+
+    /// `jessica_ffi_wake_last_error` — empty when nothing failed.
+    static func wakeLastError() -> String { "" }
 }
 
 let JESSICA_OK: Int32 = 0
@@ -57,3 +84,5 @@ let JESSICA_ERR_BAD_HANDLE: Int32 = -1
 let JESSICA_ERR_BAD_UTF8: Int32 = -2
 let JESSICA_ERR_BAD_INPUT: Int32 = -3
 let JESSICA_ERR_PANIC: Int32 = -99
+let JESSICA_WAKE_NONE: Float = -1.0
+let JESSICA_WAKE_ERROR: Float = -2.0

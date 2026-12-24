@@ -32,6 +32,8 @@ use jessica_core::{InMemoryStore, IntentRouter, MemoryStore, SyncLog, SyncMergeO
 
 #[cfg(target_os = "android")]
 pub mod jni_bridge;
+#[cfg(feature = "wake")]
+pub mod wake;
 
 // ---------------------------------------------------------------------------
 // Handle

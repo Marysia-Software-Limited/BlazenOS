@@ -6,6 +6,7 @@
 #
 # Typical loop:
 #   make build                       # ./gradlew assembleDebug
+#   make rust                        # libjessica_ffi.so (cargo-ndk) into core/src/main/jniLibs
 #   make test                        # ./gradlew :core:test
 #   make install                     # adb install -r app/build/.../app-debug.apk
 #   make debug                       # ./gradlew installDebug + am start
@@ -28,7 +29,7 @@ GRADLE := $(if $(wildcard $(GRADLEW)),$(GRADLEW),$(SYSTEM_GRADLE))
 
 # --- Targets -------------------------------------------------------------
 
-.PHONY: build test test-core lint install debug clean local-properties wrapper toolchain require-gradle
+.PHONY: build rust test test-core lint install debug clean local-properties wrapper toolchain require-gradle
 
 build: local-properties require-gradle
 	$(GRADLE) assembleDebug
@@ -47,6 +48,18 @@ install: build
 debug: local-properties require-gradle
 	$(GRADLE) installDebug
 	adb shell am start -n os.blazen.jessica/.MainActivity
+
+# Rust core for Android → core/src/main/jniLibs/<abi>/libjessica_ffi.so (gitignored).
+# Needs: rustup target add aarch64-linux-android x86_64-linux-android; cargo install cargo-ndk
+RUST_SDK ?= $(or $(ANDROID_HOME),$(firstword $(wildcard $(HOME)/Android/Sdk $(SDK))))
+RUST_ABIS ?= arm64-v8a
+# minSdk in app/build.gradle.kts
+RUST_PLATFORM ?= 30
+
+rust:
+	cd ../domains && ANDROID_HOME="$(RUST_SDK)" cargo ndk $(addprefix -t ,$(RUST_ABIS)) \
+		-P $(RUST_PLATFORM) -o "$(CURDIR)/core/src/main/jniLibs" \
+		build --release -p jessica-ffi
 
 clean:
 	$(GRADLE) clean 2>/dev/null || true

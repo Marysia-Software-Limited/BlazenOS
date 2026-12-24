@@ -24,6 +24,20 @@
 
 #define JESSICA_ERR_PANIC -99
 
+#if defined(JESSICA_FFI_WAKE)
+/**
+ * Returned by [`jessica_ffi_wake_push`] when nothing was detected.
+ */
+#define JESSICA_WAKE_NONE -1.0
+#endif
+
+#if defined(JESSICA_FFI_WAKE)
+/**
+ * Returned by the wake functions on failure; see [`jessica_ffi_wake_last_error`].
+ */
+#define JESSICA_WAKE_ERROR -2.0
+#endif
+
 /**
  * Status code returned by [`jessica_ffi_merge_fact`].
  *
@@ -64,6 +78,13 @@ typedef int32_t JessicaMergeOutcome;
  * both reach it safely.
  */
 typedef struct JessicaHandle JessicaHandle;
+
+#if defined(JESSICA_FFI_WAKE)
+/**
+ * Opaque wake-word detector. Behind a `Mutex`, so any thread may use it.
+ */
+typedef struct JessicaWake JessicaWake;
+#endif
 
 /**
  * Create a new Jessica state handle.
@@ -182,5 +203,63 @@ int64_t jessica_ffi_note_count(struct JessicaHandle *handle);
 char *jessica_ffi_recall_notes(struct JessicaHandle *handle,
                                const uint8_t *query_ptr,
                                uintptr_t query_len);
+
+#if defined(JESSICA_FFI_WAKE)
+/**
+ * Create a detector for mono 16 kHz audio.
+ *
+ * `model_dir` holds `melspectrogram.onnx`, `embedding_model.onnx` and
+ * `jessica.onnx`. `ort_path` is the ONNX Runtime (1.22 or newer) library: a file
+ * path, or on Android the bare name `libonnxruntime.so`. One process uses one ONNX
+ * Runtime, so every call must pass the same `ort_path`. `threshold` is in (0, 1].
+ * After a detection the detector stays silent for `refractory_ms`; the word remains
+ * in its 2.5 s window, so less than 2500 can report one word twice.
+ *
+ * Returns NULL on failure (see [`jessica_ffi_wake_last_error`]). The caller owns
+ * the detector and MUST release it with [`jessica_ffi_wake_free`]. This loads
+ * models: call it off the UI thread.
+ */
+struct JessicaWake *jessica_ffi_wake_new(const uint8_t *model_dir_ptr,
+                                         uintptr_t model_dir_len,
+                                         const uint8_t *ort_path_ptr,
+                                         uintptr_t ort_path_len,
+                                         float threshold,
+                                         uint32_t refractory_ms);
+#endif
+
+#if defined(JESSICA_FFI_WAKE)
+/**
+ * Feed `len` samples of mono 16 kHz PCM, in chunks of any size.
+ *
+ * Returns the score (≥ 0) once per detection, [`JESSICA_WAKE_NONE`] when there is
+ * none, [`JESSICA_WAKE_ERROR`] on failure. Every 200 ms of audio one call runs the
+ * models (about 0.1 s on a mid-range tablet): do not call it on the UI thread or
+ * inside an audio callback.
+ */
+float jessica_ffi_wake_push(struct JessicaWake *wake, const int16_t *pcm, uintptr_t len);
+#endif
+
+#if defined(JESSICA_FFI_WAKE)
+/**
+ * Score of the most recently scored window: 0 before the first one,
+ * [`JESSICA_WAKE_ERROR`] on a bad handle. For near-miss logs and threshold tuning.
+ */
+float jessica_ffi_wake_last_score(struct JessicaWake *wake);
+#endif
+
+#if defined(JESSICA_FFI_WAKE)
+/**
+ * Release a detector. NULL is a no-op. No other call may be using it.
+ */
+void jessica_ffi_wake_free(struct JessicaWake *wake);
+#endif
+
+#if defined(JESSICA_FFI_WAKE)
+/**
+ * The most recent wake failure in this process, empty if there was none. Never
+ * NULL; free it with [`jessica_ffi_free_string`](crate::jessica_ffi_free_string).
+ */
+char *jessica_ffi_wake_last_error(void);
+#endif
 
 #endif  /* JESSICA_FFI_H */

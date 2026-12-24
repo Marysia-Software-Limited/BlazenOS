@@ -21,3 +21,8 @@ include = ["JessicaMergeOutcome"]
 [enum]
 rename_variants = "ScreamingSnakeCase"
 prefix_with_name = true
+
+# The wake functions exist only in builds with the `wake` cargo feature; a consumer
+# of such a build defines JESSICA_FFI_WAKE to see them.
+[defines]
+"feature = wake" = "JESSICA_FFI_WAKE"

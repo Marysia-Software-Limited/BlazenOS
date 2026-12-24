@@ -49,6 +49,7 @@ android/local.properties
 android/**/*.iml
 android/captures/
 android/.kotlin/
+android/**/jniLibs/
 android/app/release/*.apk
 android/app/release/*.aab
 

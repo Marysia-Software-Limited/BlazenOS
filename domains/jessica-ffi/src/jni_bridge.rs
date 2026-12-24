@@ -207,6 +207,107 @@ pub extern "system" fn Java_os_blazen_jessica_core_JessicaCoreNative_nativeRecal
     take_cstring(&mut env, ptr)
 }
 
+/// Wake-word detector (`wake` feature).
+#[cfg(feature = "wake")]
+mod wake {
+    use super::*;
+    use crate::wake::{
+        jessica_ffi_wake_free, jessica_ffi_wake_last_error, jessica_ffi_wake_last_score,
+        jessica_ffi_wake_new, jessica_ffi_wake_push, set_error, JessicaWake, JESSICA_WAKE_ERROR,
+    };
+    use jni::objects::JShortArray;
+    use jni::sys::jfloat;
+
+    /// `nativeWakeNew(modelDir: String, ortLibPath: String, threshold: Float, refractoryMs: Int): Long`
+    /// — 0 on failure.
+    #[unsafe(no_mangle)]
+    pub extern "system" fn Java_os_blazen_jessica_core_JessicaCoreNative_nativeWakeNew<'a>(
+        mut env: JNIEnv<'a>,
+        _class: JClass<'a>,
+        model_dir: JString<'a>,
+        ort_lib_path: JString<'a>,
+        threshold: jfloat,
+        refractory_ms: jint,
+    ) -> jlong {
+        let (Ok(dir), Ok(ort)) = (
+            env.get_string(&model_dir).map(String::from),
+            env.get_string(&ort_lib_path).map(String::from),
+        ) else {
+            set_error("modelDir or ortLibPath is not a string");
+            return 0;
+        };
+        let Ok(refractory_ms) = u32::try_from(refractory_ms) else {
+            set_error("refractoryMs is negative");
+            return 0;
+        };
+        unsafe {
+            jessica_ffi_wake_new(
+                dir.as_ptr(),
+                dir.len(),
+                ort.as_ptr(),
+                ort.len(),
+                threshold,
+                refractory_ms,
+            ) as jlong
+        }
+    }
+
+    /// `nativeWakePush(handle: Long, pcm: ShortArray, length: Int): Float` — the
+    /// first `length` samples of `pcm`.
+    #[unsafe(no_mangle)]
+    pub extern "system" fn Java_os_blazen_jessica_core_JessicaCoreNative_nativeWakePush(
+        env: JNIEnv,
+        _class: JClass,
+        handle: jlong,
+        pcm: JShortArray,
+        length: jint,
+    ) -> jfloat {
+        // Checked here, because an out-of-range copy would leave a Java exception pending.
+        let available = env.get_array_length(&pcm).unwrap_or(-1);
+        if length < 0 || length > available {
+            set_error(format!("length {length} for {available} samples"));
+            return JESSICA_WAKE_ERROR;
+        }
+        let mut samples = vec![0i16; length as usize];
+        if let Err(e) = env.get_short_array_region(&pcm, 0, &mut samples) {
+            set_error(e.to_string());
+            return JESSICA_WAKE_ERROR;
+        }
+        unsafe {
+            jessica_ffi_wake_push(handle as *mut JessicaWake, samples.as_ptr(), samples.len())
+        }
+    }
+
+    /// `nativeWakeLastScore(handle: Long): Float`.
+    #[unsafe(no_mangle)]
+    pub extern "system" fn Java_os_blazen_jessica_core_JessicaCoreNative_nativeWakeLastScore(
+        _env: JNIEnv,
+        _class: JClass,
+        handle: jlong,
+    ) -> jfloat {
+        unsafe { jessica_ffi_wake_last_score(handle as *mut JessicaWake) }
+    }
+
+    /// `nativeWakeFree(handle: Long)`.
+    #[unsafe(no_mangle)]
+    pub extern "system" fn Java_os_blazen_jessica_core_JessicaCoreNative_nativeWakeFree(
+        _env: JNIEnv,
+        _class: JClass,
+        handle: jlong,
+    ) {
+        unsafe { jessica_ffi_wake_free(handle as *mut JessicaWake) }
+    }
+
+    /// `nativeWakeLastError(): String` — empty when nothing failed yet.
+    #[unsafe(no_mangle)]
+    pub extern "system" fn Java_os_blazen_jessica_core_JessicaCoreNative_nativeWakeLastError(
+        mut env: JNIEnv,
+        _class: JClass,
+    ) -> jstring {
+        take_cstring(&mut env, jessica_ffi_wake_last_error())
+    }
+}
+
 // Make the unused-import warning happy in non-android builds.
 #[allow(dead_code)]
 fn _unused() {
