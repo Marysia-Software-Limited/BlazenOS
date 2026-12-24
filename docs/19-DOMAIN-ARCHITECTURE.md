@@ -130,11 +130,23 @@ implementation is its first adapter set. (Android/iOS adapter columns fill in at
 | **ai-orchestrator** | intent router, `RoutePlan`, dispatch model (`jessica-core`); model router, Claude spend ledger, LLM backends (Ollama, OpenAI-compatible, Claude), gateway (`llm_gate.{routing,llm,gateway}`, `domains/llm-gate`) | `engine.py`, `brain/`, `inference.py`, `gemini.py`, `learning/`, `blazend-nlu` (Rust) | `intents/`, `llm.yaml`, `news.yaml`, `weather.yaml` |
 | **knowledge** (hub) | knowledge base / RAG, compute pool (`llm_gate.knowledge`, `domains/llm-gate`) | — (the brain and the nightly learning call it; blazen's `domains/knowledge/` removed 2026-12-23) | `rag.yaml`, `mesh.yaml` |
 | **context** | memory model + `MemoryStore` port; `blazend-fabric` sync | `memory.py`, `embeddings.py` | `embeddings.yaml`, `fabric.yaml` |
-| **voice-input** | `Capture`/`Wake`/`Vad`/`Asr` ports | `blazend-audio-in`, `blazend-wake`, `wakeword/`, `asr/`, `blazend-audioring` | `audio.yaml`, `asr.yaml`, `wake-word.yaml` |
+| **voice-input** | `Capture`/`Wake`/`Vad`/`Asr` ports; wake-word pipeline (`jessica-wake`) | `blazend-audio-in`, `blazend-wake`, `wakeword/`, `asr/`, `blazend-audioring` | `audio.yaml`, `asr.yaml`, `wake-word.yaml` |
 | **voice-output** | `Tts`/`Playback` ports | `blazend-tts`, `blazend-audio-out`, `blazend-player`, `radio_control.py` | `tts.yaml`, `radio.yaml` |
 | **audiobook** | `audiobook-catalog` (Python: catalog/resolver/progress — **first Python domain lib**), `blazend-audiobook` (Rust: decode+seek+dynamics+position behind `AudioSink`) | Pi: `audiobooks.py`/`audiobook_progress.py` shims + `blazend-player` (ALSA sink, Phase C); macOS: `macos/agent` (Calibre+Apple-TTS ingest) + `macos/player` (cpal sink) | `catalog.json` |
 | **systems** | lifecycle/health contract; owner notices and questions (`llm_gate.owner`, `domains/llm-gate`) | `stage-blazen/`, systemd units, `blazend-health`, `bootstrap/`, `recovery.py`, the supervisor's spool watcher and voice answers, `scripts/jessica` | `system.yaml`, `notify.yaml` |
 | **contract** (shared) | `blazend-ipc`, `configs/_schema/events/` | Python `ipc/`+`events/` | — |
+
+### `domains/jessica-wake` — one wake-word pipeline (2026-12-24)
+
+The wake model must score the same audio the same way on every platform, so its
+pipeline is a root library: `WakeModel` (three ONNX stages through `ort`), a
+push-style `Detector` for platforms that deliver PCM in callbacks, and `init_ort`
+for platforms that learn the ONNX Runtime path only at runtime. It has no audio I/O,
+no IPC and no async runtime. Adapters: `rpi5/voice-input/blazend-wake` (ring, IPC,
+thresholds; uses `WakeModel` only) and Android through `jessica-ffi`
+(`nativeWake*`; `make -C android rust` builds the library, the app ships
+`libonnxruntime.so`). iOS has the functions declared in its seam, not wired. Details:
+[`14-RUST-PYTHON-SPLIT.md`](14-RUST-PYTHON-SPLIT.md) §4.
 
 ### `domains/llm-gate` — a public library inside the monorepo (2026-12-23)
 

@@ -1,0 +1,20 @@
+[package]
+name = "jessica-wake"
+version.workspace = true
+edition.workspace = true
+rust-version = "1.81"  # floor of ort 2.0.0-rc.10
+license.workspace = true
+repository.workspace = true
+description = "Shared wake-word pipeline (openWakeWord via ONNX Runtime): the model stages and a rolling-window detector. No audio I/O, no IPC."
+
+[dependencies]
+anyhow     = { workspace = true }
+# load-dynamic: dlopen the onnxruntime library at runtime — nothing to download
+# or link at build time. The Pi names it through ORT_DYLIB_PATH, Android through
+# `init_ort`. rc.10 speaks ONNX Runtime API 22, i.e. onnxruntime >= 1.22.
+ort        = { version = "=2.0.0-rc.10", default-features = false, features = ["load-dynamic", "ndarray"] }
+ndarray    = "0.16"
+libloading = "0.8"   # same major as ort's: `init_ort` checks the library before ort (which panics) sees it
+
+[dev-dependencies]
+libc = "0.2"         # process CPU time in examples/wake_probe.rs

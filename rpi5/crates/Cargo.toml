@@ -56,9 +56,6 @@ ureq         = { version = "2", default-features = false, features = ["native-tl
 native-tls   = { version = "0.2", features = ["vendored"] }
 alsa         = "0.9"
 
-# ML / ONNX (wake + VAD). Added in M2 once the loader stabilises.
-# ort = { version = "...", default-features = false, features = ["load-dynamic"] }
-
 # Shared core (lives in the repo-root domains/ workspace; consumed here by path).
 # Single source of truth for all three platforms (iOS, Android, Rpi5):
 #  - blazend-ipc   : IPC wire / event envelope
@@ -67,9 +64,12 @@ alsa         = "0.9"
 #  - jessica-core  : intent router + fabric re-export. Mobile consumes it via
 #                    jessica-ffi; the appliance's future NLU unit consumes it
 #                    directly here — NO duplicated Python/Rust router.
+#  - jessica-wake  : wake-word model pipeline (ONNX Runtime via `ort`), used by
+#                    blazend-wake here and by Android through jessica-ffi
 blazend-ipc     = { path = "../../domains/blazend-ipc" }
 blazend-fabric  = { path = "../../domains/blazend-fabric" }
 jessica-core    = { path = "../../domains/jessica-core" }
+jessica-wake    = { path = "../../domains/jessica-wake" }
 
 # Appliance-internal shared lib: the audio ring buffer, used by both body
 # domains (voice-input + voice-output). Pathed from the workspace root so a

@@ -4,15 +4,18 @@
 //!
 //! audio i16 → **melspectrogram.onnx** → squeeze to `(frames, 32)` → transform
 //! `x/10 + 2` → sliding 76-frame windows (step 8) → **embedding_model.onnx** →
-//! `(W, 96)` → each 16-embedding window → **jessica.onnx** → score. The unit
-//! takes the max score over the windows in the rolling buffer.
+//! `(W, 96)` → each 16-embedding window → **jessica.onnx** → score.
+//! [`WakeModel::score`] takes the max score over the windows in the rolling buffer.
 
 use std::path::Path;
 
-use anyhow::{anyhow, Result};
+use anyhow::{anyhow, Context, Result};
 use ndarray::{s, Array2, Array4, Axis};
 use ort::session::Session;
 use ort::value::Tensor;
+
+/// Classifier used by [`WakeModel::load`].
+pub const DEFAULT_CLASSIFIER: &str = "jessica.onnx";
 
 const MEL_WINDOW: usize = 76;
 const MEL_STEP: usize = 8;
@@ -27,15 +30,42 @@ pub struct WakeModel {
 }
 
 impl WakeModel {
-    pub fn load(melspec: &Path, embedding: &Path, classifier: &Path) -> Result<Self> {
-        // Two intra-op threads per session: ort's default grabs every core and
+    /// Load `melspectrogram.onnx`, `embedding_model.onnx` and
+    /// [`DEFAULT_CLASSIFIER`] from one directory. The sessions are single-threaded:
+    /// on the reference tablet a second thread cuts the time per score by a fifth
+    /// but, with ONNX Runtime's spinning, doubles the CPU use.
+    pub fn load(dir: &Path) -> Result<Self> {
+        Self::load_with_classifier(dir, DEFAULT_CLASSIFIER)
+    }
+
+    /// Like [`WakeModel::load`] with another classifier file name.
+    pub fn load_with_classifier(dir: &Path, classifier: &str) -> Result<Self> {
+        Self::load_files(
+            &dir.join("melspectrogram.onnx"),
+            &dir.join("embedding_model.onnx"),
+            &dir.join(classifier),
+            1,
+        )
+    }
+
+    /// Load the three stages from explicit paths, `intra_threads` per session.
+    ///
+    /// Without a prior [`crate::init_ort`], ONNX Runtime is taken from
+    /// `ORT_DYLIB_PATH` (or the system library), and `ort` panics if it is missing.
+    pub fn load_files(
+        melspec: &Path,
+        embedding: &Path,
+        classifier: &Path,
+        intra_threads: usize,
+    ) -> Result<Self> {
+        // Always an explicit thread count: ort's default grabs every core and
         // its spin-wait burned ~2.5 cores FLAT on a 16-thread desktop
-        // (2026-09-08) for a model this small; the Pi (4 cores) needs the cap
-        // even more. Scoring a 2.5 s window stays well under the 200 ms tick.
+        // (2026-09-08) for a model this small.
         let session = |p: &Path| -> Result<Session> {
-            Ok(Session::builder()?
-                .with_intra_threads(2)?
-                .commit_from_file(p)?)
+            Session::builder()?
+                .with_intra_threads(intra_threads)?
+                .commit_from_file(p)
+                .with_context(|| format!("loading {}", p.display()))
         };
         Ok(Self {
             melspec: session(melspec)?,

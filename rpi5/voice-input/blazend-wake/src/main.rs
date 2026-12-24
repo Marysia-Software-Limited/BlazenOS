@@ -1,13 +1,11 @@
 //! `blazend-wake` — wake-word detector.
 //!
 //! Real mode (M3): runs the trained "Hej Jessico / Hey Jessica" openWakeWord
-//! model (`owww::WakeModel`, a 3-stage ONNX pipeline via `ort`) over a rolling
+//! model (`jessica_wake::WakeModel`, a 3-stage ONNX pipeline via `ort`) over a rolling
 //! window of the shared-memory input ring (`audio-ring.shm`) and publishes
 //! `wake.detected` when the score clears the threshold (with a cooldown). The
 //! onnxruntime shared library is loaded dynamically — set `ORT_DYLIB_PATH` (the
 //! venv ships one). With no model / no dylib it falls back to `--mock`.
-
-mod owww;
 
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
@@ -16,9 +14,12 @@ use anyhow::Result;
 use blazend_audioring::RingReader;
 use blazend_ipc::{runtime_dir, Event, EventEnvelope, Publisher};
 use clap::Parser;
-use owww::WakeModel;
+use jessica_wake::WakeModel;
 
 const SR: usize = 16_000;
+/// ONNX Runtime threads per model stage. The Pi has 4 cores for everything, and
+/// scoring a 2.5 s window with two stays well under the 200 ms tick.
+const INTRA_THREADS: usize = 2;
 
 #[derive(Parser, Debug)]
 #[command(name = "blazend-wake", version)]
@@ -87,7 +88,12 @@ async fn mock_loop(publisher: &Publisher, args: &Args) -> Result<()> {
 }
 
 async fn run_real(publisher: &Publisher, args: &Args) -> Result<()> {
-    let mut model = WakeModel::load(&args.melspec, &args.embedding, &args.classifier)?;
+    let mut model = WakeModel::load_files(
+        &args.melspec,
+        &args.embedding,
+        &args.classifier,
+        INTRA_THREADS,
+    )?;
     tracing::info!(
         threshold = args.threshold,
         "wake model loaded; listening on the input ring"
@@ -182,7 +188,12 @@ async fn main() -> Result<()> {
             .iter()
             .map(|b| i16::from_le_bytes(*b))
             .collect();
-        let mut model = WakeModel::load(&args.melspec, &args.embedding, &args.classifier)?;
+        let mut model = WakeModel::load_files(
+            &args.melspec,
+            &args.embedding,
+            &args.classifier,
+            INTRA_THREADS,
+        )?;
         println!("score = {:.4}", model.score(&audio)?);
         return Ok(());
     }

@@ -70,7 +70,8 @@ tool-specific operational notes; when they disagree with this file, the
     is Kotlin + Jetpack Compose. The iOS tree ([`ios/`](ios/)) is Swift +
     SwiftUI. They share business logic via the Rust crates
     [`domains/jessica-core/`](domains/jessica-core/) and
-    [`domains/jessica-ffi/`](domains/jessica-ffi/) — see
+    [`domains/jessica-ffi/`](domains/jessica-ffi/), and the wake-word
+    pipeline via [`domains/jessica-wake/`](domains/jessica-wake/) — see
     [`docs/17-MOBILE-MONOREPO.md`](docs/17-MOBILE-MONOREPO.md). No third
     UI stack enters the mobile core; no business logic gets re-implemented
     in Swift or Kotlin if it can live in Rust.

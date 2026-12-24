@@ -12,6 +12,7 @@ members = [
   "blazend-audiobook",
   "jessica-core",
   "jessica-ffi",
+  "jessica-wake",
 ]
 
 [workspace.package]
@@ -43,14 +44,12 @@ symphonia    = { version = "0.5", default-features = false, features = ["mp3", "
 hound        = "3.5"
 ureq         = "2.10"   # blocking HTTP for streaming shared-library chapters off a mesh media peer
 
-# ML / ONNX (wake + VAD). Added in M2 once the loader stabilises; current
-# `ort 2.0-rc.4` has upstream build issues on some host SDKs. Mock wake
-# in M1 needs no ONNX runtime.
-# ort = { version = "...", default-features = false, features = ["load-dynamic"] }
+# ML / ONNX: `ort` is a dependency of jessica-wake alone (pinned there).
 
 # Internal crates.
 blazend-ipc     = { path = "blazend-ipc" }
 blazend-fabric  = { path = "blazend-fabric" }
+jessica-wake    = { path = "jessica-wake" }
 
 [profile.release]
 opt-level = 3

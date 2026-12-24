@@ -59,10 +59,11 @@ component is a smell — split the component first.
 | Component                  | Lang   | Key dependency        | Notes |
 |----------------------------|--------|------------------------|-------|
 | `blazend-ipc` (library)    | Rust   | `tokio`, `serde_json`  | Shared by every Rust binary. Defines event schema in `events.rs`. |
+| `jessica-wake` (library)   | Rust   | `ort` (ONNX Runtime)   | Wake-word model pipeline + push-style detector. Shared by `blazend-wake` (Pi) and Android (through `jessica-ffi`). |
 | `blazend-audio-in`         | Rust   | `cpal`, `crossbeam`    | Mic capture, ring buffer in shared memory, VAD-feed.   |
 | `blazend-audio-out`        | Rust   | `cpal`, `rodio`        | Speaker playback, ducking, earcons mixer.              |
 | `blazend-player`           | Rust   | `symphonia`, `alsa`, `ureq` | Internet-radio + local-file player. Decodes mp3/aac/flac/ogg/wav into a prebuffered jitter buffer → ALSA (fixes stream stutter; replaces the old ffmpeg path). Spawned by the Python runner (`StreamPlayer`). |
-| `blazend-wake`             | Rust   | `ort` (ONNX Runtime)   | openWakeWord ONNX loop; loads N models in parallel.    |
+| `blazend-wake`             | Rust   | `jessica-wake`         | Wake unit: polls the input ring, scores it with the shared model pipeline, applies the idle/playing thresholds, publishes `wake.detected`. |
 | `blazend-tts`              | Rust   | `piper-rs` or wrapped  | Streaming PCM out, voice swap on language change.      |
 | `blazend-health`           | Rust   | `tokio`, `systemd`     | Watchdog; talks to systemd notify socket.              |
 | `blazend-nlu`              | Rust   | `jessica-core`         | Fast-path intent router: `asr.final` → `nlu.intent` over the **shared** `jessica-core` `IntentRouter` (same crate the iOS/Android apps use via `jessica-ffi`). No Python copy. |
@@ -141,7 +142,8 @@ blazen_os/
 │   ├── blazend-ipc/             # IPC wire / event envelope (lib) — contract
 │   ├── blazend-fabric/          # CRDT sync log (lib + appliance binary) — context
 │   ├── jessica-core/            # intent + routing + memory model — mind
-│   ├── jessica-ffi/             # C ABI + JNI over jessica-core (iOS/Android)
+│   ├── jessica-ffi/             # C ABI + JNI over jessica-core and jessica-wake (iOS/Android)
+│   ├── jessica-wake/            # wake-word pipeline (openWakeWord via `ort`) — voice-input
 │   └── llm-gate/                # Python, git submodule (public llm-gate): gateway, RAG, routing, LLM backends, owner notices
 ├── configs/                     # shared contract + appliance config
 │   ├── _schema/events/          #   authoritative JSON Schemas (shared)
@@ -175,6 +177,19 @@ appliance crates live under `rpi5/<domain>/` but the workspace manifest stays at
 so the build invocations and `rpi5/crates/target/` are unchanged. The root
 `Makefile` orchestrates both workspaces and the venv; `rpi5/Makefile` forwards the
 appliance targets up.
+
+**`jessica-wake`.** The openWakeWord pipeline moved out of `blazend-wake` on
+2026-12-24 so that Android runs the same model code. Shared by both: `WakeModel`
+(melspectrogram → embedding → classifier, max score over the window). The Pi unit
+keeps its own loop (ring polling, wall-clock cooldown, `speaker-busy` threshold,
+near-miss events); Android uses the crate's `Detector` (same 2.5 s window and
+200 ms step, clocked by the pushed audio). ONNX Runtime is never linked: `ort` opens
+it at runtime, from `ORT_DYLIB_PATH` on the Pi and through `init_ort(path)` on
+Android. `ort` 2.0.0-rc.10 needs ONNX Runtime 1.22 or newer; the Android app should
+ship `onnxruntime-android` 1.23.2, because 1.22.0 aborts when the process exits
+normally (seen on the SM-T636B tablet). `jessica-core` stays
+free of `ort`; in `jessica-ffi` it sits behind the cargo feature `wake` (on by
+default, `--no-default-features` removes it).
 
 **Python root libraries.** `domains/` also holds Python packages that the venv
 installs editable (`mesh-registry`, `mesh-llm`, `audiobook-catalog`,

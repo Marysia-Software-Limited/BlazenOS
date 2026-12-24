@@ -21,7 +21,5 @@ anyhow             = { workspace = true }
 tracing            = { workspace = true }
 tracing-subscriber = { workspace = true }
 clap               = { workspace = true }
-# load-dynamic: dlopen the onnxruntime .so at runtime (ORT_DYLIB_PATH) — no
-# build-time download/link; reuses the onnxruntime the Python venv ships.
-ort                = { version = "=2.0.0-rc.10", default-features = false, features = ["load-dynamic", "ndarray"] }
-ndarray            = "0.16"
+# The model pipeline (and its ONNX Runtime binding) is shared with Android.
+jessica-wake       = { workspace = true }

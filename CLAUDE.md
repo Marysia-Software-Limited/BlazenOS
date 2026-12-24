@@ -25,7 +25,7 @@ Whenever the user says "rules changed" or you modify a doc, refresh these.
   Raspberry Pi 5 appliance ([`rpi5/`](rpi5/)), native Android
   ([`android/`](android/)), native iOS ([`ios/`](ios/)), and a shared
   Rust core ([`domains/jessica-core`](domains/jessica-core/),
-  [`domains/jessica-ffi`](domains/jessica-ffi/), [`domains/blazend-ipc`](domains/blazend-ipc/),
+  [`domains/jessica-ffi`](domains/jessica-ffi/), [`domains/jessica-wake`](domains/jessica-wake/), [`domains/blazend-ipc`](domains/blazend-ipc/),
   [`domains/blazend-fabric`](domains/blazend-fabric/)). Pi 5 is **16 GB
   reference**, 8 GB supported secondary; optional Hailo accelerator on
   the LLM path. Fully on-device ML across all three surfaces. SSH on
@@ -39,7 +39,8 @@ Whenever the user says "rules changed" or you modify a doc, refresh these.
   **by capability domain** — a domain is a **portable core library at the
   repo root** plus **per-platform adapters**. The repo root holds
   **`domains/`** (the shared Rust cores common to all three platforms:
-  `blazend-ipc`, `blazend-fabric`, `jessica-core`, `jessica-ffi`; the
+  `blazend-ipc`, `blazend-fabric`, `jessica-core`, `jessica-ffi`,
+  `jessica-wake` (wake-word pipeline, Pi + Android); the
   Python root libraries; and, since 2026-12-23, the **`domains/llm-gate`**
   git submodule — the public **llm-gate** package `llm_gate`: LLM gateway,
   knowledge base (RAG), model routing, Claude spend ledger, LLM backends,
