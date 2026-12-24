@@ -845,7 +845,10 @@ runs a package CLI with blazen's wiring. Generic key reference: llm-gate's
   mounts: [], units: []}` — what `scripts/llm-gate-health` asks for beyond the
   rest of the configuration: the age of the last full index run, free disk, paths
   that must be mounted, systemd user units that must run
-  ([`paul/services.md`](paul/services.md) §3).
+  ([`paul/services.md`](paul/services.md) §3). Since 2026-12-24 also
+  `eval_max_age_d: 30` (the newest model evaluation may be this old).
+- **`llm.yaml gateway.usage_log`** (2026-12-24): `{enabled: false, keep_days: 90}`
+  — llm-gate's optional record of requests, metadata only (no text); off.
 - **Coding models (2026-12-23)** — see
   [`22-KNOWLEDGE-RAG.md`](22-KNOWLEDGE-RAG.md) §4.2:
   - `gateway.code_models: {}` (default: none). Each entry is

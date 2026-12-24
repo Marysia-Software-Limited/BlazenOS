@@ -750,6 +750,31 @@ messages:
   health.notices:
     pl: "powiadomienia"
     en: "notices"
+  health.listen:
+    pl: "adresy, na których słucha brama"
+    en: "the listen addresses"
+  health.files:
+    pl: "uprawnienia plików z sekretami"
+    en: "the permissions of the secret files"
+  health.privacy:
+    pl: "klasy prywatności projektów"
+    en: "the projects' privacy classes"
+  health.loop:
+    pl: "nocna pętla"
+    en: "the nightly loop"
+  # llm-gate's nightly loop (off; llm-gate docs/LOOP.md)
+  loop.live:
+    pl: "Nowy model do kodu wypadł lepiej i już działa."
+    en: "The new coding model did better and is now in use."
+  loop.would_promote:
+    pl: "Nowy model do kodu wypadł lepiej i czeka na twoją decyzję."
+    en: "The new coding model did better and waits for your decision."
+  loop.kept:
+    pl: "Nowy model do kodu nie okazał się lepszy, zostaje dotychczasowy."
+    en: "The new coding model was not found to be better, so the current one stays."
+  loop.failed:
+    pl: "Nocna pętla miała problem. Szczegóły są w raporcie."
+    en: "The nightly loop had a problem. The report has the details."
 
   # -- dispatch: applied-setting confirmations -------------------------------
   settings.volume:

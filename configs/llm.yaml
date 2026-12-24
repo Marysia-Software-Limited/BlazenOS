@@ -184,12 +184,17 @@ gateway:
     # and .ts.net need no entry.
     allow_hosts: []
 
+  usage_log:                    # metadata-only record of requests (no text); off
+    enabled: false
+    keep_days: 90
+
 # What `llm-gate health` (scripts/llm-gate-health) asks for beyond the rest.
 health:
   index_max_age_h: 30           # the last full index run may be this old
   min_free_gb: 20               # free space where the state lives
   mounts: []                    # paths that must be mounted (paul: /data)
   units: []                     # systemd user units that must run
+  eval_max_age_d: 30            # the newest model evaluation may be this old
 
 system_prompt: |
   You are Dżesika (the Polish spelling of "Jessica" — always write your name
