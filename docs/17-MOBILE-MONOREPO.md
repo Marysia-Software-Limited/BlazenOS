@@ -35,6 +35,7 @@ domains/            # repo-root shared-core workspace — portable domain librar
 │   ├── src/lib.rs         #   - SyncLog/Fact re-export, MemoryStore, RoutePlan, IntentRouter
 │   ├── src/intent.rs      #   - Regex intent matcher + YAML parser
 │   ├── src/context.rs     #   - Note/Reminder/MemoryStore (the memory model)
+│   ├── src/reminder_time.rs  # - spoken reminder time → due time + subject (PL + EN)
 │   └── src/routing.rs     #   - Backend/RoutePlan (chat escalation policy)
 ├── jessica-wake/          # Wake-word pipeline (openWakeWord via `ort`) — voice-input, shared with the Pi
 └── jessica-ffi/           # C ABI + JNI bridge over jessica-core and jessica-wake.
@@ -58,8 +59,11 @@ Three artifacts ship to three consumers from the same Rust source:
 | Artifact                       | Consumer                                                   |
 |--------------------------------|------------------------------------------------------------|
 | `JessicaFFI.xcframework`       | `ios/JessicaCore/` Swift Package (`binaryTarget(url:)`)    |
-| `libjessica_ffi.so` (per ABI)  | `android/core/src/main/jniLibs/<abi>/` (`make -C android rust`) |
+| `libjessica_ffi.so` (per ABI)  | `android/app/src/main/jniLibs/<abi>/` (`make -C android native`, arm64-v8a + x86_64) |
 | `rlib`                         | `cargo test --workspace` — keeps unit tests honest         |
+
+`make -C android rust` (cargo-ndk) writes to `android/core/src/main/jniLibs/`, which does
+not reach the APK: `:core` is a plain JVM module. Use `native`.
 
 The Pi 5 appliance does NOT consume `jessica-ffi` directly. The
 appliance workspace at `rpi5/crates/Cargo.toml` path-depends on

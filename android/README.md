@@ -45,7 +45,7 @@ blazen_os/android/
 
 | Concern                              | Lives in                                       |
 |--------------------------------------|------------------------------------------------|
-| Intent router, sync log (CRDT)       | `domains/jessica-core/`                  |
+| Intent router, sync log (CRDT), reminder times | `domains/jessica-core/`        |
 | C ABI + JNI bridge                   | `domains/jessica-ffi/`                          |
 | Shared intent YAML catalogue         | `configs/intents/` (copied into the APK by Gradle) |
 | Product spec (PL+EN, shared with iOS)| `docs/product/`                                |
@@ -100,9 +100,9 @@ only from a visible app. From then on it listens in the background.
 
 | Handled | Commands |
 |---------|----------|
-| on the tablet | time, date, volume, notes (add, list, search, count), your name, language, repeat, help, what she knows, stop, sleep, reminders and alarms (set, list) |
+| on the tablet | time, date, volume, notes (add, list, search, count), your name, language, repeat, help, what she knows, stop, sleep, reminders and alarms (set, list, cancel) |
 | by paul | everything that matches no command, plus general questions |
-| refused: "not on the tablet yet" | radio, music, audiobooks, news, weather, mail, Facebook, intercom, voice recordings, deleting a reminder, device pairing, system power and SSH |
+| refused: "not on the tablet yet" | radio, music, audiobooks, news, weather, mail, Facebook, intercom, voice recordings, device pairing, system power and SSH |
 
 The full table is `ROUTES` in `brain/Commands.kt`; a unit test fails when the
 shared catalogue gains an intent without a route.
@@ -110,9 +110,16 @@ shared catalogue gains an intent without a route.
 ### Reminders
 
 "Przypomnij mi za 10 minut o herbacie", "przypomnij mi jutro o 8 o lekach",
-"ustaw budzik na 7", "obudź mnie o 6:45", "jakie mam przypomnienia". Hours have
-to reach the app as digits ("o 7", not "o siódmej"); if she does not understand
-the time, she asks for it.
+"ustaw budzik na 7", "obudź mnie o 6:45", "jakie mam przypomnienia". Times may be
+digits or words: "o siódmej trzydzieści", "o wpół do ósmej", "za kwadrans ósma",
+"za dwie godziny", "at half past seven". An hour without "rano" or "wieczorem" is
+read on the 24-hour clock ("o ósmej" is 8:00, today or tomorrow). If she does not
+understand the time, she asks for it.
+
+To cancel: "usuń przypomnienie o herbacie", "skasuj budzik o 7", "anuluj budzik",
+"usuń wszystkie przypomnienia" (alarms included), "usuń wszystkie budziki". She says
+what she cancelled. Without a subject she cancels the only reminder there is; when
+several fit she reads them, cancels none and asks for a more precise command.
 
 Reminders are kept on the tablet and re-armed after a reboot. She speaks a due
 reminder once the current conversation is over, at the **alarm** volume (her
@@ -148,6 +155,7 @@ Checked on a Galaxy Tab Active4 Pro (Android 15) over adb:
 
 Not checked yet:
 
+- times in words and cancelling by voice (tested on the JVM and in Rust only);
 - reminders after a real reboot, or when Android has stopped the app;
 - how she sounds, and whether "stop" is heard over her own voice in a room;
 - battery use and Samsung's background limits over a day.

@@ -16,7 +16,8 @@ app/   Compose UI, voice loop, foreground service
  │    └── SpokenWords           wake-word stripping, stop words
  ├── brain/
  │    ├── Commands              catalogue match → local action / paul / not yet
- │    ├── ReminderPhrase        spoken time → date
+ │    ├── ReminderPhrase        spoken time → date, digits only (fallback without the Rust core)
+ │    ├── ReminderMatch         which reminder "o herbacie" means, for cancelling
  │    ├── PaulClient            streaming chat completions from paul's gateway
  │    ├── SentenceSplitter      stream → sentences
  │    └── Phrases               spoken PL/EN strings by conversation language
@@ -24,7 +25,7 @@ app/   Compose UI, voice loop, foreground service
         │ Kotlin
 core/  JessicaCore, JessicaCoreNative (JNI), PureKotlinIntents (fallback)
         │ JNI
-domains/jessica-ffi → jessica-core (intents, notes), jessica-wake (detector)
+domains/jessica-ffi → jessica-core (intents, notes, reminder times), jessica-wake (detector)
 ```
 
 ## Voice loop
@@ -61,12 +62,20 @@ audio user let go. `retry after error … rescued=true|false` counts the retries
 
 ## Reminders
 
-`ReminderPhrase` parses the time, `ReminderStore` keeps `reminders.json`, and
+`JessicaCore.parseReminder` (Rust, `jessica-core/src/reminder_time.rs`) splits the
+utterance into a time and a subject; it gets the local time from the app and returns
+wall-clock time or, for "za 10 minut", elapsed seconds, so Kotlin alone deals with time
+zones. `ReminderPhrase` is the older digits-only parser, used without the library (JVM
+tests); new forms go to Rust. `ReminderStore` keeps `reminders.json`, and
 `DeviceReminders` arms one exact alarm for each. `ReminderReceiver` hands a due
 one to `ReminderService` (type `mediaPlayback`, never the microphone), which waits
 for the conversation to end and speaks. `BootReceiver` re-arms after a reboot or
-an update. The parser and the store are Kotlin only because `jessica-ffi` has no
-reminder calls; they belong in `domains/jessica-core`.
+an update. The store is still Kotlin.
+
+`reminder_delete` narrows the pending reminders by time, then by subject (word stems,
+`ReminderMatch`) or, for "budzik" without a subject, to the alarms. One left: it is
+cancelled together with its exact alarm. Several: she reads them and cancels none,
+unless "wszystkie" was said.
 
 ## Why two modules
 
