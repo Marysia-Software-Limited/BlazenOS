@@ -9,7 +9,7 @@ description = "C ABI + JNI bridge that exposes jessica-core and jessica-wake to 
 
 # Three crate types so the same source ships to three consumers:
 #   - staticlib → linked into JessicaFFI.xcframework (iOS device + simulator)
-#   - cdylib    → libjessica_ffi.so under android/core/src/main/jniLibs/<abi>/
+#   - cdylib    → libjessica_ffi.so under android/app/src/main/jniLibs/<abi>/
 #   - rlib      → keeps `cargo test --workspace` happy
 [lib]
 name = "jessica_ffi"

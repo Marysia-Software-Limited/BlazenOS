@@ -48,6 +48,13 @@ object JessicaCoreNative {
     /** `jessica_ffi_recall_notes` — JSON array of notes (empty query → all), or null. */
     external fun nativeRecallNotes(handle: Long, query: String): String?
 
+    /**
+     * `jessica_ffi_parse_reminder` — the due time and the remaining words of a spoken
+     * reminder as JSON (see [ReminderTime]), or null when no time is recognised.
+     * `now` is local time as `YYYY-MM-DDTHH:MM:SS`, without an offset.
+     */
+    external fun nativeParseReminder(utterance: String, now: String): String?
+
     // --- Wake word (`jessica-ffi` cargo feature `wake`, on by default) ---
 
     /**

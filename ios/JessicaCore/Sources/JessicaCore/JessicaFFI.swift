@@ -51,6 +51,11 @@ enum JessicaFFI {
     /// `jessica_ffi_recall_notes` — JSON array of notes (empty query → all), or nil (M1).
     static func recallNotes(_ handle: OpaquePointer?, query: String) -> String? { nil }
 
+    /// `jessica_ffi_parse_reminder` — the due time and the remaining words of a spoken
+    /// reminder as JSON, or nil when no time is recognised (M1). `now` is local time as
+    /// `YYYY-MM-DDTHH:MM:SS`, without an offset.
+    static func parseReminder(_ utterance: String, now: String) -> String? { nil }
+
     // MARK: Wake word — declared to keep the FFI contract three-way; not wired to audio.
     // The C declarations are visible when JESSICA_FFI_WAKE is defined.
 

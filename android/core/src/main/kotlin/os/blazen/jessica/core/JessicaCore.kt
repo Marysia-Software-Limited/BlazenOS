@@ -1,5 +1,6 @@
 package os.blazen.jessica.core
 
+import java.time.ZonedDateTime
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 
@@ -61,6 +62,18 @@ class JessicaCore private constructor(private val handle: Long) {
         }
         return synchronized(fallbackNotes) { fallbackNotes.filter { it.text.contains(query, ignoreCase = true) } }
     }
+
+    /**
+     * The due time and the remaining words of a spoken reminder; null when no time is
+     * recognised. Rust only: without the library ([isNative] is false) the app has its own
+     * parser, which knows digits but no words.
+     */
+    fun parseReminder(utterance: String, now: ZonedDateTime): ReminderTime? =
+        if (isNative) {
+            JessicaCoreNative.nativeParseReminder(utterance, ReminderTime.wireNow(now))?.let(ReminderTime::parse)
+        } else {
+            null
+        }
 
     /** Release the underlying handle. Do not use the instance afterwards. */
     fun close() {

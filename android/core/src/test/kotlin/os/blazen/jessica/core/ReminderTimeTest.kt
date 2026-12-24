@@ -1,0 +1,36 @@
+package os.blazen.jessica.core
+
+import java.time.ZonedDateTime
+import kotlin.test.Test
+import kotlin.test.assertEquals
+
+/** The JSON literals are those of the Rust test `parse_reminder_returns_json_or_null`. */
+class ReminderTimeTest {
+
+    private val now = ZonedDateTime.parse("2026-12-24T14:05:20+01:00[Europe/Warsaw]")
+
+    @Test
+    fun `elapsed time and wall-clock time`() {
+        val tea = ReminderTime.parse("""{"due":"2026-12-24T14:15:20","delay_s":600,"text":"o herbacie"}""")
+        assertEquals("o herbacie", tea.text)
+        assertEquals(now.plusMinutes(10), tea.dueFrom(now))
+
+        val alarm = ReminderTime.parse("""{"due":"2026-12-25T07:00:00","delay_s":null,"text":""}""")
+        assertEquals("2026-12-25T07:00+01:00[Europe/Warsaw]", alarm.dueFrom(now).toString())
+    }
+
+    @Test
+    fun `clocks change overnight`() {
+        val before = ZonedDateTime.parse("2027-03-27T20:00:00+01:00[Europe/Warsaw]")
+        val alarm = ReminderTime(due = "2027-03-28T08:00:00", text = "")
+        assertEquals("2027-03-28T08:00+02:00[Europe/Warsaw]", alarm.dueFrom(before).toString())
+        val delayed = ReminderTime(due = "2027-03-28T04:00:00", delaySeconds = 8 * 3600, text = "")
+        assertEquals("2027-03-28T05:00+02:00[Europe/Warsaw]", delayed.dueFrom(before).toString())
+    }
+
+    @Test
+    fun `now is sent with seconds and without an offset`() {
+        assertEquals("2026-12-24T14:05:20", ReminderTime.wireNow(now))
+        assertEquals("2026-12-24T14:05:00", ReminderTime.wireNow(now.withSecond(0)))
+    }
+}

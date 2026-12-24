@@ -331,6 +331,42 @@ pub unsafe extern "C" fn jessica_ffi_recall_notes(
 }
 
 // ---------------------------------------------------------------------------
+// Reminder times
+// ---------------------------------------------------------------------------
+
+/// Split a spoken reminder into its due time and the remaining words, Polish or
+/// English, in digits or words.
+///
+/// `now` is the caller's local time as `YYYY-MM-DDTHH:MM:SS`, without an offset: the
+/// core has no clock and no time zones. Returns NULL when no time is recognised, when
+/// "today" was said and the time has passed, or on bad input. Otherwise returns a
+/// heap-allocated NUL-terminated JSON string the caller owns and must free via
+/// [`jessica_ffi_free_string`]:
+/// ```json
+/// {"due": "2026-12-24T14:15:20", "delay_s": 600, "text": "o herbacie"}
+/// ```
+/// `due` is local wall-clock time. `delay_s` is null unless elapsed time was asked
+/// for ("in 10 minutes"); then add it to now instead of using `due`, which is an hour
+/// off when the clocks change in between.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn jessica_ffi_parse_reminder(
+    utterance_ptr: *const u8,
+    utterance_len: usize,
+    now_ptr: *const u8,
+    now_len: usize,
+) -> *mut c_char {
+    let result = catch_unwind(|| {
+        let utterance = utf8(unsafe { read_slice(utterance_ptr, utterance_len)? })?;
+        let now = utf8(unsafe { read_slice(now_ptr, now_len)? })?;
+        let now = now.parse().map_err(|()| JESSICA_ERR_BAD_INPUT)?;
+        jessica_core::parse_reminder(utterance, now)
+            .map(|request| serde_json::to_string(&request).map_err(|_| JESSICA_ERR_BAD_INPUT))
+            .transpose()
+    });
+    json_or_null(result.unwrap_or(Err(JESSICA_ERR_PANIC)))
+}
+
+// ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------
 
@@ -498,6 +534,43 @@ intents:
             );
 
             jessica_ffi_free(h);
+        }
+    }
+
+    #[test]
+    fn parse_reminder_returns_json_or_null() {
+        let parse = |utterance: &str, now: &str| unsafe {
+            let ptr = jessica_ffi_parse_reminder(
+                utterance.as_ptr(),
+                utterance.len(),
+                now.as_ptr(),
+                now.len(),
+            );
+            if ptr.is_null() {
+                return None;
+            }
+            let json = CStr::from_ptr(ptr).to_str().unwrap().to_owned();
+            jessica_ffi_free_string(ptr);
+            Some(json)
+        };
+        let now = "2026-12-24T14:05:20";
+        // The literal is also what the Kotlin side is tested against.
+        assert_eq!(
+            parse("za dziesięć minut o herbacie", now).as_deref(),
+            Some(r#"{"due":"2026-12-24T14:15:20","delay_s":600,"text":"o herbacie"}"#)
+        );
+        assert_eq!(
+            parse("jutro o siódmej", now).as_deref(),
+            Some(r#"{"due":"2026-12-25T07:00:00","delay_s":null,"text":""}"#)
+        );
+        assert_eq!(parse("o herbacie", now), None);
+        assert_eq!(parse("o siódmej", "wczoraj"), None);
+        unsafe {
+            let bad = [0xffu8];
+            assert!(jessica_ffi_parse_reminder(bad.as_ptr(), 1, now.as_ptr(), now.len()).is_null());
+            assert!(
+                jessica_ffi_parse_reminder(std::ptr::null(), 5, now.as_ptr(), now.len()).is_null()
+            );
         }
     }
 

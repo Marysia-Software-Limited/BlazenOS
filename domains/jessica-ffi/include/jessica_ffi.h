@@ -204,6 +204,27 @@ char *jessica_ffi_recall_notes(struct JessicaHandle *handle,
                                const uint8_t *query_ptr,
                                uintptr_t query_len);
 
+/**
+ * Split a spoken reminder into its due time and the remaining words, Polish or
+ * English, in digits or words.
+ *
+ * `now` is the caller's local time as `YYYY-MM-DDTHH:MM:SS`, without an offset: the
+ * core has no clock and no time zones. Returns NULL when no time is recognised, when
+ * "today" was said and the time has passed, or on bad input. Otherwise returns a
+ * heap-allocated NUL-terminated JSON string the caller owns and must free via
+ * [`jessica_ffi_free_string`]:
+ * ```json
+ * {"due": "2026-12-24T14:15:20", "delay_s": 600, "text": "o herbacie"}
+ * ```
+ * `due` is local wall-clock time. `delay_s` is null unless elapsed time was asked
+ * for ("in 10 minutes"); then add it to now instead of using `due`, which is an hour
+ * off when the clocks change in between.
+ */
+char *jessica_ffi_parse_reminder(const uint8_t *utterance_ptr,
+                                 uintptr_t utterance_len,
+                                 const uint8_t *now_ptr,
+                                 uintptr_t now_len);
+
 #if defined(JESSICA_FFI_WAKE)
 /**
  * Create a detector for mono 16 kHz audio.
