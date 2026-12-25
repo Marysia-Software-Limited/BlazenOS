@@ -407,6 +407,53 @@ def test_cancel_all_reminders_is_told_from_cancel_one():
         assert params["text"].strip() in {"o herbacie", "about tea"}
 
 
+def _routed(q: str, lang: str) -> tuple[str, dict[str, str]]:
+    from blazend.domains.ai_orchestrator.adapters.rpi5.assistant.command_index import IntentMatcher
+    hit = IntentMatcher(yaml.safe_load(INTENTS.read_text(encoding="utf-8"))["intents"]).match(q, lang)
+    assert hit is not None, q
+    return hit
+
+
+@pytest.mark.parametrize(("q", "lang", "every"), [
+    ("usuń moje przypomnienia", "pl", False),
+    ("skasuj moje alarmy", "pl", False),
+    ("usuń wszystkie moje przypomnienia", "pl", True),
+    ("skasuj wszystkie moje alarmy", "pl", True),
+    ("delete my reminders", "en", False),
+    ("cancel all my alarms", "en", True),
+    ("delete all of my reminders", "en", True),
+])
+def test_cancelling_my_reminders_does_not_list_them(q, lang, every):
+    name, params = _routed(q, lang)
+    assert name == "reminder_delete" and bool(params.get("all")) is every
+
+
+@pytest.mark.parametrize(("q", "lang"), [
+    ("przypomnij mi za 10 minut odwołaj alarm", "pl"),
+    ("przypomnij mi, odwołaj alarm o ósmej", "pl"),
+    ("Przypomnij: odwołaj alarm o ósmej", "pl"),
+    ("przypomnij mi jutro o 8 skasuj moje alarmy", "pl"),
+    ("remind me at 8 to cancel the alarm", "en"),
+    ("remind me, cancel my alarms at 8", "en"),
+])
+def test_a_reminder_to_cancel_something_cancels_nothing(q, lang):
+    assert _routed(q, lang)[0] == "add_reminder"
+
+
+@pytest.mark.parametrize(("q", "lang"), [
+    ("moje przypomnienia", "pl"),
+    ("Dżesika, moje alarmy", "pl"),
+    ("jakie są moje przypomnienia", "pl"),
+    ("pokaż mi wszystkie moje przypomnienia", "pl"),
+    ("Przeczytaj moje przypomnienia.", "pl"),
+    ("my reminders", "en"),
+    ("what are my alarms", "en"),
+    ("read me all of my reminders", "en"),
+])
+def test_asking_for_my_reminders_lists_them(q, lang):
+    assert _routed(q, lang)[0] == "list_reminders"
+
+
 @pytest.mark.parametrize("q", ["wake me up at 7am", "cancel the alarm", "delete reminder at 3pm"])
 def test_english_alarm_commands(q):
     assert (_matches("add_reminder", q, "en") or _matches("reminder_delete", q, "en"))
