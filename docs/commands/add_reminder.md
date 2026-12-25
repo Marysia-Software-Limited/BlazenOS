@@ -1,15 +1,15 @@
 # Komenda: `add_reminder`
 
-> Akcja: `tool_call`.
+> Ustawia przypomnienie, budzik lub wydarzenie. Czas cyframi albo słowami: „o siódmej trzydzieści”, „za kwadrans ósma”, „jutro wieczorem o 8”, „o 11 w nocy”, „za 3 dni o 8”, „w piątek o 9”, „za dziesięć minut”. Bez „rano”/„wieczorem” godzina jest na zegarze 24-godzinnym (najbliższa). Bez czasu pyta „Na kiedy?”. „Przypomnij mi o ósmej odwołaj alarm” to też przypomnienie.
 
 ## Wyzwalacze (PL — runtime)
 
-- „?:przypomnij?: mi?|?:ustaw ?:alarm|dodaj ?:wydarzenies+P<text>.+”
+- „?:przypomnij?: mi?|?:ustaw ?:alarm|dodaj ?:wydarzenie[s,.:…]+P<text>.+”
 - „P<text>obudźs+mnies+.+”
 
 ## Triggers (EN — asset, wyłączony w runtime)
 
-- "?:remind me??:alarm|add ?:an? ??:events+P<text>.+"
+- "?:remind me??:alarm|add ?:an? ??:event[s,.:…]+P<text>.+"
 - "P<text>wakes+me?:s+up?s+.+"
 
 ## Parametry

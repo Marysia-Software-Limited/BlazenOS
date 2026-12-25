@@ -1,6 +1,6 @@
 # Komenda: `reminder_delete`
 
-> Akcja: `tool_call`.
+> Kasuje alarm lub przypomnienie: po godzinie („o 7”, „jutro o ósmej”), po temacie („o herbacie”, odmiana bez znaczenia), wszystkie („usuń wszystkie moje przypomnienia”), a bez tematu i godziny najbliższe. Gdy pasuje kilka, czyta je i nie kasuje żadnego; gdy temat do niczego nie pasuje, mówi to i też nic nie kasuje.
 
 ## Wyzwalacze (PL — runtime)
 

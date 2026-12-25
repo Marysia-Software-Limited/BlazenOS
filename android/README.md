@@ -45,7 +45,7 @@ blazen_os/android/
 
 | Concern                              | Lives in                                       |
 |--------------------------------------|------------------------------------------------|
-| Intent router, sync log (CRDT), reminder times | `domains/jessica-core/`        |
+| Intent router, sync log (CRDT), reminder times and subjects | `domains/jessica-core/` |
 | C ABI + JNI bridge                   | `domains/jessica-ffi/`                          |
 | Shared intent YAML catalogue         | `configs/intents/` (copied into the APK by Gradle) |
 | Product spec (PL+EN, shared with iOS)| `docs/product/`                                |
@@ -113,12 +113,13 @@ shared catalogue gains an intent without a route.
 "Przypomnij mi za 10 minut o herbacie", "przypomnij mi jutro o 8 o lekach",
 "ustaw budzik na 7", "obudź mnie o 6:45", "jakie mam przypomnienia". Times may be
 digits or words: "o siódmej trzydzieści", "o wpół do ósmej", "za kwadrans ósma",
-"za dwie godziny", "at half past seven". An hour without "rano" or "wieczorem" is
+"za dwie godziny", "at half past seven", "jutro wieczorem o 8", "o 11 w nocy",
+"za 3 dni o 8", "w piątek o 9". An hour without "rano" or "wieczorem" is
 read on the 24-hour clock ("o ósmej" is 8:00, today or tomorrow). If she does not
 understand the time, she asks for it.
 
 To cancel: "usuń przypomnienie o herbacie", "skasuj budzik o 7", "anuluj budzik",
-"usuń wszystkie przypomnienia" (alarms included), "usuń wszystkie budziki". She says
+"usuń wszystkie [moje] przypomnienia" (alarms included), "usuń wszystkie budziki". She says
 what she cancelled. Without a subject she cancels the only reminder there is; when
 several fit she reads them, cancels none and asks for a more precise command.
 

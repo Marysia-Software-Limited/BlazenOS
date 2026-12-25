@@ -537,7 +537,10 @@ HAT button delimits its own held window as a push-to-talk fallback.
 Polish words), "jakie alarmy/budziki/przypomnienia" to list, and "skasuj/usuń/
 odwołaj/anuluj/wyłącz alarm [o 6:30]" to cancel by time or the next upcoming one
 (`context.delete_reminder` → `MemoryStore.cancel_reminders`); "usuń wszystkie
-przypomnienia" cancels all of them. Firing is atomic
+[moje] przypomnienia" cancels all of them. Since 2026-12-25 times may be words ("o
+siódmej trzydzieści", "w piątek o 9") and "usuń przypomnienie o herbacie" cancels by
+subject; when several fit she reads them and cancels none
+(`reminder.delete_which`, `reminder.delete_no_match` in `phrases.yaml`). Firing is atomic
 (a restart can't double-ring; a Pi off past the due time rings once, late). A
 reminder due while a stream owns the Jabra stops the stream first — a budzik
 outranks the radio.

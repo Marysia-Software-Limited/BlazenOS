@@ -10,7 +10,7 @@ Komend: **104**.
 
 | Komenda | Opis |
 |---|---|
-| [`add_reminder`](add_reminder.md) | Akcja: `tool_call`. |
+| [`add_reminder`](add_reminder.md) | Ustawia przypomnienie, budzik lub wydarzenie. |
 | [`ai_query`](ai_query.md) | Jedyne wejście do rozmowy z LLM (zamknięta lista komend). |
 | [`apply_change`](apply_change.md) | Akcja: `confirm_loud`. |
 | [`audiobook_play`](audiobook_play.md) | Akcja: `tool_call`. |
@@ -87,7 +87,7 @@ Komend: **104**.
 | [`remember_note`](remember_note.md) | Akcja: `tool_call`. |
 | [`remember_note`](remember_note.md) | Zapisuje notatkę (tekst + audio wypowiedzi, gdy klip jest świeży). |
 | [`reminder_create`](reminder_create.md) | Akcja: `tool_call`. |
-| [`reminder_delete`](reminder_delete.md) | Akcja: `tool_call`. |
+| [`reminder_delete`](reminder_delete.md) | Kasuje alarm lub przypomnienie: po godzinie („o 7”, „jutro o ósmej”), po temacie („o herbacie”, odmiana bez znaczenia), wszystkie („usuń wszystkie moje przypomnienia”), a bez tematu i godziny najbliższe. |
 | [`reminders`](reminders.md) | Ustawia i wylicza przypomnienia. |
 | [`repeat_last`](repeat_last.md) | Powtarza ostatnią odpowiedź. |
 | [`set_name`](set_name.md) | Akcja: `tool_call`. |

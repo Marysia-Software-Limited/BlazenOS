@@ -17,7 +17,7 @@ app/   Compose UI, voice loop, foreground service
  ├── brain/
  │    ├── Commands              catalogue match → local action / paul / not yet
  │    ├── ReminderPhrase        spoken time → date, digits only (fallback without the Rust core)
- │    ├── ReminderMatch         which reminder "o herbacie" means, for cancelling
+ │    ├── ReminderMatch         which reminder "o herbacie" means, for cancelling (stems from Rust)
  │    ├── PaulClient            streaming chat completions from paul's gateway
  │    ├── SentenceSplitter      stream → sentences
  │    └── Phrases               spoken PL/EN strings by conversation language
@@ -72,8 +72,9 @@ one to `ReminderService` (type `mediaPlayback`, never the microphone), which wai
 for the conversation to end and speaks. `BootReceiver` re-arms after a reboot or
 an update. The store is still Kotlin.
 
-`reminder_delete` narrows the pending reminders by time, then by subject (word stems,
-`ReminderMatch`) or, for "budzik" without a subject, to the alarms. One left: it is
+`reminder_delete` narrows the pending reminders by time, then by subject (word stems of
+`JessicaCore.reminderKeys`, the same as on paul; `ReminderMatch` has its own only for builds
+without the library) or, for "budzik" without a subject, to the alarms. One left: it is
 cancelled together with its exact alarm. Several: she reads them and cancels none,
 unless "wszystkie" was said.
 
