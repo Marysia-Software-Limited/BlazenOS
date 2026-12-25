@@ -37,13 +37,45 @@ turns:
       assistant_says_any: ["Cancelled", "06:30"]
       assistant_language: en
 
+  # Times in words, cancelling by subject (2026-12-25).
+  - user: "remind me tomorrow at half past seven about the pills"
+    expect:
+      assistant_says_contains: "07:30: the pills"
+      assistant_language: en
+
+  - user: "remind me tomorrow evening at eight about the tea"
+    expect:
+      assistant_says_contains: "20:00: the tea"
+      assistant_language: en
+
+  - user: "delete the reminder about the tea"
+    expect:
+      assistant_says_contains: "Cancelled: 20:00 — the tea"
+      assistant_language: en
+
+  - user: "delete the reminder about the pool"
+    expect:
+      assistant_says_contains: "I haven't cancelled anything"
+      assistant_language: en
+
+  - user: "remind me the day after tomorrow at eight in the evening about the pills"
+    expect:
+      assistant_says_contains: "20:00: the pills"
+      assistant_language: en
+
+  # Three fit, "take my pills" too: she reads them and cancels none.
+  - user: "delete the reminder about the pills"
+    expect:
+      assistant_says_contains: "Several reminders match"
+      assistant_language: en
+
   # Cancel everything at once (2026-12-24).
   - user: "remind me in an hour about the laundry"
     expect:
       assistant_says_contains: "laundry"
       assistant_language: en
 
-  - user: "delete all reminders"
+  - user: "delete all my reminders"
     expect:
       assistant_says_any: ["Cancelled"]
       assistant_language: en
