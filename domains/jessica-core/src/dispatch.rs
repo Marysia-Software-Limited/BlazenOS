@@ -79,7 +79,10 @@ pub fn dispatch(intent: &str, params: &HashMap<String, String>) -> Dispatch {
         )),
         "radio_stop" => Dispatch::Tool(ToolCall::new("radio.stop", json!({}))),
         "list_notes" => Dispatch::Tool(ToolCall::new("context.recall", json!({}))),
-        "list_reminders" => Dispatch::Tool(ToolCall::new("context.recall_reminders", json!({}))),
+        "list_reminders" => {
+            let args = arg("day").map_or_else(|| json!({}), |day| json!({ "day": day }));
+            Dispatch::Tool(ToolCall::new("context.recall_reminders", args))
+        }
         _ => Dispatch::None,
     }
 }
@@ -138,6 +141,13 @@ mod tests {
         assert_eq!(
             dispatch("list_reminders", &params(&[])),
             Dispatch::Tool(ToolCall::new("context.recall_reminders", json!({})))
+        );
+        assert_eq!(
+            dispatch("list_reminders", &params(&[("day", "2026-12-25")])),
+            Dispatch::Tool(ToolCall::new(
+                "context.recall_reminders",
+                json!({"day": "2026-12-25"})
+            ))
         );
     }
 

@@ -9,7 +9,8 @@
 //! the LLM `brain`.
 //!
 //! For `add_reminder` and `reminder_delete` the params also carry what the shared
-//! core made of the words: `due`, `delay_s`, `subject` and `keys` (see [`enrich`]).
+//! core made of the words: `due`, `delay_s`, `day`, `subject` and `keys`; for
+//! `list_reminders` only `day` (see [`enrich`]).
 //!
 //! This is the **appliance's consumer of the shared Rust core**: the exact
 //! same `IntentRouter` that powers the iOS/Android apps via `jessica-ffi`.
@@ -21,7 +22,9 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use blazend_ipc::{runtime_dir, Event, EventEnvelope, Publisher, Subscriber};
 use clap::Parser;
-use jessica_core::{parse_reminder, reminder_keys, IntentRouter, LocalDateTime};
+use jessica_core::{
+    parse_reminder, parse_reminder_day, reminder_keys, IntentRouter, LocalDateTime,
+};
 
 #[derive(Parser, Debug)]
 #[command(name = "blazend-nlu", version)]
@@ -58,7 +61,7 @@ fn route(
 ) -> Option<Event> {
     let mut m = router.match_intent(text, language)?;
     if let Some(now) = now {
-        enrich(&m.name, &mut m.params, now);
+        enrich(&m.name, &mut m.params, text, now);
     }
     Some(Event::NluIntent {
         intent: m.name,
@@ -75,12 +78,22 @@ fn route(
 ///
 /// * `due` — local `YYYY-MM-DDTHH:MM:SS`; absent when no time was recognised,
 /// * `delay_s` — elapsed seconds ("za 10 minut"); wins over `due`,
+/// * `day` — `YYYY-MM-DD`: a day without an hour, to cancel or list what is due on it; then
+///   there is no `due`. Not for `add_reminder`: she asks for the hour,
 /// * `subject` — the words that are not the time,
 /// * `keys` — word stems of the subject, separated by spaces. Always set, so that its
 ///   absence tells the orchestrator that nobody has parsed the text.
 ///
 /// "wszystkie alarmy i przypomnienia" means both, so there the captured `kind` is dropped.
-fn enrich(intent: &str, params: &mut HashMap<String, String>, now: LocalDateTime) {
+///
+/// `list_reminders` captures no text, so its `day` comes from the whole `utterance`.
+fn enrich(intent: &str, params: &mut HashMap<String, String>, utterance: &str, now: LocalDateTime) {
+    if intent == "list_reminders" {
+        if let Some(named) = parse_reminder_day(utterance, now) {
+            params.insert("day".into(), named.day);
+        }
+        return;
+    }
     if !matches!(intent, "add_reminder" | "reminder_delete") {
         return;
     }
@@ -91,6 +104,15 @@ fn enrich(intent: &str, params: &mut HashMap<String, String>, now: LocalDateTime
             text = rest;
             params.remove("kind");
         }
+    }
+    let day = (intent == "reminder_delete")
+        .then(|| parse_reminder_day(text, now))
+        .flatten();
+    if let Some(named) = day {
+        params.insert("day".into(), named.day);
+        params.insert("keys".into(), reminder_keys(&named.text).join(" "));
+        params.insert("subject".into(), named.text);
+        return;
     }
     let subject = match parse_reminder(text, now) {
         Some(request) => {
@@ -361,13 +383,61 @@ intents:
     }
 
     #[test]
+    fn a_day_without_an_hour_is_for_cancelling() {
+        check(
+            "pl",
+            "usuń przypomnienie na 31 grudnia",
+            &[("day", "2026-12-31"), ("keys", ""), ("subject", "")],
+        );
+        check(
+            "pl",
+            "usuń wszystkie przypomnienia na jutro o lekach",
+            &[
+                ("all", "wszystkie"),
+                ("day", "2026-12-25"),
+                ("keys", "lek"),
+                ("subject", "o lekach"),
+            ],
+        );
+        check(
+            "en",
+            "delete the alarm on Friday",
+            &[("day", "2026-12-25"), ("keys", ""), ("subject", "")],
+        );
+        // Not for adding: she asks for the hour.
+        check(
+            "pl",
+            "przypomnij mi jutro o lekach",
+            &[("keys", "jutr lek"), ("subject", "jutro o lekach")],
+        );
+    }
+
+    #[test]
+    fn a_list_may_be_of_one_day() {
+        let day = |text: &str| {
+            let mut params = HashMap::new();
+            enrich("list_reminders", &mut params, text, noon().unwrap());
+            (params.remove("day"), params.len())
+        };
+        assert_eq!(
+            day("jakie mam przypomnienia na jutro"),
+            (Some("2026-12-25".into()), 0)
+        );
+        assert_eq!(
+            day("what reminders do I have on Friday"),
+            (Some("2026-12-25".into()), 0)
+        );
+        assert_eq!(day("jakie mam przypomnienia"), (None, 0));
+    }
+
+    #[test]
     fn a_second_kind_drops_the_first() {
         let kind = |text: &str| {
             let mut params: HashMap<String, String> =
                 [("all", "wszystkie"), ("kind", "alarm"), ("text", text)]
                     .map(|(k, v)| (k.to_string(), v.to_string()))
                     .into();
-            enrich("reminder_delete", &mut params, noon().unwrap());
+            enrich("reminder_delete", &mut params, "", noon().unwrap());
             params.remove("kind")
         };
         assert_eq!(kind(""), Some("alarm".into()));
@@ -721,6 +791,24 @@ intents:
                 "pl",
                 "2027-01-01T09:00:00",
                 "o lekach",
+            ),
+            (
+                "przypomnij mi w przyszłym tygodniu w piątek o 9 o lekach",
+                "pl",
+                "2027-01-01T09:00:00",
+                "o lekach",
+            ),
+            (
+                "przypomnij mi pierwszego o 9 zapłacić czynsz",
+                "pl",
+                "2027-01-01T09:00:00",
+                "zapłacić czynsz",
+            ),
+            (
+                "remind me next week on Friday at nine about the pills",
+                "en",
+                "2027-01-01T09:00:00",
+                "about the pills",
             ),
             (
                 "remind me on December 31st at nine about the pills",
