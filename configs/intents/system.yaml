@@ -905,10 +905,11 @@ intents:
       pl:
         # "obudź mnie o 7" — the whole phrase stays in <text>: the alarm hint
         # (obudź) classifies it, the tool strips the verb, parse_when the time.
-        - "(?:przypomnij(?: mi)?|(?:ustaw|nastaw) (?:alarm|budzik)|dodaj (?:wydarzenie|spotkanie))[\\s,.:…]+(?P<text>.+)"
+        # <kind> tells an alarm or an event from a reminder: the word is not in <text>.
+        - "(?:przypomnij(?: mi)?|(?:ustaw|nastaw|dodaj) (?P<kind>alarm|budzik|wydarzenie|spotkanie))[\\s,.:…]+(?P<text>.+)"
         - "(?P<text>obud(ź|z)\\s+mnie\\s+.+)"
       en:
-        - "(?:remind me|set (?:an? )?(?:alarm|timer|reminder)|add (?:an? )?(?:event|meeting))[\\s,.:…]+(?P<text>.+)"
+        - "(?:remind me|(?:set|add) (?:an? )?(?P<kind>alarm|timer|reminder|event|meeting))[\\s,.:…]+(?P<text>.+)"
         - "(?P<text>wake\\s+me(?:\\s+up)?\\s+.+)"
     action: tool_call
     tool: context.add_reminder

@@ -62,7 +62,7 @@ pub fn dispatch(intent: &str, params: &HashMap<String, String>) -> Dispatch {
         "add_reminder" => {
             let mut args = json!({ "text": arg("text").unwrap_or_default() });
             // What the NLU made of the text; see `parse_reminder`.
-            for key in ["due", "delay_s", "subject", "keys"] {
+            for key in ["due", "delay_s", "subject", "keys", "kind"] {
                 if let Some(value) = arg(key) {
                     args[key] = value.into();
                 }
@@ -166,13 +166,14 @@ mod tests {
             ("due", "2026-12-25T08:00:00"),
             ("subject", "o leku"),
             ("keys", "lek"),
+            ("kind", "alarm"),
         ];
         assert_eq!(
             dispatch("add_reminder", &params(&parsed)),
             Dispatch::Tool(ToolCall::new(
                 "context.add_reminder",
                 json!({"text": "o ósmej o leku", "due": "2026-12-25T08:00:00",
-                       "subject": "o leku", "keys": "lek"})
+                       "subject": "o leku", "keys": "lek", "kind": "alarm"})
             ))
         );
     }

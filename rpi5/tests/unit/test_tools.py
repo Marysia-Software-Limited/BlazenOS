@@ -8,6 +8,8 @@ from __future__ import annotations
 
 from typing import Any
 
+import pytest
+
 from blazend.domains.ai_orchestrator.adapters.rpi5.assistant.weather import WeatherClient
 from blazend.domains.ai_orchestrator.adapters.rpi5.tool_server import ToolService
 from blazend.domains.ai_orchestrator.adapters.rpi5.tools import Tools
@@ -137,6 +139,21 @@ def test_run_routes_memory_writes() -> None:
     t.run("context.set_name", {"name": "Ala"}, "pl")
     assert mem.added == ["oddać książkę"]
     assert mem.profile["name"] == "Ala"
+
+
+@pytest.mark.parametrize(("kind", "category", "word"), [
+    ("alarm", "alarm", "budzik"), ("budzik", "alarm", "budzik"),
+    ("spotkanie", "event", ""), ("", "reminder", ""),
+])
+def test_the_triggers_own_word_gives_the_category(tmp_path, kind, category, word) -> None:
+    """"ustaw alarm za 10 minut": the trigger keeps "alarm" out of the text, so it
+    arrives as ``kind`` (2026-12-25: such an alarm was stored as a plain reminder)."""
+    from blazend.domains.context.adapters.rpi5.memory import MemoryStore
+    t = _tools(openai=_FakeOpenAi(available=False), news=_FakeNews())
+    t.memory = MemoryStore(tmp_path / "m.json")
+    res = t.run("context.add_reminder", {"text": "za 10 minut", "kind": kind}, "pl")
+    assert res.ok and res.payload.get("category") == category
+    assert word in res.text
 
 
 class _RecMemory(_FakeMemory):

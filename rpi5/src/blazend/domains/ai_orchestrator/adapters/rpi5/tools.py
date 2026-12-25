@@ -243,7 +243,8 @@ class Tools:
         if tool == "context.set_name":
             return self.set_name(str(args.get("name", "")), lang)
         if tool == "context.add_reminder":
-            return self.add_reminder(str(args.get("text", "")), lang, spoken=SpokenReminder.of(args))
+            return self.add_reminder(str(args.get("text", "")), lang, spoken=SpokenReminder.of(args),
+                                     kind=str(args.get("kind") or ""))
         if tool == "context.delete_reminder":
             return self.delete_reminder(str(args.get("text", "")), lang, every=bool(args.get("all")),
                                         spoken=SpokenReminder.of(args))
@@ -453,18 +454,21 @@ class Tools:
             "profile", {"name": name},
         )
 
-    def add_reminder(self, text: str, lang: str, *, spoken: SpokenReminder | None = None) -> ToolResult:
+    def add_reminder(self, text: str, lang: str, *, spoken: SpokenReminder | None = None,
+                     kind: str = "") -> ToolResult:
         """Store a spoken reminder ("o spotkaniu o 15:00").
 
         The time and the task come from ``spoken``. Without it this mirrors the
         engine's `_remind`: `parse_when` for the time, then the time + filler
-        stripped to leave the task. Hint regexes give the category.
+        stripped to leave the task. Hint regexes give the category, from the text
+        and from ``kind`` (the trigger's own word: "ustaw alarm …" keeps it out of
+        the text).
         """
         now = datetime.now()
         when = spoken.when(now) if spoken else parse_when(text, now)
         category = (
-            "alarm" if _ALARM_HINT.search(text)
-            else "event" if _EVENT_HINT.search(text)
+            "alarm" if _ALARM_HINT.search(f"{kind} {text}")
+            else "event" if _EVENT_HINT.search(f"{kind} {text}")
             else "reminder"
         )
         rest = spoken.subject if spoken else _TIME_SPAN.sub("", text)

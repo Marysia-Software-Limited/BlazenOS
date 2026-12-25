@@ -496,3 +496,17 @@ def test_voice_learn_ignores_ambient_speech():
 ])
 def test_privacy_intent_fires_without_prefix_too(q):
     assert _matches("privacy_what_do_you_know", q)
+
+
+@pytest.mark.parametrize(("q", "lang", "kind"), [
+    ("ustaw alarm za dziesięć minut", "pl", "alarm"),
+    ("nastaw budzik na siódmą", "pl", "budzik"),
+    ("dodaj spotkanie jutro o 9", "pl", "spotkanie"),
+    ("przypomnij mi za godzinę o praniu", "pl", None),
+    ("set an alarm in ten minutes", "en", "alarm"),
+    ("add a meeting tomorrow at 9", "en", "meeting"),
+    ("remind me in an hour about the laundry", "en", None),
+])
+def test_add_reminder_names_what_is_added(q, lang, kind):
+    name, params = _routed(q, lang)
+    assert name == "add_reminder" and params.get("kind") == kind
