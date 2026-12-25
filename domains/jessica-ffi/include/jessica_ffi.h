@@ -226,6 +226,24 @@ char *jessica_ffi_parse_reminder(const uint8_t *utterance_ptr,
                                  uintptr_t now_len);
 
 /**
+ * The day of a spoken reminder that names a day but no hour ("na 31 grudnia", "for
+ * tomorrow"), to cancel or list what is due on it. For adding it is not enough, and
+ * [`jessica_ffi_parse_reminder`] returns NULL.
+ *
+ * `now` is as in [`jessica_ffi_parse_reminder`]. Returns NULL when no day or also an hour
+ * was named, or on bad input. Otherwise returns a heap-allocated NUL-terminated JSON
+ * string the caller owns and must free via [`jessica_ffi_free_string`]; `text` holds the
+ * words that do not name the day:
+ * ```json
+ * {"day": "2026-12-31", "text": "o herbacie"}
+ * ```
+ */
+char *jessica_ffi_parse_reminder_day(const uint8_t *utterance_ptr,
+                                     uintptr_t utterance_len,
+                                     const uint8_t *now_ptr,
+                                     uintptr_t now_len);
+
+/**
  * The words of a reminder's subject that say something, as stems, so that "o
  * herbacie" finds "kupić herbatę": two subjects match when they share a key.
  *

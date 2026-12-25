@@ -366,6 +366,35 @@ pub unsafe extern "C" fn jessica_ffi_parse_reminder(
     json_or_null(result.unwrap_or(Err(JESSICA_ERR_PANIC)))
 }
 
+/// The day of a spoken reminder that names a day but no hour ("na 31 grudnia", "for
+/// tomorrow"), to cancel or list what is due on it. For adding it is not enough, and
+/// [`jessica_ffi_parse_reminder`] returns NULL.
+///
+/// `now` is as in [`jessica_ffi_parse_reminder`]. Returns NULL when no day or also an hour
+/// was named, or on bad input. Otherwise returns a heap-allocated NUL-terminated JSON
+/// string the caller owns and must free via [`jessica_ffi_free_string`]; `text` holds the
+/// words that do not name the day:
+/// ```json
+/// {"day": "2026-12-31", "text": "o herbacie"}
+/// ```
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn jessica_ffi_parse_reminder_day(
+    utterance_ptr: *const u8,
+    utterance_len: usize,
+    now_ptr: *const u8,
+    now_len: usize,
+) -> *mut c_char {
+    let result = catch_unwind(|| {
+        let utterance = utf8(unsafe { read_slice(utterance_ptr, utterance_len)? })?;
+        let now = utf8(unsafe { read_slice(now_ptr, now_len)? })?;
+        let now = now.parse().map_err(|()| JESSICA_ERR_BAD_INPUT)?;
+        jessica_core::parse_reminder_day(utterance, now)
+            .map(|day| serde_json::to_string(&day).map_err(|_| JESSICA_ERR_BAD_INPUT))
+            .transpose()
+    });
+    json_or_null(result.unwrap_or(Err(JESSICA_ERR_PANIC)))
+}
+
 /// The words of a reminder's subject that say something, as stems, so that "o
 /// herbacie" finds "kupić herbatę": two subjects match when they share a key.
 ///
@@ -592,6 +621,34 @@ intents:
                 jessica_ffi_parse_reminder(std::ptr::null(), 5, now.as_ptr(), now.len()).is_null()
             );
         }
+    }
+
+    #[test]
+    fn parse_reminder_day_returns_json_or_null() {
+        let parse = |utterance: &[u8], now: &str| unsafe {
+            let ptr = jessica_ffi_parse_reminder_day(
+                utterance.as_ptr(),
+                utterance.len(),
+                now.as_ptr(),
+                now.len(),
+            );
+            if ptr.is_null() {
+                return None;
+            }
+            let json = CStr::from_ptr(ptr).to_str().unwrap().to_owned();
+            jessica_ffi_free_string(ptr);
+            Some(json)
+        };
+        let now = "2026-12-24T14:05:20";
+        // The literal is also what the Kotlin side is tested against.
+        assert_eq!(
+            parse("na 31 grudnia o herbacie".as_bytes(), now).as_deref(),
+            Some(r#"{"day":"2026-12-31","text":"o herbacie"}"#)
+        );
+        assert_eq!(parse(b"jutro o 8", now), None);
+        assert_eq!(parse(b"o herbacie", now), None);
+        assert_eq!(parse(b"jutro", "wczoraj"), None);
+        assert_eq!(parse(&[0xff], now), None);
     }
 
     #[test]

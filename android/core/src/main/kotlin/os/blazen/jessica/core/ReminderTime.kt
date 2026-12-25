@@ -1,5 +1,6 @@
 package os.blazen.jessica.core
 
+import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
@@ -27,5 +28,16 @@ data class ReminderTime(
         internal fun parse(json: String): ReminderTime = Json.decodeFromString(json)
 
         internal fun wireNow(now: ZonedDateTime): String = now.format(DateTimeFormatter.ISO_LOCAL_DATE_TIME)
+    }
+}
+
+/** Mirror of `jessica_core::ReminderDay`: [day] is `YYYY-MM-DD`, [text] the words that do not name it. */
+@Serializable
+data class ReminderDay(val day: String, val text: String) {
+
+    val date: LocalDate get() = LocalDate.parse(day)
+
+    companion object {
+        internal fun parse(json: String): ReminderDay = Json.decodeFromString(json)
     }
 }

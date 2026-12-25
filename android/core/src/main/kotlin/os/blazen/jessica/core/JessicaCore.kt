@@ -76,6 +76,17 @@ class JessicaCore private constructor(private val handle: Long) {
         }
 
     /**
+     * The day of a spoken reminder that names no hour ("na jutro"), for cancelling and
+     * listing; null when no day or also an hour was named. Rust only, like [parseReminder].
+     */
+    fun parseReminderDay(utterance: String, now: ZonedDateTime): ReminderDay? =
+        if (isNative) {
+            JessicaCoreNative.nativeParseReminderDay(utterance, ReminderTime.wireNow(now))?.let(ReminderDay::parse)
+        } else {
+            null
+        }
+
+    /**
      * The word stems of a reminder's subject: "o herbacie" and "kupić herbatę" share one.
      * Null without the library, like [parseReminder].
      */

@@ -56,6 +56,10 @@ enum JessicaFFI {
     /// `YYYY-MM-DDTHH:MM:SS`, without an offset.
     static func parseReminder(_ utterance: String, now: String) -> String? { nil }
 
+    /// `jessica_ffi_parse_reminder_day` — the day (`YYYY-MM-DD`) and the remaining words of
+    /// a spoken reminder that names a day but no hour as JSON, else nil (M1).
+    static func parseReminderDay(_ utterance: String, now: String) -> String? { nil }
+
     /// `jessica_ffi_reminder_keys` — the word stems of a reminder's subject as a JSON
     /// array, or nil (M1). Two subjects match when they share one.
     static func reminderKeys(_ subject: String) -> String? { nil }

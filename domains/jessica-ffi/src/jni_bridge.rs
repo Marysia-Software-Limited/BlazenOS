@@ -14,8 +14,8 @@ use jni::JNIEnv;
 use crate::{
     flatten_status, jessica_ffi_add_note, jessica_ffi_free, jessica_ffi_load_intents,
     jessica_ffi_match_intent, jessica_ffi_merge_fact, jessica_ffi_new, jessica_ffi_note_count,
-    jessica_ffi_parse_reminder, jessica_ffi_recall_notes, jessica_ffi_reminder_keys, with_handle,
-    JessicaHandle, JESSICA_ERR_BAD_INPUT,
+    jessica_ffi_parse_reminder, jessica_ffi_parse_reminder_day, jessica_ffi_recall_notes,
+    jessica_ffi_reminder_keys, with_handle, JessicaHandle, JESSICA_ERR_BAD_INPUT,
 };
 
 /// Copy a Rust-owned C string across the JNI boundary and free it.
@@ -227,6 +227,29 @@ pub extern "system" fn Java_os_blazen_jessica_core_JessicaCoreNative_nativeParse
     let now: String = now.into();
     let ptr = unsafe {
         jessica_ffi_parse_reminder(utterance.as_ptr(), utterance.len(), now.as_ptr(), now.len())
+    };
+    take_cstring(&mut env, ptr)
+}
+
+/// `nativeParseReminderDay(utterance: String, now: String): String?` — the day and the
+/// remaining words as JSON, or null when no day or also an hour was named.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_os_blazen_jessica_core_JessicaCoreNative_nativeParseReminderDay<'a>(
+    mut env: JNIEnv<'a>,
+    _class: JClass<'a>,
+    utterance: JString<'a>,
+    now: JString<'a>,
+) -> jstring {
+    let Ok(utterance) = env.get_string(&utterance) else {
+        return std::ptr::null_mut();
+    };
+    let Ok(now) = env.get_string(&now) else {
+        return std::ptr::null_mut();
+    };
+    let utterance: String = utterance.into();
+    let now: String = now.into();
+    let ptr = unsafe {
+        jessica_ffi_parse_reminder_day(utterance.as_ptr(), utterance.len(), now.as_ptr(), now.len())
     };
     take_cstring(&mut env, ptr)
 }

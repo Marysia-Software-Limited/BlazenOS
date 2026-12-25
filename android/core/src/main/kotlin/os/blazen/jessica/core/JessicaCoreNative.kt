@@ -56,6 +56,13 @@ object JessicaCoreNative {
     external fun nativeParseReminder(utterance: String, now: String): String?
 
     /**
+     * `jessica_ffi_parse_reminder_day` — the day and the remaining words of a spoken
+     * reminder that names a day but no hour, as JSON (see [ReminderDay]), else null.
+     * `now` is as in [nativeParseReminder].
+     */
+    external fun nativeParseReminderDay(utterance: String, now: String): String?
+
+    /**
      * `jessica_ffi_reminder_keys` — the stems of the telling words of a reminder's subject
      * as a JSON array. Two subjects match when they share one.
      */

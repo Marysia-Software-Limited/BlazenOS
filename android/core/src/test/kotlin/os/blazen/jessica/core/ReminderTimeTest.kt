@@ -1,12 +1,13 @@
 package os.blazen.jessica.core
 
+import java.time.LocalDate
 import java.time.ZonedDateTime
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
 /**
- * The JSON literals are those of the Rust tests `parse_reminder_returns_json_or_null` and
- * `reminder_keys_returns_a_json_array_or_null`.
+ * The JSON literals are those of the Rust tests `parse_reminder_returns_json_or_null`,
+ * `parse_reminder_day_returns_json_or_null` and `reminder_keys_returns_a_json_array_or_null`.
  */
 class ReminderTimeTest {
 
@@ -20,6 +21,13 @@ class ReminderTimeTest {
 
         val alarm = ReminderTime.parse("""{"due":"2026-12-25T07:00:00","delay_s":null,"text":""}""")
         assertEquals("2026-12-25T07:00+01:00[Europe/Warsaw]", alarm.dueFrom(now).toString())
+    }
+
+    @Test
+    fun `a day without an hour`() {
+        val day = ReminderDay.parse("""{"day":"2026-12-31","text":"o herbacie"}""")
+        assertEquals(LocalDate.of(2026, 12, 31), day.date)
+        assertEquals("o herbacie", day.text)
     }
 
     @Test
