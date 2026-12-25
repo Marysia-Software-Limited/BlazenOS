@@ -80,6 +80,22 @@ turns:
       assistant_says_contains: "praniu"
       assistant_language: pl
 
+  # All alarms: the reminders stay (2026-12-25).
+  - user: "obudź mnie o 5:45"
+    expect:
+      assistant_says_contains: "05:45"
+      assistant_language: pl
+
+  - user: "usuń wszystkie budziki"
+    expect:
+      assistant_says_contains: "05:45 — budzik"
+      assistant_language: pl
+
+  - user: "jakie mam przypomnienia"
+    expect:
+      assistant_says_contains: "praniu"
+      assistant_language: pl
+
   - user: "usuń wszystkie moje przypomnienia"
     expect:
       assistant_says_any: ["Skasowałam"]

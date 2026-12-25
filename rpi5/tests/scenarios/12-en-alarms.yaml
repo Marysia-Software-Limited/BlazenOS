@@ -75,6 +75,22 @@ turns:
       assistant_says_contains: "laundry"
       assistant_language: en
 
+  # All alarms: the reminders stay (2026-12-25).
+  - user: "wake me up at 5:45"
+    expect:
+      assistant_says_contains: "05:45"
+      assistant_language: en
+
+  - user: "delete all alarms"
+    expect:
+      assistant_says_contains: "05:45 — alarm"
+      assistant_language: en
+
+  - user: "what reminders do I have"
+    expect:
+      assistant_says_contains: "laundry"
+      assistant_language: en
+
   - user: "delete all my reminders"
     expect:
       assistant_says_any: ["Cancelled"]

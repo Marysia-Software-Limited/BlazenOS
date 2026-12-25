@@ -915,7 +915,8 @@ intents:
     tool: context.add_reminder
 
   # "skasuj alarm o 7" must not fall through to chat.
-  # <all> ("wszystkie") cancels every reminder; <kind> is used by the tablet.
+  # <all> ("wszystkie") cancels every one of <kind>: alarms only, or reminders,
+  # which include the alarms.
   - name: reminder_delete
     triggers:
       pl:

@@ -251,7 +251,7 @@ class Tools:
                                      kind=str(args.get("kind") or ""))
         if tool == "context.delete_reminder":
             return self.delete_reminder(str(args.get("text", "")), lang, every=bool(args.get("all")),
-                                        spoken=SpokenReminder.of(args))
+                                        spoken=SpokenReminder.of(args), kind=str(args.get("kind") or ""))
         if tool == "weather.query":
             return self.weather_now(args.get("place"), lang)
         if tool == "rain.forecast":
@@ -493,17 +493,19 @@ class Tools:
         return ToolResult(True, f"{lead}: {task}.", "reminder", {"id": rem.id, "due": rem.due, "category": category})
 
     def delete_reminder(self, text: str, lang: str, *, every: bool = False,
-                        spoken: SpokenReminder | None = None) -> ToolResult:
+                        spoken: SpokenReminder | None = None, kind: str = "") -> ToolResult:
         """Cancel an alarm/reminder by its time ("skasuj alarm o siódmej trzydzieści"),
         by its subject ("usuń przypomnienie o herbacie"), else the next upcoming one,
-        or all of them with ``every`` ("usuń wszystkie"). Speaks exactly what was
+        or all of them with ``every`` ("usuń wszystkie"). ``kind`` is the trigger's own
+        word: "usuń wszystkie budziki" leaves the reminders alone. Speaks exactly what was
         cancelled (verbose-state); when several fit it reads them and cancels none."""
         now = datetime.now()
         if spoken:
             at, keys = spoken.when(now), spoken.keys
         else:
             at, keys = (parse_when(text, now) if text.strip() else None), []
-        found = self.memory.cancel_reminders(at=at, every=every, keys=keys, now=now)
+        category = "alarm" if _ALARM_HINT.fullmatch(kind) else None
+        found = self.memory.cancel_reminders(at=at, every=every, keys=keys, category=category, now=now)
         if not found:
             text = msg("reminder.delete_none", lang)
             if spoken and keys and at is None and self.memory.pending():

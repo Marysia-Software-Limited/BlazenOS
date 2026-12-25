@@ -487,7 +487,7 @@ class MemoryStore:
 
     def cancel_reminders(
         self, *, at: datetime | None = None, every: bool = False,
-        keys: Sequence[str] = (), now: datetime | None = None,
+        keys: Sequence[str] = (), category: str | None = None, now: datetime | None = None,
     ) -> list[Reminder]:
         """Cancel pending reminders ("skasuj alarm o 7:00", "usuń przypomnienie o
         herbacie") and return them, marked fired so that the firing loop skips them.
@@ -495,11 +495,19 @@ class MemoryStore:
         ``at`` picks those due at that minute, else at that hour of any day when ``at``
         is just its next occurrence. ``keys`` picks those that share the most word stems.
         With neither, the next upcoming one is meant, or all of them with ``every``.
+        ``category`` ("alarm") limits ``every`` to that category; otherwise it is only
+        preferred, so that "skasuj budzik" still finds a lone reminder.
         When several fit and ``every`` is not set, none is cancelled: they come back
         with ``fired`` false, for the user to choose from."""
         self._maybe_reload()
         pend = sorted((r for r in self._db.reminders if not r.get("fired")),
                       key=lambda r: str(r["due"]))
+
+        def of_category(reminders: list[dict[str, Any]]) -> list[dict[str, Any]]:
+            return [r for r in reminders if r.get("category") == category]
+
+        if category and every:
+            pend = of_category(pend)
         hits = pend
         if at is not None:
             def due_at(form: str) -> list[dict[str, Any]]:
@@ -517,7 +525,9 @@ class MemoryStore:
             else:
                 # A named time is enough for a reminder whose subject was never parsed.
                 hits = [r for r in hits if at is not None and r.get("keys") is None]
-        elif at is None and not every:
+        if category:
+            hits = of_category(hits) or hits
+        if at is None and not keys and not every:
             hits = hits[:1]
         if hits and (every or len(hits) == 1):
             for r in hits:

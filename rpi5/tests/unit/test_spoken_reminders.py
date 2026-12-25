@@ -230,6 +230,50 @@ def test_without_a_subject_the_next_one_or_all(tools) -> None:
     assert _cancel(tools).payload["cancelled"] == 0
 
 
+# -- "budzik" and "przypomnienie" -----------------------------------------------
+def _add_alarm(t: Tools, due: datetime, subject: str = "", keys: str = "") -> None:
+    t.run("context.add_reminder", {"text": "…", "kind": "budzik", "due": _iso(due), "subject": subject,
+                                   "keys": keys}, "pl")
+
+
+@pytest.mark.parametrize("kind", ["budzik", "alarm", "Alarm"])
+def test_all_alarms_leave_the_reminders(tools, kind) -> None:
+    _add(tools, "o lekach", "lek", TOMORROW)
+    _add_alarm(tools, TOMORROW + timedelta(hours=1))
+    _add_alarm(tools, TOMORROW + timedelta(hours=2), "do pracy", "prac")
+    assert _cancel(tools, all="wszystkie", kind=kind).payload["cancelled"] == 2
+    assert _left(tools) == {"o lekach"}
+    # No alarm is left: nothing else is taken instead, whatever else was named.
+    assert _cancel(tools, all="wszystkie", kind=kind).payload["cancelled"] == 0
+    assert _cancel(tools, all="wszystkie", kind=kind, subject="o lekach", keys="lek").payload["cancelled"] == 0
+    assert _cancel(tools, all="wszystkie", kind=kind, due=_iso(TOMORROW)).payload["cancelled"] == 0
+    assert _left(tools) == {"o lekach"}
+
+
+@pytest.mark.parametrize("params", [{"kind": "przypomnieni"}, {"kind": "reminder"}, {}])
+def test_all_reminders_include_the_alarms(tools, params) -> None:
+    _add(tools, "o lekach", "lek", TOMORROW)
+    _add_alarm(tools, TOMORROW + timedelta(hours=1))
+    assert _cancel(tools, all="wszystkie", **params).payload["cancelled"] == 2
+
+
+def test_one_alarm_is_preferred_to_an_earlier_reminder(tools) -> None:
+    _add(tools, "o lekach", "lek", TOMORROW)
+    _add_alarm(tools, TOMORROW + timedelta(hours=1))
+    assert "budzik" in _cancel(tools, kind="budzik").text
+    # Without an alarm, the next reminder, as before.
+    assert "o lekach" in _cancel(tools, kind="budzik").text
+
+
+def test_the_kind_settles_a_shared_hour_or_subject(tools) -> None:
+    for named in ({"due": _iso(TOMORROW)}, {"subject": "o lekach", "keys": "lek"}):
+        _add(tools, "o lekach", "lek", TOMORROW)
+        _add_alarm(tools, TOMORROW, "o lekach", "lek")
+        assert _cancel(tools, kind="budzik", **named).payload["cancelled"] == 1
+        assert [r.category for r in tools.memory.pending()] == ["reminder"]
+        assert _cancel(tools, **named).payload["cancelled"] == 1
+
+
 # -- reminders saved before the keys ------------------------------------------
 def test_old_reminders_load_and_are_matched_by_time_or_position(tmp_path) -> None:
     path = tmp_path / "memory.json"

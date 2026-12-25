@@ -78,16 +78,20 @@ fn route(
 /// * `subject` — the words that are not the time,
 /// * `keys` — word stems of the subject, separated by spaces. Always set, so that its
 ///   absence tells the orchestrator that nobody has parsed the text.
+///
+/// "wszystkie alarmy i przypomnienia" means both, so there the captured `kind` is dropped.
 fn enrich(intent: &str, params: &mut HashMap<String, String>, now: LocalDateTime) {
     if !matches!(intent, "add_reminder" | "reminder_delete") {
         return;
     }
-    let text = params.get("text").map_or("", String::as_str);
-    let text = if intent == "reminder_delete" {
-        without_more_kinds(text)
-    } else {
-        text
-    };
+    let text = params.get("text").cloned().unwrap_or_default();
+    let mut text = text.as_str();
+    if intent == "reminder_delete" {
+        if let Some(rest) = after_second_kind(text) {
+            text = rest;
+            params.remove("kind");
+        }
+    }
     let subject = match parse_reminder(text, now) {
         Some(request) => {
             params.insert("due".into(), request.due.to_string());
@@ -105,7 +109,7 @@ fn enrich(intent: &str, params: &mut HashMap<String, String>, now: LocalDateTime
 }
 
 /// "(wszystkie alarmy) i przypomnienia" names a second kind, not a subject.
-fn without_more_kinds(text: &str) -> &str {
+fn after_second_kind(text: &str) -> Option<&str> {
     let mut words = text.trim_start().splitn(3, ' ');
     let (and, kind) = (words.next(), words.next().unwrap_or_default());
     let kind = kind.to_lowercase();
@@ -113,11 +117,7 @@ fn without_more_kinds(text: &str) -> &str {
         && ["alarm", "budzik", "przypomnieni", "reminder"]
             .iter()
             .any(|k| kind.starts_with(k));
-    if second_kind {
-        words.next().unwrap_or_default()
-    } else {
-        text
-    }
+    second_kind.then(|| words.next().unwrap_or_default())
 }
 
 /// The wall clock in the system's time zone.
@@ -358,6 +358,22 @@ intents:
             "delete all alarms and reminders about tea",
             &[("all", "all"), ("keys", "tea"), ("subject", "about tea")],
         );
+    }
+
+    #[test]
+    fn a_second_kind_drops_the_first() {
+        let kind = |text: &str| {
+            let mut params: HashMap<String, String> =
+                [("all", "wszystkie"), ("kind", "alarm"), ("text", text)]
+                    .map(|(k, v)| (k.to_string(), v.to_string()))
+                    .into();
+            enrich("reminder_delete", &mut params, noon().unwrap());
+            params.remove("kind")
+        };
+        assert_eq!(kind(""), Some("alarm".into()));
+        assert_eq!(kind(" o ósmej"), Some("alarm".into()));
+        assert_eq!(kind(" i przypomnienia"), None);
+        assert_eq!(kind(" and reminders about tea"), None);
     }
 
     #[test]
