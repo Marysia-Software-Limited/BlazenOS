@@ -6,7 +6,7 @@ puts on `nlu.intent`; its tests use the same shapes.
 from __future__ import annotations
 
 import json
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -16,6 +16,7 @@ import yaml
 from blazend.domains.ai_orchestrator.adapters.rpi5.assistant.due_words import (
     reminder_lead,
     spoken_due,
+    spoken_for_day,
 )
 from blazend.domains.ai_orchestrator.adapters.rpi5.dispatch import IntentDispatcher, SettingsStore
 from blazend.domains.ai_orchestrator.adapters.rpi5.tools import SpokenReminder, Tools
@@ -235,6 +236,117 @@ def test_without_a_subject_the_next_one_or_all(tools) -> None:
     assert "nr 1" in _cancel(tools).text
     assert _cancel(tools, all="wszystkie").payload["cancelled"] == 2
     assert _cancel(tools).payload["cancelled"] == 0
+
+
+# -- cancelling and listing by day ----------------------------------------------
+IN_TWO_DAYS = TOMORROW + timedelta(days=1)
+
+
+def _day(due: datetime) -> str:
+    return due.strftime("%Y-%m-%d")
+
+
+def test_the_only_one_on_a_day_is_cancelled(tools) -> None:
+    _add(tools, "o lekach", "lek", TOMORROW)
+    _add(tools, "o lekarzu", "lekarz", IN_TWO_DAYS)
+    # Not the next upcoming one.
+    assert _cancel(tools, day=_day(IN_TWO_DAYS)).text == "Skasowałam: pojutrze o 08:00 — o lekarzu."
+    assert _left(tools) == {"o lekach"}
+
+
+@pytest.mark.parametrize(("lang", "words"), [("pl", "Niczego nie skasowałam"), ("en", "haven't cancelled")])
+def test_several_on_a_day_are_read_and_kept_unless_all(tools, lang, words) -> None:
+    _add(tools, "o lekach", "lek", TOMORROW)
+    _add(tools, "o praniu", "pran", TOMORROW + timedelta(hours=1))
+    _add(tools, "o lekarzu", "lekarz", IN_TWO_DAYS)
+    res = _cancel(tools, lang, day=_day(TOMORROW))
+    assert res.payload["cancelled"] == 0 and len(res.payload["matches"]) == 2
+    assert words in res.text and "o lekarzu" not in res.text
+    assert len(_left(tools)) == 3
+    assert _cancel(tools, lang, day=_day(TOMORROW), all="wszystkie").payload["cancelled"] == 2
+    assert _left(tools) == {"o lekarzu"}
+
+
+@pytest.mark.parametrize(("lang", "text"), [
+    ("pl", "Nie masz nic ustawionego na pojutrze."),
+    ("en", "You have nothing set for the day after tomorrow."),
+])
+@pytest.mark.parametrize("params", [{}, {"all": "wszystkie"}, {"subject": "o lekach", "keys": "lek"},
+                                    {"kind": "budzik"}])
+def test_nothing_on_a_day_names_the_day(tools, lang, text, params) -> None:
+    _add(tools, "o lekach", "lek", TOMORROW)
+    res = _cancel(tools, lang, day=_day(IN_TWO_DAYS), **params)
+    assert res.text == text and res.payload["cancelled"] == 0
+    assert _left(tools) == {"o lekach"}
+
+
+def test_a_subject_narrows_the_day(tools) -> None:
+    _add(tools, "o lekach", "lek", TOMORROW)
+    _add(tools, "o praniu", "pran", TOMORROW + timedelta(hours=1))
+    _add(tools, "o basenie", "basen", IN_TWO_DAYS)
+    _add(tools, "o lekach", "lek", IN_TWO_DAYS)
+    # "o basenie" is there, on another day.
+    for lang, text in (
+        ("pl", "Żadne przypomnienie na jutro nie pasuje do słów „o basenie”. Niczego nie skasowałam."),
+        ("en", "No reminder for tomorrow matches the words \"o basenie\". I haven't cancelled anything."),
+    ):
+        assert _cancel(tools, lang, day=_day(TOMORROW), subject="o basenie", keys="basen").text == text
+    res = _cancel(tools, day=_day(TOMORROW), subject="o lekach", keys="lek")
+    assert res.text == "Skasowałam: jutro o 08:00 — o lekach."
+    assert len(tools.memory.pending()) == 3
+
+
+def test_an_alarm_and_a_reminder_on_the_same_day(tools) -> None:
+    _add(tools, "o lekach", "lek", TOMORROW)
+    _add_alarm(tools, TOMORROW + timedelta(hours=1))
+    _add_alarm(tools, IN_TWO_DAYS)
+    assert _cancel(tools, kind="budzik", day=_day(TOMORROW)).text == "Skasowałam: jutro o 09:00 — budzik."
+    # Only a reminder is left on that day.
+    for lang, text in (("pl", "Nie masz budzika na jutro."), ("en", "You have no alarm for tomorrow.")):
+        assert _cancel(tools, lang, kind="budzik", all="wszystkie", day=_day(TOMORROW)).text == text
+    assert len(tools.memory.pending()) == 2
+    # "przypomnienie" means the alarms too.
+    assert "budzik" in _cancel(tools, kind="przypomnieni", day=_day(IN_TWO_DAYS)).text
+
+
+def test_an_old_reminder_is_cancelled_by_its_day_but_not_by_a_subject(tools) -> None:
+    tools.memory.add_reminder("o herbacie", due=TOMORROW, now=datetime.now())
+    assert _cancel(tools, day=_day(TOMORROW), subject="o praniu", keys="pran").payload["cancelled"] == 0
+    assert _cancel(tools, day=_day(TOMORROW)).payload["cancelled"] == 1
+
+
+def test_the_list_of_one_day(tools) -> None:
+    def said(lang: str, day: datetime) -> str:
+        return str(tools.run("context.recall_reminders", {"day": _day(day)}, lang).text)
+
+    assert said("pl", TOMORROW) == "Nie masz żadnych przypomnień."
+    _add(tools, "o lekach", "lek", TOMORROW)
+    _add(tools, "o praniu", "pran", IN_TWO_DAYS)
+    assert said("pl", TOMORROW) == "Twoje przypomnienia: jutro o 08:00 — o lekach."
+    assert said("pl", datetime.now()) == "Nie masz nic ustawionego na dziś."
+    assert said("en", datetime.now()) == "You have nothing set for today."
+
+
+def test_a_day_does_not_answer_when_to_remind(tools) -> None:
+    res = tools.run("context.add_reminder", {"text": "jutro o lekach", "subject": "jutro o lekach",
+                                             "keys": "jutr lek", "day": _day(TOMORROW)}, "pl")
+    assert res.action == "wake" and "Na kiedy?" in res.text and not tools.memory.pending()
+
+
+@pytest.mark.parametrize(("days", "pl", "en"), [
+    (0, "na dziś", "for today"),
+    (1, "na jutro", "for tomorrow"),
+    (2, "na pojutrze", "for the day after tomorrow"),
+    (3, "na niedzielę", "for Sunday"),
+    (4, "na poniedziałek", "for Monday"),
+    (5, "na wtorek", "for Tuesday"),
+    (6, "na środę", "for Wednesday"),
+    (7, "na 31 grudnia", "for 31 December"),
+])
+def test_what_a_day_is_called(days, pl, en) -> None:
+    today = date(2026, 12, 24)
+    day = today + timedelta(days=days)
+    assert (spoken_for_day(day, today, "pl"), spoken_for_day(day, today, "en")) == (pl, en)
 
 
 # -- "budzik" and "przypomnienie" -----------------------------------------------

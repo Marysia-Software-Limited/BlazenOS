@@ -81,6 +81,22 @@ turns:
       assistant_says_contains: "at 09:00 — the passport"
       assistant_language: en
 
+  # By day, without an hour: the only one there, then none is left (2026-12-25).
+  - user: "remind me next week on Friday at ten about the garden"
+    expect:
+      assistant_says_contains: "at 10:00: the garden"
+      assistant_language: en
+
+  - user: "cancel the reminder for next Friday"
+    expect:
+      assistant_says_contains: "at 10:00 — the garden"
+      assistant_language: en
+
+  - user: "cancel the reminder for next Friday"
+    expect:
+      assistant_says_contains: "You have nothing set for"
+      assistant_language: en
+
   # Cancel everything at once (2026-12-24).
   - user: "remind me in an hour about the laundry"
     expect:

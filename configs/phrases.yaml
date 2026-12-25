@@ -339,6 +339,26 @@ messages:
   reminder.at_date:
     pl: "{day} {month} o {time}"
     en: "on {day} {month} at {time}"
+  # A day without an hour, {day} in the answers below; {day} of for_date is a number.
+  reminder.for_today:
+    pl: "na dziś"
+    en: "for today"
+  reminder.for_tomorrow:
+    pl: "na jutro"
+    en: "for tomorrow"
+  reminder.for_day_after_tomorrow:
+    pl: "na pojutrze"
+    en: "for the day after tomorrow"
+  reminder.for_date:
+    pl: "na {day} {month}"
+    en: "for {day} {month}"
+  # Nothing is due on the named day (cancelling and listing).
+  reminder.none_for_day:
+    pl: "Nie masz nic ustawionego {day}."
+    en: "You have nothing set {day}."
+  reminder.no_alarm_for_day:
+    pl: "Nie masz budzika {day}."
+    en: "You have no alarm {day}."
   reminder.delete_none:
     pl: "Nie masz takiego alarmu ani przypomnienia."
     en: "There's no such alarm or reminder."
@@ -346,6 +366,9 @@ messages:
   reminder.delete_no_match:
     pl: "Żadne przypomnienie nie pasuje do słów „{subject}”. Niczego nie skasowałam."
     en: "No reminder matches the words \"{subject}\". I haven't cancelled anything."
+  reminder.delete_no_match_day:
+    pl: "Żadne przypomnienie {day} nie pasuje do słów „{subject}”. Niczego nie skasowałam."
+    en: "No reminder {day} matches the words \"{subject}\". I haven't cancelled anything."
   # Several fit equally well.
   reminder.delete_which:
     pl: "Pasuje kilka przypomnień: {items}. Niczego nie skasowałam. Powiedz dokładniej, które mam skasować, na przykład: usuń przypomnienie jutro o ósmej."
@@ -931,6 +954,15 @@ tables:
     "4": {pl: "w piątek", en: "on Friday"}
     "5": {pl: "w sobotę", en: "on Saturday"}
     "6": {pl: "w niedzielę", en: "on Sunday"}
+  # "For that day", next to reminder.for_* (same index).
+  for_days:
+    "0": {pl: "na poniedziałek", en: "for Monday"}
+    "1": {pl: "na wtorek", en: "for Tuesday"}
+    "2": {pl: "na środę", en: "for Wednesday"}
+    "3": {pl: "na czwartek", en: "for Thursday"}
+    "4": {pl: "na piątek", en: "for Friday"}
+    "5": {pl: "na sobotę", en: "for Saturday"}
+    "6": {pl: "na niedzielę", en: "for Sunday"}
   months:
     "1": {pl: "stycznia", en: "January"}
     "2": {pl: "lutego", en: "February"}

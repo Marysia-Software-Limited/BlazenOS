@@ -86,6 +86,22 @@ turns:
       assistant_says_contains: "o 09:00 — o paszporcie"
       assistant_language: pl
 
+  # By day, without an hour: the only one there, then none is left (2026-12-25).
+  - user: "przypomnij mi w przyszłym tygodniu w piątek o dziesiątej o ogrodzie"
+    expect:
+      assistant_says_contains: "o 10:00: o ogrodzie"
+      assistant_language: pl
+
+  - user: "skasuj przypomnienie na przyszły piątek"
+    expect:
+      assistant_says_contains: "o 10:00 — o ogrodzie"
+      assistant_language: pl
+
+  - user: "skasuj przypomnienie na przyszły piątek"
+    expect:
+      assistant_says_contains: "Nie masz nic ustawionego na"
+      assistant_language: pl
+
   # Cancel everything at once (2026-12-24).
   - user: "przypomnij mi za godzinę o praniu"
     expect:

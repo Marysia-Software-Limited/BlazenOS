@@ -449,6 +449,10 @@ def test_a_reminder_to_cancel_something_cancels_nothing(q, lang):
     ("my reminders", "en"),
     ("what are my alarms", "en"),
     ("read me all of my reminders", "en"),
+    # Of one day; blazend-nlu reads it from the whole sentence.
+    ("jakie mam przypomnienia na jutro", "pl"),
+    ("co mam zaplanowane na piątek", "pl"),
+    ("what reminders do I have for tomorrow", "en"),
 ])
 def test_asking_for_my_reminders_lists_them(q, lang):
     assert _routed(q, lang)[0] == "list_reminders"
@@ -530,6 +534,21 @@ def test_add_reminder_names_what_is_added(q, lang, kind):
     ("wake me up on January 5th at 6", "en", "add_reminder", "wake me up on January 5th at 6"),
     ("cancel the reminder for December 31st", "en", "reminder_delete", "for December 31st"),
     ("delete the alarm on January first at eight", "en", "reminder_delete", "on January first at eight"),
+    ("usuń przypomnienia na jutro", "pl", "reminder_delete", "na jutro"),
+    ("skasuj budzik na piątek", "pl", "reminder_delete", "na piątek"),
+    ("usuń wszystkie przypomnienia na jutro", "pl", "reminder_delete", "na jutro"),
+    ("skasuj przypomnienie na jutro o lekach", "pl", "reminder_delete", "na jutro o lekach"),
+    ("delete the reminders for tomorrow", "en", "reminder_delete", "for tomorrow"),
+    ("cancel the alarm on Friday", "en", "reminder_delete", "on Friday"),
+    ("delete all reminders for tomorrow", "en", "reminder_delete", "for tomorrow"),
+    ("przypomnij mi w przyszłym tygodniu w piątek o 9 o lekach", "pl", "add_reminder",
+     "w przyszłym tygodniu w piątek o 9 o lekach"),
+    ("ustaw budzik w następnym tygodniu we wtorek na 9", "pl", "add_reminder", "w następnym tygodniu we wtorek na 9"),
+    ("przypomnij mi 31 grudzień o 9 o lekach", "pl", "add_reminder", "31 grudzień o 9 o lekach"),
+    ("przypomnij mi pierwszego o 9 zapłacić czynsz", "pl", "add_reminder", "pierwszego o 9 zapłacić czynsz"),
+    ("remind me next week on Friday at 9 about the pills", "en", "add_reminder",
+     "next week on Friday at 9 about the pills"),
+    ("remind me on the 1st at 9 to pay the rent", "en", "add_reminder", "on the 1st at 9 to pay the rent"),
 ])
 def test_calendar_dates_reach_the_reminder_commands(q, lang, intent, text):
     name, params = _routed(q, lang)
