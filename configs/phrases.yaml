@@ -314,6 +314,31 @@ messages:
   reminder.lead_default:
     pl: "Przypomnę Ci o {time}"
     en: "I'll remind you at {time}"
+  # The same leads for another day than today; {when} is one of reminder.at_*.
+  reminder.lead_alarm_day:
+    pl: "Ustawiłam budzik, zadzwoni {when}"
+    en: "Alarm set, it will ring {when}"
+  reminder.lead_event_day:
+    pl: "Zapisałam wydarzenie, {when}"
+    en: "Event saved, {when}"
+  reminder.lead_default_day:
+    pl: "Przypomnę Ci {when}"
+    en: "I'll remind you {when}"
+  # When a reminder is due, unless today: in the leads above and in {items}.
+  reminder.at_tomorrow:
+    pl: "jutro o {time}"
+    en: "tomorrow at {time}"
+  reminder.at_day_after_tomorrow:
+    pl: "pojutrze o {time}"
+    en: "the day after tomorrow at {time}"
+  # {day} from the table on_days; within the next six days.
+  reminder.at_weekday:
+    pl: "{day} o {time}"
+    en: "{day} at {time}"
+  # {month} from the table months.
+  reminder.at_date:
+    pl: "{day} {month} o {time}"
+    en: "on {day} {month} at {time}"
   reminder.delete_none:
     pl: "Nie masz takiego alarmu ani przypomnienia."
     en: "There's no such alarm or reminder."
@@ -897,6 +922,15 @@ tables:
     "4": {pl: "piątek", en: "Friday"}
     "5": {pl: "sobota", en: "Saturday"}
     "6": {pl: "niedziela", en: "Sunday"}
+  # "On that day", for reminder.at_weekday (same index).
+  on_days:
+    "0": {pl: "w poniedziałek", en: "on Monday"}
+    "1": {pl: "we wtorek", en: "on Tuesday"}
+    "2": {pl: "w środę", en: "on Wednesday"}
+    "3": {pl: "w czwartek", en: "on Thursday"}
+    "4": {pl: "w piątek", en: "on Friday"}
+    "5": {pl: "w sobotę", en: "on Saturday"}
+    "6": {pl: "w niedzielę", en: "on Sunday"}
   months:
     "1": {pl: "stycznia", en: "January"}
     "2": {pl: "lutego", en: "February"}

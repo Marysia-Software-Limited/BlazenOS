@@ -35,6 +35,10 @@ from blazend.domains.ai_orchestrator.adapters.rpi5.assistant.audiobooks import (
     AudiobookDirectory,
     Book,
 )
+from blazend.domains.ai_orchestrator.adapters.rpi5.assistant.due_words import (
+    reminder_lead,
+    spoken_due,
+)
 from blazend.domains.ai_orchestrator.adapters.rpi5.assistant.gemini import (
     GeminiBudgetError,
     GeminiClient,
@@ -175,9 +179,9 @@ class SpokenReminder:
         return datetime.fromisoformat(self.due) if self.due else None
 
 
-def _spoken_items(reminders: Sequence[Reminder]) -> str:
+def _spoken_items(reminders: Sequence[Reminder], now: datetime, lang: str) -> str:
     return "; ".join(
-        f"{datetime.fromisoformat(r.due).strftime('%H:%M')} — {r.text}" for r in reminders)
+        f"{spoken_due(datetime.fromisoformat(r.due), now, lang)} — {r.text}" for r in reminders)
 
 
 class Tools:
@@ -418,7 +422,8 @@ class Tools:
         if not pend:
             return ToolResult(True, msg("reminder.none", lang), "recall")
         return ToolResult(
-            True, msg("reminder.list", lang, items=_spoken_items(pend[:10])), "recall", {"count": len(pend)}
+            True, msg("reminder.list", lang, items=_spoken_items(pend[:10], datetime.now(), lang)),
+            "recall", {"count": len(pend)},
         )
 
     # -- memory writes -----------------------------------------------------
@@ -484,12 +489,7 @@ class Tools:
                          default=table("reminder_labels", "reminder", lang))
         rem = self.memory.add_reminder(task, due=when, now=now, category=category,
                                        keys=spoken.keys if spoken else None)
-        hhmm = when.strftime("%H:%M")
-        lead_key = {
-            "alarm": "reminder.lead_alarm",
-            "event": "reminder.lead_event",
-        }.get(category, "reminder.lead_default")
-        lead = msg(lead_key, lang, time=hhmm)
+        lead = reminder_lead(category, when, now, lang)
         return ToolResult(True, f"{lead}: {task}.", "reminder", {"id": rem.id, "due": rem.due, "category": category})
 
     def delete_reminder(self, text: str, lang: str, *, every: bool = False,
@@ -509,7 +509,7 @@ class Tools:
             if spoken and keys and at is None and self.memory.pending():
                 text = msg("reminder.delete_no_match", lang, subject=spoken.subject)
             return ToolResult(True, text, "reminder", {"cancelled": 0})
-        items = _spoken_items(found)
+        items = _spoken_items(found, now, lang)
         if not found[0].fired:
             return ToolResult(
                 True, msg("reminder.delete_which", lang, items=items),

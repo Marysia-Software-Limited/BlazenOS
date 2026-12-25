@@ -119,7 +119,7 @@
     <string name="settings_battery_open">Wyłącz oszczędzanie dla Jessiki</string>
     <string name="reply_reminder_when">Nie wiem, na kiedy. Powiedz na przykład: przypomnij mi za 10 minut o herbacie, albo: przypomnij mi jutro o 8 o lekach.</string>
     <string name="reply_reminder_set">Dobrze, przypomnę %1$s: %2$s.</string>
-    <string name="reply_alarm_set">Budzik ustawiony %1$s.</string>
+    <string name="reply_alarm_set">Budzik ustawiony, zadzwoni %1$s.</string>
     <string name="reply_reminder_inexact">Mogę się spóźnić, bo system nie pozwala mi na dokładne budziki.</string>
     <string name="reply_reminders">Liczba przypomnień: %1$d. %2$s.</string>
     <string name="reply_alarm_item">budzik</string>
@@ -129,6 +129,14 @@
     <string name="reply_reminder_which">Pasuje kilka przypomnień, łącznie %1$d: %2$s. Niczego nie skasowałam. Powiedz, które, na przykład: usuń przypomnienie o herbacie, albo: skasuj budzik o 7. Możesz też powiedzieć: usuń wszystkie przypomnienia.</string>
     <string name="time_today">dziś o %1$s</string>
     <string name="time_tomorrow">jutro o %1$s</string>
+    <string name="time_day_after_tomorrow">pojutrze o %1$s</string>
+    <string name="time_monday">w poniedziałek o %1$s</string>
+    <string name="time_tuesday">we wtorek o %1$s</string>
+    <string name="time_wednesday">w środę o %1$s</string>
+    <string name="time_thursday">w czwartek o %1$s</string>
+    <string name="time_friday">w piątek o %1$s</string>
+    <string name="time_saturday">w sobotę o %1$s</string>
+    <string name="time_sunday">w niedzielę o %1$s</string>
     <string name="time_other_day">%1$s o %2$s</string>
     <string name="reminder_channel">Przypomnienia</string>
     <string name="reminder_due">Przypomnienie: %1$s.</string>

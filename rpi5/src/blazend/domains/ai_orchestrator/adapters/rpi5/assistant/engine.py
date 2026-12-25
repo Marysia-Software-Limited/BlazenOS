@@ -20,6 +20,10 @@ from llm_gate.llm.openai import OpenAiClient, OpenAiError
 from llm_gate.routing.model_router import ModelRouter, Task
 
 from blazend.domains.ai_orchestrator.adapters.rpi5.assistant import wake
+from blazend.domains.ai_orchestrator.adapters.rpi5.assistant.due_words import (
+    reminder_lead,
+    spoken_due,
+)
 from blazend.domains.ai_orchestrator.adapters.rpi5.assistant.gemini import (
     GeminiBudgetError,
     GeminiClient,
@@ -764,7 +768,7 @@ class Assistant:
         if _VOICE_NOTE_REC.search(text):
             return self._record_voice_note(lang)
         if _LIST_REMINDERS.search(text):
-            return self._recall_reminders(lang)
+            return self._recall_reminders(lang, now=now)
         if _RECALL.search(text):
             return self._recall_notes(text, lang)
         if _REMIND.search(text):
@@ -1088,12 +1092,7 @@ class Assistant:
             task = table("reminder_labels", category, lang,
                          default=table("reminder_labels", "reminder", lang))
         rem = self.memory.add_reminder(task, due=when, now=now, category=category)
-        hhmm = when.strftime("%H:%M")
-        lead_key = {
-            "alarm": "reminder.lead_alarm",
-            "event": "reminder.lead_event",
-        }.get(category, "reminder.lead_default")
-        lead = msg(lead_key, lang, time=hhmm)
+        lead = reminder_lead(category, when, now, lang)
         return Reply(
             f"{lead}: {task}.",
             lang, "reminder", {"id": rem.id, "due": rem.due, "text": task, "category": category},
@@ -1109,12 +1108,12 @@ class Assistant:
             lang, "recall", {"count": len(notes)},
         )
 
-    def _recall_reminders(self, lang: str) -> Reply:
+    def _recall_reminders(self, lang: str, *, now: datetime) -> Reply:
         pend = self.memory.pending()
         if not pend:
             return Reply(msg("reminder.none", lang), lang, "recall")
         lines = "; ".join(
-            f"{datetime.fromisoformat(r.due).strftime('%H:%M')} — {r.text}" for r in pend[:10]
+            f"{spoken_due(datetime.fromisoformat(r.due), now, lang)} — {r.text}" for r in pend[:10]
         )
         return Reply(
             msg("reminder.list", lang, items=lines),

@@ -1,5 +1,6 @@
 package os.blazen.jessica.brain
 
+import java.time.DayOfWeek
 import java.time.Instant
 import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
@@ -202,19 +203,21 @@ class Commands(
             "${spokenTime(localTime(it), language)}: $text"
         }
 
-    /** "dziś o 17:30", "jutro o 8:00", "26 grudnia o 8:00". */
+    /** "dziś o 17:30", "jutro o 8:00", "w piątek o 8:00", "31 grudnia o 8:00". */
     private fun spokenTime(time: ZonedDateTime, language: String): String {
         val en = language == "en"
         val locale = if (en) Locale.US else Locale.forLanguageTag("pl-PL")
         val clock = time.format(DateTimeFormatter.ofPattern(if (en) "h:mm a" else "H:mm", locale))
-        val today = now().toLocalDate()
-        return when (time.toLocalDate()) {
-            today -> phrases.text(R.string.time_today, language, clock)
-            today.plusDays(1) -> phrases.text(R.string.time_tomorrow, language, clock)
+        return when (ChronoUnit.DAYS.between(now().toLocalDate(), time.toLocalDate())) {
+            0L -> phrases.text(R.string.time_today, language, clock)
+            1L -> phrases.text(R.string.time_tomorrow, language, clock)
+            2L -> phrases.text(R.string.time_day_after_tomorrow, language, clock)
+            // Not the seventh day: it has today's name.
+            in 3L..6L -> phrases.text(ON_WEEKDAY.getValue(time.dayOfWeek), language, clock)
             else -> phrases.text(
                 R.string.time_other_day,
                 language,
-                time.format(DateTimeFormatter.ofPattern(if (en) "MMMM d" else "d MMMM", locale)),
+                time.format(DateTimeFormatter.ofPattern("d MMMM", locale)),
                 clock,
             )
         }
@@ -243,6 +246,15 @@ class Commands(
         private const val VOLUME_STEP = 30
         private const val VOLUME_FLOOR = 10
         private const val ITEMS_READ = 5
+        private val ON_WEEKDAY = mapOf(
+            DayOfWeek.MONDAY to R.string.time_monday,
+            DayOfWeek.TUESDAY to R.string.time_tuesday,
+            DayOfWeek.WEDNESDAY to R.string.time_wednesday,
+            DayOfWeek.THURSDAY to R.string.time_thursday,
+            DayOfWeek.FRIDAY to R.string.time_friday,
+            DayOfWeek.SATURDAY to R.string.time_saturday,
+            DayOfWeek.SUNDAY to R.string.time_sunday,
+        )
         private val REMIND = Regex("^\\s*(?:przypomnij|remind\\s+me)(?!\\p{L})", RegexOption.IGNORE_CASE)
 
         /** "(wszystkie alarmy) i przypomnienia" */

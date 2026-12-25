@@ -45,17 +45,17 @@ turns:
   # Times in words, cancelling by subject (2026-12-25).
   - user: "przypomnij mi jutro o siódmej trzydzieści o lekach"
     expect:
-      assistant_says_contains: "07:30: o lekach"
+      assistant_says_contains: "jutro o 07:30: o lekach"
       assistant_language: pl
 
   - user: "przypomnij mi jutro wieczorem o ósmej o herbacie"
     expect:
-      assistant_says_contains: "20:00: o herbacie"
+      assistant_says_contains: "jutro o 20:00: o herbacie"
       assistant_language: pl
 
   - user: "usuń przypomnienie o herbacie"
     expect:
-      assistant_says_contains: "Skasowałam: 20:00 — o herbacie"
+      assistant_says_contains: "Skasowałam: jutro o 20:00 — o herbacie"
       assistant_language: pl
 
   - user: "usuń przypomnienie o basenie"
@@ -65,13 +65,13 @@ turns:
 
   - user: "przypomnij mi pojutrze o ósmej wieczorem o lekach"
     expect:
-      assistant_says_contains: "20:00: o lekach"
+      assistant_says_contains: "pojutrze o 20:00: o lekach"
       assistant_language: pl
 
   # Two fit: she reads them and cancels none.
   - user: "usuń przypomnienie o lekach"
     expect:
-      assistant_says_contains: "Pasuje kilka przypomnień: 07:30 — o lekach; 20:00 — o lekach"
+      assistant_says_contains: "Pasuje kilka przypomnień: jutro o 07:30 — o lekach; pojutrze o 20:00 — o lekach"
       assistant_language: pl
 
   # Cancel everything at once (2026-12-24).

@@ -119,7 +119,7 @@
     <string name="settings_battery_open">Turn off battery saving for Jessica</string>
     <string name="reply_reminder_when">I don\'t know when. For example, say: remind me in 10 minutes about the tea, or: remind me tomorrow at 8 about the pills.</string>
     <string name="reply_reminder_set">All right, I\'ll remind you %1$s: %2$s.</string>
-    <string name="reply_alarm_set">Alarm set for %1$s.</string>
+    <string name="reply_alarm_set">Alarm set, it will ring %1$s.</string>
     <string name="reply_reminder_inexact">I may be late, because the system does not allow me exact alarms.</string>
     <string name="reply_reminders">Number of reminders: %1$d. %2$s.</string>
     <string name="reply_alarm_item">alarm</string>
@@ -129,7 +129,15 @@
     <string name="reply_reminder_which">Several reminders fit, %1$d in total: %2$s. I have cancelled nothing. Name one, for example: delete the reminder about the tea, or: cancel the alarm at 7. You can also say: delete all reminders.</string>
     <string name="time_today">today at %1$s</string>
     <string name="time_tomorrow">tomorrow at %1$s</string>
-    <string name="time_other_day">%1$s at %2$s</string>
+    <string name="time_day_after_tomorrow">the day after tomorrow at %1$s</string>
+    <string name="time_monday">on Monday at %1$s</string>
+    <string name="time_tuesday">on Tuesday at %1$s</string>
+    <string name="time_wednesday">on Wednesday at %1$s</string>
+    <string name="time_thursday">on Thursday at %1$s</string>
+    <string name="time_friday">on Friday at %1$s</string>
+    <string name="time_saturday">on Saturday at %1$s</string>
+    <string name="time_sunday">on Sunday at %1$s</string>
+    <string name="time_other_day">on %1$s at %2$s</string>
     <string name="reminder_channel">Reminders</string>
     <string name="reminder_due">Reminder: %1$s.</string>
     <string name="reminder_late">A late reminder from %1$s: %2$s.</string>

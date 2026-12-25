@@ -1,5 +1,6 @@
 package os.blazen.jessica.brain
 
+import java.time.ZonedDateTime
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
@@ -91,13 +92,38 @@ class CommandsTest {
             say("remind me tomorrow at 8 about the pills", "en"),
         )
         assertEquals(
-            "pl:reply_reminder_set[pl:time_other_day[27 grudnia,14:05],o urodzinach]",
+            "pl:reply_reminder_set[pl:time_sunday[14:05],o urodzinach]",
             say("przypomnij mi za 3 dni o urodzinach"),
         )
         assertTrue(
             say("jakie mam przypomnienia").startsWith(
                 "pl:reply_reminders[5,pl:time_today[14:15]: o herbacie. pl:time_tomorrow[6:30]: pl:reply_alarm_item.",
             ),
+        )
+    }
+
+    /** The 24th is a Thursday. */
+    @Test
+    fun `the day of a reminder is said`() {
+        val days = mapOf(
+            2 to "time_day_after_tomorrow[8:00]",
+            3 to "time_sunday[8:00]",
+            5 to "time_tuesday[8:00]",
+            6 to "time_wednesday[8:00]",
+            7 to "time_other_day[31 grudnia,8:00]", // a Thursday too
+            8 to "time_other_day[1 stycznia,8:00]",
+        )
+        for ((ahead, spoken) in days) {
+            val reminders = FakeReminders()
+            reminders.add("o lekach", ZonedDateTime.parse("2026-12-24T08:00:00+01:00").plusDays(ahead.toLong()), "pl")
+            val commands = testCommands(reminders = reminders)
+            fun reply(text: String) = (commands.run(commands.match(text, "pl"), text, "pl") as Outcome.Say).text
+            assertEquals("pl:reply_reminders[1,pl:$spoken: o lekach]", reply("jakie mam przypomnienia"))
+            assertEquals("pl:reply_reminder_cancelled[pl:$spoken: o lekach]", reply("usuń przypomnienie o lekach"))
+        }
+        assertEquals(
+            "en:reply_reminder_set[en:time_other_day[3 January,2:05 PM],about the pills]",
+            say("remind me in 10 days about the pills", "en"),
         )
     }
 
@@ -141,7 +167,7 @@ class CommandsTest {
         say("przypomnij mi pojutrze o 9 o lekarzu")
         assertEquals("pl:reply_reminder_not_found", say("usuń przypomnienie jutro o 9"))
         assertEquals(
-            "pl:reply_reminder_cancelled[pl:time_other_day[26 grudnia,9:00]: o lekarzu]",
+            "pl:reply_reminder_cancelled[pl:time_day_after_tomorrow[9:00]: o lekarzu]",
             say("usuń przypomnienie o 9"),
         )
         // A named day is not any day.

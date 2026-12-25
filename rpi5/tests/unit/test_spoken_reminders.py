@@ -13,6 +13,10 @@ from typing import Any
 import pytest
 import yaml
 
+from blazend.domains.ai_orchestrator.adapters.rpi5.assistant.due_words import (
+    reminder_lead,
+    spoken_due,
+)
 from blazend.domains.ai_orchestrator.adapters.rpi5.dispatch import IntentDispatcher, SettingsStore
 from blazend.domains.ai_orchestrator.adapters.rpi5.tools import SpokenReminder, Tools
 from blazend.domains.context.adapters.rpi5.memory import MemoryStore
@@ -63,7 +67,7 @@ def test_intent_event_params_reach_the_stored_reminder(tmp_path) -> None:
 
     text = say("add_reminder", "przypomnij mi jutro o ósmej o lekach", text="jutro o ósmej o lekach",
                due=_iso(TOMORROW), subject="o lekach", keys="lek")
-    assert text == "Przypomnę Ci o 08:00: o lekach."
+    assert text == "Przypomnę Ci jutro o 08:00: o lekach."
     [rem] = MemoryStore(tmp_path / "memory.json").pending()
     assert (rem.text, rem.due, rem.keys) == ("o lekach", TOMORROW.isoformat(), ["lek"])
 
@@ -72,7 +76,7 @@ def test_intent_event_params_reach_the_stored_reminder(tmp_path) -> None:
     # Not the next upcoming one: the one that was named.
     text = say("reminder_delete", "usuń przypomnienie o herbatę", text=" o herbatę",
                subject="o herbatę", keys="herbac")
-    assert text == "Skasowałam: 09:00 — o herbacie."
+    assert text == "Skasowałam: jutro o 09:00 — o herbacie."
     assert [r.text for r in store.pending()] == ["o lekach"]
 
 
@@ -108,6 +112,54 @@ def test_params_of_an_older_nlu_fall_back_to_timeparse(tools) -> None:
     assert datetime.fromisoformat(rem.due).hour == 15 and rem.keys is None
 
 
+# -- the day ------------------------------------------------------------------
+@pytest.mark.parametrize(("days", "pl", "en"), [
+    (0, "09:00", "09:00"),
+    (1, "jutro o 09:00", "tomorrow at 09:00"),
+    (2, "pojutrze o 09:00", "the day after tomorrow at 09:00"),
+    (3, "w niedzielę o 09:00", "on Sunday at 09:00"),
+    (4, "w poniedziałek o 09:00", "on Monday at 09:00"),
+    (5, "we wtorek o 09:00", "on Tuesday at 09:00"),
+    (6, "w środę o 09:00", "on Wednesday at 09:00"),
+    (7, "31 grudnia o 09:00", "on 31 December at 09:00"),  # a Thursday, like today
+    (8, "1 stycznia o 09:00", "on 1 January at 09:00"),
+])
+def test_the_day_is_said_unless_it_is_today(days, pl, en) -> None:
+    # Late on a Thursday: calendar dates count, not hours.
+    now = datetime(2026, 12, 24, 23, 50)
+    due = datetime(2026, 12, 24, 9) + timedelta(days=days)
+    assert (spoken_due(due, now, "pl"), spoken_due(due, now, "en")) == (pl, en)
+
+
+def test_every_weekday_has_its_polish_form() -> None:
+    monday = datetime(2026, 12, 28, 9)
+    said = [spoken_due(monday + timedelta(days=n), monday + timedelta(days=n - 3), "pl") for n in range(7)]
+    assert said == [f"{day} o 09:00" for day in (
+        "w poniedziałek", "we wtorek", "w środę", "w czwartek", "w piątek", "w sobotę", "w niedzielę")]
+
+
+@pytest.mark.parametrize(("category", "lang", "today", "tomorrow"), [
+    ("alarm", "pl", "Ustawiłam budzik na 18:30", "Ustawiłam budzik, zadzwoni jutro o 18:30"),
+    ("alarm", "en", "Alarm set for 18:30", "Alarm set, it will ring tomorrow at 18:30"),
+    ("event", "pl", "Zapisałam na 18:30", "Zapisałam wydarzenie, jutro o 18:30"),
+    ("event", "en", "Saved for 18:30", "Event saved, tomorrow at 18:30"),
+    ("reminder", "pl", "Przypomnę Ci o 18:30", "Przypomnę Ci jutro o 18:30"),
+    ("reminder", "en", "I'll remind you at 18:30", "I'll remind you tomorrow at 18:30"),
+])
+def test_confirmations_with_and_without_a_day(category, lang, today, tomorrow) -> None:
+    now = datetime(2026, 12, 24, 14, 5)
+    due = datetime(2026, 12, 24, 18, 30)
+    assert reminder_lead(category, due, now, lang) == today
+    assert reminder_lead(category, due + timedelta(days=1), now, lang) == tomorrow
+
+
+def test_the_list_names_the_day(tools) -> None:
+    _add(tools, "o lekach", "lek", TOMORROW)
+    _add(tools, "o praniu", "pran", TOMORROW + timedelta(days=1))
+    assert tools.run("context.recall_reminders", {}, "pl").text == (
+        "Twoje przypomnienia: jutro o 08:00 — o lekach; pojutrze o 08:00 — o praniu.")
+
+
 # -- cancelling ---------------------------------------------------------------
 def test_cancel_by_subject(tools) -> None:
     _add(tools, "o zielonej herbacie", "zielon herbac", TOMORROW)
@@ -126,13 +178,16 @@ def test_a_subject_that_matches_nothing_cancels_nothing(tools, lang, words) -> N
     assert _left(tools) == {"o lekach"}
 
 
-@pytest.mark.parametrize(("lang", "words"), [("pl", "Niczego nie skasowałam"), ("en", "haven't cancelled")])
-def test_several_equal_matches_are_read_and_kept(tools, lang, words) -> None:
+@pytest.mark.parametrize(("lang", "items", "words"), [
+    ("pl", "jutro o 08:00 — o lekach; jutro o 20:00 — wziąć leki", "Niczego nie skasowałam"),
+    ("en", "tomorrow at 08:00 — o lekach; tomorrow at 20:00 — wziąć leki", "haven't cancelled"),
+])
+def test_several_equal_matches_are_read_and_kept(tools, lang, items, words) -> None:
     _add(tools, "o lekach", "lek", TOMORROW)
     _add(tools, "wziąć leki", "wzia lek", TOMORROW + timedelta(hours=12))
     res = _cancel(tools, lang, subject="o lekach", keys="lek")
     assert res.payload["cancelled"] == 0 and len(res.payload["matches"]) == 2
-    assert "08:00 — o lekach; 20:00 — wziąć leki" in res.text and words in res.text
+    assert items in res.text and words in res.text
     assert len(tools.memory.pending()) == 2
     # The time settles it; "all" takes both.
     assert _cancel(tools, due=_iso(TOMORROW), subject="o lekach", keys="lek").payload["cancelled"] == 1

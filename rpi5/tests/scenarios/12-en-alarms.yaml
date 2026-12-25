@@ -40,17 +40,17 @@ turns:
   # Times in words, cancelling by subject (2026-12-25).
   - user: "remind me tomorrow at half past seven about the pills"
     expect:
-      assistant_says_contains: "07:30: the pills"
+      assistant_says_contains: "tomorrow at 07:30: the pills"
       assistant_language: en
 
   - user: "remind me tomorrow evening at eight about the tea"
     expect:
-      assistant_says_contains: "20:00: the tea"
+      assistant_says_contains: "tomorrow at 20:00: the tea"
       assistant_language: en
 
   - user: "delete the reminder about the tea"
     expect:
-      assistant_says_contains: "Cancelled: 20:00 — the tea"
+      assistant_says_contains: "Cancelled: tomorrow at 20:00 — the tea"
       assistant_language: en
 
   - user: "delete the reminder about the pool"
@@ -60,7 +60,7 @@ turns:
 
   - user: "remind me the day after tomorrow at eight in the evening about the pills"
     expect:
-      assistant_says_contains: "20:00: the pills"
+      assistant_says_contains: "the day after tomorrow at 20:00: the pills"
       assistant_language: en
 
   # Three fit, "take my pills" too: she reads them and cancels none.
