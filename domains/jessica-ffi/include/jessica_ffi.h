@@ -225,6 +225,16 @@ char *jessica_ffi_parse_reminder(const uint8_t *utterance_ptr,
                                  const uint8_t *now_ptr,
                                  uintptr_t now_len);
 
+/**
+ * The words of a reminder's subject that say something, as stems, so that "o
+ * herbacie" finds "kupić herbatę": two subjects match when they share a key.
+ *
+ * Returns a heap-allocated NUL-terminated JSON array of strings (empty when no word
+ * says anything) the caller owns and must free via [`jessica_ffi_free_string`] — or
+ * NULL on bad input.
+ */
+char *jessica_ffi_reminder_keys(const uint8_t *subject_ptr, uintptr_t subject_len);
+
 #if defined(JESSICA_FFI_WAKE)
 /**
  * Create a detector for mono 16 kHz audio.

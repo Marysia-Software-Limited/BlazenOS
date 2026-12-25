@@ -4,7 +4,10 @@ import java.time.ZonedDateTime
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
-/** The JSON literals are those of the Rust test `parse_reminder_returns_json_or_null`. */
+/**
+ * The JSON literals are those of the Rust tests `parse_reminder_returns_json_or_null` and
+ * `reminder_keys_returns_a_json_array_or_null`.
+ */
 class ReminderTimeTest {
 
     private val now = ZonedDateTime.parse("2026-12-24T14:05:20+01:00[Europe/Warsaw]")
@@ -17,6 +20,12 @@ class ReminderTimeTest {
 
         val alarm = ReminderTime.parse("""{"due":"2026-12-25T07:00:00","delay_s":null,"text":""}""")
         assertEquals("2026-12-25T07:00+01:00[Europe/Warsaw]", alarm.dueFrom(now).toString())
+    }
+
+    @Test
+    fun `subject keys`() {
+        assertEquals(listOf("zielon", "herbac"), JessicaCore.parseKeys("""["zielon","herbac"]"""))
+        assertEquals(emptyList(), JessicaCore.parseKeys("[]"))
     }
 
     @Test

@@ -75,6 +75,13 @@ class JessicaCore private constructor(private val handle: Long) {
             null
         }
 
+    /**
+     * The word stems of a reminder's subject: "o herbacie" and "kupić herbatę" share one.
+     * Null without the library, like [parseReminder].
+     */
+    fun reminderKeys(subject: String): List<String>? =
+        if (isNative) JessicaCoreNative.nativeReminderKeys(subject)?.let(::parseKeys).orEmpty() else null
+
     /** Release the underlying handle. Do not use the instance afterwards. */
     fun close() {
         if (isNative) JessicaCoreNative.nativeFree(handle)
@@ -85,6 +92,8 @@ class JessicaCore private constructor(private val handle: Long) {
 
         fun create(): JessicaCore =
             JessicaCore(if (JessicaCoreNative.LIB_AVAILABLE) JessicaCoreNative.nativeNew() else 0L)
+
+        internal fun parseKeys(raw: String): List<String> = json.decodeFromString(raw)
 
         /** Parse the serde JSON produced by `jessica_ffi_match_intent`. */
         internal fun parseMatch(raw: String): IntentMatch {
