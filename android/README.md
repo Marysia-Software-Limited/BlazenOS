@@ -114,7 +114,11 @@ shared catalogue gains an intent without a route.
 "ustaw budzik na 7", "obudź mnie o 6:45", "jakie mam przypomnienia". Times may be
 digits or words: "o siódmej trzydzieści", "o wpół do ósmej", "za kwadrans ósma",
 "za dwie godziny", "at half past seven", "jutro wieczorem o 8", "o 11 w nocy",
-"za 3 dni o 8", "za tydzień o 8", "w piątek o 9". She names the day in her answer:
+"za 3 dni o 8", "za tydzień o 8", "w piątek o 9", "w przyszły piątek o 9" or "za
+tydzień w piątek o 9" (the Friday of the next calendar week), "31 grudnia o 9",
+"pierwszego stycznia o ósmej", "3.02 o 8", "on February 3rd at 6 pm" (the next such
+date, unless you say the year). A day without an hour is not enough: she asks for the
+time. She names the day in her answer:
 "dziś", "jutro", "pojutrze", the weekday within six days, else the date. An hour without "rano" or "wieczorem" is
 read on the 24-hour clock ("o ósmej" is 8:00, today or tomorrow). If she does not
 understand the time, she asks for it.

@@ -539,7 +539,9 @@ odwołaj/anuluj/wyłącz alarm [o 6:30]" to cancel by time or the next upcoming 
 (`context.delete_reminder` → `MemoryStore.cancel_reminders`); "usuń wszystkie
 [moje] przypomnienia" cancels all of them, "usuń wszystkie budziki" the alarms only.
 Since 2026-12-25 times may be words ("o siódmej trzydzieści", "w piątek o 9", "za
-tydzień o 8"); a reminder for another day is read with its day ("jutro o 09:00", "w
+tydzień o 8", "za tydzień w piątek o 9" for the Friday of the next calendar week) and
+dates ("31 grudnia o 9", "pierwszego stycznia na ósmą", "3.02 o 8": the next one unless
+the year is said; a day without an hour is asked about); a reminder for another day is read with its day ("jutro o 09:00", "w
 piątek o 09:00", "31 grudnia o 09:00": `reminder.at_*`, tables `on_days` and `months`
 in `phrases.yaml`); and "usuń przypomnienie o herbacie" cancels by
 subject; when several fit she reads them and cancels none
