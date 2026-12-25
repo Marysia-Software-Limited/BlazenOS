@@ -10,6 +10,7 @@ See docs/19-DOMAIN-ARCHITECTURE.md and docs/16-SYNC-PROTOCOL.md.
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from datetime import datetime
 from typing import TYPE_CHECKING, Protocol
 
@@ -34,7 +35,8 @@ class MemoryStorePort(Protocol):
     def get_profile(self, key: str, default: str | None = None) -> str | None: ...
 
     def add_reminder(
-        self, text: str, *, due: datetime, now: datetime, category: str = "reminder"
+        self, text: str, *, due: datetime, now: datetime, category: str = "reminder",
+        keys: Sequence[str] | None = None,
     ) -> Reminder: ...
 
     def pending(self) -> list[Reminder]: ...
