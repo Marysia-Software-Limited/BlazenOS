@@ -46,3 +46,9 @@ def test_appliance_profile_touches_only_pcm(orch, monkeypatch):
     calls = _capture(monkeypatch)
     orch._amixer("60%")
     assert calls == [["amixer", "-c", "USB", "set", "PCM", "60%"]]
+
+
+def test_the_test_run_itself_has_no_mixer_card():
+    """conftest empties BLAZEN_MIXER_CARD: an Orchestrator built in a test must
+    not move the volume of the machine the tests run on."""
+    assert supervisor._JABRA_CARD == ""

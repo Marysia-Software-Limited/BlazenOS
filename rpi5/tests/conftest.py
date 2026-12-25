@@ -38,6 +38,12 @@ if os.environ.get("BLAZEN_TEST_KEEP_ENV") != "1":
         os.environ.pop(_var, None)
     # Unit handling goes through this command; no test may reach real units.
     os.environ["BLAZEN_SYSTEMCTL"] = "true"
+# No test may reach the real speaker. On a machine with a Jabra (paul) every
+# Orchestrator a test started ran `amixer -c USB set PCM 30%` — the appliance
+# default — and left the speakerphone's own stage at 3/11 = -24 dB after each
+# gate (found 2026-12-25; "the volume drops by itself" since 2026-10-11). An
+# empty card makes the supervisor skip amixer; test_jabra_hw_pin sets its own.
+os.environ["BLAZEN_MIXER_CARD"] = ""
 os.environ.setdefault("BLAZEN_CONFIG_ROOT", str(REPO_ROOT / "configs"))
 os.environ.setdefault("BLAZEN_RUNTIME_DIR", tempfile.mkdtemp(prefix="blazen-test-rt-"))
 
