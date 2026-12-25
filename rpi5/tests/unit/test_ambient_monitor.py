@@ -16,6 +16,7 @@ from pathlib import Path
 
 from blazend.domains.systems.adapters.rpi5.orchestrator.supervisor import (
     _ambient_target_pct,
+    _room_level,
 )
 
 REPO = Path(__file__).resolve().parents[3]
@@ -42,6 +43,12 @@ def test_the_boost_stops_at_max_pct_but_the_user_may_go_higher():
     assert _ambient_target_pct(2000.0, current=75, **{**kw, "base": 70}) == 80
     assert _ambient_target_pct(2000.0, current=80, **{**kw, "base": 70}) == 80
     assert _ambient_target_pct(2000.0, current=90, **{**kw, "base": 90}) == 90
+
+
+def test_one_loud_sample_is_not_a_loud_room():
+    assert _room_level([1000.0]) == 1000.0
+    assert _room_level([1000.0, 3300.0, 1200.0]) == 1200.0
+    assert _room_level([2900.0, 3300.0, 1200.0]) == 2900.0
 
 
 def test_small_nudges_are_ignored():

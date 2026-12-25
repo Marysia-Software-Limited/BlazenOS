@@ -17,10 +17,12 @@ import math
 import os
 import random
 import re
+import statistics
 import struct
 import subprocess
 import sys
 import wave
+from collections import deque
 from collections.abc import Iterable
 from datetime import UTC, datetime
 from pathlib import Path
@@ -87,6 +89,12 @@ def _extract_address(text: str) -> str:
         return ""
     name = " ".join(words)
     return name[:1].upper() + name[1:]
+
+
+def _room_level(recent: Iterable[float]) -> float:
+    """The room's loudness for the volume decision: the median of the last few
+    samples, so a single laugh or a slammed door does not move the volume."""
+    return float(statistics.median(recent))
 
 
 def _ambient_target_pct(
@@ -2580,6 +2588,7 @@ class Orchestrator:
         sample_s = float(cfg.get("sample_s", 2))
         av = cfg.get("auto_volume", {}) or {}
         log.info("ambient monitor on %s (every %.0fs)", dev, interval)
+        recent: deque[float] = deque(maxlen=3)  # one loud sample is not a loud room
         while not self._stop.is_set():
             await asyncio.sleep(interval)
             if (self._speaker_busy.exists()
@@ -2591,9 +2600,10 @@ class Orchestrator:
                 continue
             self._ambient_rms = rms
             await self._state.update({"ambient": {"rms": round(rms, 1)}})
+            recent.append(rms)
             if bool(av.get("enabled", False)) and not self._radio.playing:
                 new = _ambient_target_pct(
-                    rms, self._volume_pct, base=self._volume_base,
+                    _room_level(recent), self._volume_pct, base=self._volume_base,
                     quiet_rms=float(av.get("quiet_rms", 40)),
                     loud_rms=float(av.get("loud_rms", 800)),
                     boost_pct=int(av.get("boost_pct", 20)),
