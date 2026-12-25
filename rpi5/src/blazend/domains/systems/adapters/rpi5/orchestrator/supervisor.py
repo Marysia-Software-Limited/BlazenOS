@@ -90,15 +90,21 @@ def _extract_address(text: str) -> str:
 
 
 def _ambient_target_pct(
-    rms: float, current: int, *, quiet_rms: float, loud_rms: float,
-    min_pct: int, max_pct: int, step_pct: int,
+    rms: float, current: int, *, base: int, quiet_rms: float, loud_rms: float,
+    boost_pct: int, max_pct: int, step_pct: int,
 ) -> int:
-    """Map an ambient-noise RMS to a media volume target (linear between the
-    quiet/loud anchors), moving at most ``step_pct`` per cycle (no pumping)
-    and ignoring nudges under 5 points. Pure — unit-tested without audio."""
+    """Map an ambient-noise RMS to a media volume target: the user's own volume
+    (``base``) in a quiet room, up to ``boost_pct`` more in a loud one (linear
+    between the quiet/loud anchors, never past ``max_pct`` unless the user set
+    more). Moves at most ``step_pct`` per cycle (no pumping) and ignores nudges
+    under 5 points. Pure — unit-tested without audio.
+
+    The room only ever ADDS to what the user chose: an absolute range (as before
+    2026-12-25) overrode every "ciszej" within minutes and sat at its maximum in
+    any lived-in room."""
     span = max(1.0, float(loud_rms - quiet_rms))
     frac = min(1.0, max(0.0, (rms - quiet_rms) / span))
-    target = min_pct + frac * (max_pct - min_pct)
+    target = min(float(max(base, max_pct)), base + frac * max(0, boost_pct))
     delta = max(float(-step_pct), min(float(step_pct), target - current))
     proposed = int(round(current + delta))
     return proposed if abs(proposed - current) >= 5 else current
@@ -573,7 +579,11 @@ class Orchestrator:
         # Radio "duck & verify": a wake while a stream plays may just be the
         # stream echoing into the mic, so we DUCK the output (not stop), listen,
         # and restore unless a real radio command follows.
-        self._volume_pct = _DEFAULT_VOLUME_PCT
+        # _volume_base is what the user chose (audio.volume: kept across restarts
+        # in settings.json); _volume_pct is what plays — the base plus the room's
+        # boost when auto_volume is on.
+        self._volume_base = self._dispatcher.volume() if self._dispatcher else _DEFAULT_VOLUME_PCT
+        self._volume_pct = self._volume_base
         self._ducked = False
         self._duck_task: asyncio.Task[None] | None = None
 
@@ -2583,10 +2593,10 @@ class Orchestrator:
             await self._state.update({"ambient": {"rms": round(rms, 1)}})
             if bool(av.get("enabled", False)) and not self._radio.playing:
                 new = _ambient_target_pct(
-                    rms, self._volume_pct,
+                    rms, self._volume_pct, base=self._volume_base,
                     quiet_rms=float(av.get("quiet_rms", 40)),
                     loud_rms=float(av.get("loud_rms", 800)),
-                    min_pct=int(av.get("min_pct", 40)),
+                    boost_pct=int(av.get("boost_pct", 20)),
                     max_pct=int(av.get("max_pct", 100)),
                     step_pct=int(av.get("step_pct", 10)))
                 if new != self._volume_pct:
@@ -2864,6 +2874,7 @@ class Orchestrator:
         if result.data.get("key") == "audio.volume":
             try:
                 self._volume_pct = max(0, min(100, int(result.data.get("value") or 0)))
+                self._volume_base = self._volume_pct  # the room's boost starts over
                 # Apply immediately, whichever the state. A volume command spoken
                 # over a playing stream ends the wake-duck too, so the radio jumps
                 # to the new level right away instead of waiting for the restore.

@@ -20,32 +20,53 @@ from blazend.domains.systems.adapters.rpi5.orchestrator.supervisor import (
 
 REPO = Path(__file__).resolve().parents[3]
 
-_KW = {"quiet_rms": 40.0, "loud_rms": 800.0,
-       "min_pct": 40, "max_pct": 100, "step_pct": 10}
+_KW = {"base": 50, "quiet_rms": 40.0, "loud_rms": 800.0,
+       "boost_pct": 20, "max_pct": 100, "step_pct": 10}
 
 
-def test_quiet_room_walks_volume_toward_minimum():
-    # Far target, but at most step_pct per cycle.
-    assert _ambient_target_pct(10.0, current=80, **_KW) == 70
+def test_quiet_room_walks_back_to_the_users_volume():
+    # Far target, but at most step_pct per cycle — and never under the base.
     assert _ambient_target_pct(10.0, current=70, **_KW) == 60
+    assert _ambient_target_pct(10.0, current=60, **_KW) == 50
+    assert _ambient_target_pct(10.0, current=50, **_KW) == 50
 
 
-def test_loud_room_walks_volume_up_and_saturates():
-    assert _ambient_target_pct(2000.0, current=80, **_KW) == 90
-    assert _ambient_target_pct(2000.0, current=95, **_KW) == 100
-    assert _ambient_target_pct(2000.0, current=100, **_KW) == 100
+def test_loud_room_adds_the_boost_and_no_more():
+    assert _ambient_target_pct(2000.0, current=50, **_KW) == 60
+    assert _ambient_target_pct(2000.0, current=60, **_KW) == 70
+    assert _ambient_target_pct(2000.0, current=70, **_KW) == 70
+
+
+def test_the_boost_stops_at_max_pct_but_the_user_may_go_higher():
+    kw = {**_KW, "max_pct": 80}
+    assert _ambient_target_pct(2000.0, current=75, **{**kw, "base": 70}) == 80
+    assert _ambient_target_pct(2000.0, current=80, **{**kw, "base": 70}) == 80
+    assert _ambient_target_pct(2000.0, current=90, **{**kw, "base": 90}) == 90
 
 
 def test_small_nudges_are_ignored():
-    # Mid-range room: target ≈ current → no churn.
-    mid = 40.0 + (800.0 - 40.0) * (72 - 40) / 60  # rms that maps to ~72%
-    assert _ambient_target_pct(mid, current=70, **_KW) == 70
+    mid = 40.0 + (800.0 - 40.0) * 0.6  # maps to base + 12
+    assert _ambient_target_pct(mid, current=60, **_KW) == 60
 
 
 def test_interpolation_is_monotonic():
-    vols = [_ambient_target_pct(r, current=40, **_KW)
+    vols = [_ambient_target_pct(r, current=50, **_KW)
             for r in (0, 100, 300, 500, 900)]
     assert vols == sorted(vols)
+
+
+def test_the_stored_volume_is_the_starting_volume(tmp_path):
+    from blazend.domains.ai_orchestrator.adapters.rpi5.dispatch import (
+        IntentDispatcher,
+        SettingsStore,
+    )
+    from blazend.domains.systems.adapters.rpi5.orchestrator.supervisor import Orchestrator
+
+    store = SettingsStore(tmp_path / "settings.json")
+    store.set("audio.volume", 35)
+    orch = Orchestrator(runtime_dir_=tmp_path,
+                        dispatcher=IntentDispatcher({}, {}, SettingsStore(tmp_path / "settings.json")))
+    assert (orch._volume_base, orch._volume_pct) == (35, 35)
 
 
 def test_speaker_check_analyser_detects_tones(tmp_path):

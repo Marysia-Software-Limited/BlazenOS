@@ -137,6 +137,13 @@ class IntentDispatcher:
             self._tool_kit = Tools()
         return self._tool_kit
 
+    def volume(self) -> int:
+        """The user's output volume (0-100 %): the last spoken choice, else the default."""
+        try:
+            return max(0, min(100, int(self._settings.get("audio.volume"))))
+        except (TypeError, ValueError):
+            return int(_DEFAULTS["audio.volume"])
+
     def pinned_language(self) -> str | None:
         """Currently pinned reply language (None = auto-detect)."""
         pinned = self._settings.get("languages.pinned")

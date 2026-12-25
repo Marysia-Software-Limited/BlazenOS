@@ -25,6 +25,9 @@ class _FakeDispatcher:
         self.calls.append(name)
         return DispatchResult(speak="ok", language=language, action="tool")
 
+    def volume(self) -> int:
+        return 50
+
     def pinned_language(self) -> str | None:
         return None
 

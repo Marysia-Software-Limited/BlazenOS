@@ -62,14 +62,16 @@ volume:
 # without a second ear), and optional ambient-driven media volume. Feature is
 # OFF unless `device` is set (the Pi ships no such mic). Measurements run only
 # while the speaker is idle; auto_volume nudges the media level between
-# playbacks (linear between the quiet/loud RMS anchors, ≤step_pct per cycle).
+# playbacks: the user's own volume in a quiet room, up to boost_pct more in a
+# loud one (linear between the quiet/loud RMS anchors, never past max_pct,
+# ≤step_pct per cycle). It only adds to what the user chose.
 ambient_mic:
   device: ""                 # e.g. "plughw:CARD=Generic,DEV=0"; "" = off
   interval_s: 30
   sample_s: 2
   auto_volume:
     enabled: false
-    min_pct: 40
+    boost_pct: 20
     max_pct: 100
     quiet_rms: 40
     loud_rms: 800

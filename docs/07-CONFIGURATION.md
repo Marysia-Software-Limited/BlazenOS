@@ -452,9 +452,13 @@ OFF unless `device` names an ALSA capture (the Pi ships none; paul uses its
 built-in ALC269VC). Every `interval_s` the orchestrator — only while the
 speaker is idle and no dialog is pending — records `sample_s`, keeps the
 MEDIAN 200 ms-block RMS as `ambient.rms` in state.json, and with
-`auto_volume.enabled` walks the media volume toward the room level (linear
-between `quiet_rms`→`min_pct` and `loud_rms`→`max_pct`, at most `step_pct`
-per cycle, applied between playbacks — never mid-stream). The same mic powers
+`auto_volume.enabled` adds to the user's own volume in a loud room: nothing at
+`quiet_rms`, `boost_pct` points at `loud_rms` (linear in between, never past
+`max_pct`, at most `step_pct` per cycle, applied between playbacks — never
+mid-stream). It never goes below what the user chose (`audio.volume`, kept
+across restarts), and a spoken volume command starts the boost over. Until
+2026-12-25 it was an absolute `min_pct`…`max_pct` range, which overrode every
+"ciszej" within minutes; `min_pct` is no longer read. The same mic powers
 `make speaker-check` (closed-loop speaker verification via FFT tone bins).
 
 ## Output loudness leveling + speech compression (`audio.yaml`)
