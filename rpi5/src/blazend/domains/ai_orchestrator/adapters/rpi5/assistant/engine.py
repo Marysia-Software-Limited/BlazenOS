@@ -1109,7 +1109,7 @@ class Assistant:
         )
 
     def _recall_reminders(self, lang: str, *, now: datetime) -> Reply:
-        pend = self.memory.pending()
+        pend = sorted(self.memory.pending(), key=lambda r: r.due)  # soonest first
         if not pend:
             return Reply(msg("reminder.none", lang), lang, "recall")
         lines = "; ".join(

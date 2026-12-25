@@ -418,7 +418,7 @@ class Tools:
             "recall", {"deleted": item.id, "kind": item.kind})
 
     def recall_reminders(self, lang: str) -> ToolResult:
-        pend = self.memory.pending()
+        pend = sorted(self.memory.pending(), key=lambda r: r.due)  # soonest first
         if not pend:
             return ToolResult(True, msg("reminder.none", lang), "recall")
         return ToolResult(

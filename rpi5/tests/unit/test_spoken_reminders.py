@@ -160,6 +160,13 @@ def test_the_list_names_the_day(tools) -> None:
         "Twoje przypomnienia: jutro o 08:00 — o lekach; pojutrze o 08:00 — o praniu.")
 
 
+def test_the_list_starts_with_the_soonest(tools) -> None:
+    _add(tools, "o praniu", "pran", TOMORROW + timedelta(days=1))
+    _add(tools, "o lekach", "lek", TOMORROW)
+    assert tools.run("context.recall_reminders", {}, "pl").text == (
+        "Twoje przypomnienia: jutro o 08:00 — o lekach; pojutrze o 08:00 — o praniu.")
+
+
 # -- cancelling ---------------------------------------------------------------
 def test_cancel_by_subject(tools) -> None:
     _add(tools, "o zielonej herbacie", "zielon herbac", TOMORROW)
