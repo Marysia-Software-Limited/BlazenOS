@@ -6,7 +6,9 @@
 //! its local time and resolves the answer in its own zone.
 //!
 //! An hour without "rano"/"wieczorem"/"am"/"pm" is taken on the 24-hour clock at its
-//! next occurrence: at 14:05 both "o 8" and "o ósmej" mean 8:00 tomorrow.
+//! next occurrence: at 14:05 both "o 8" and "o ósmej" mean 8:00 tomorrow. A calendar
+//! date without a year is its next occurrence, too. A date, "jutro" or a weekday without
+//! an hour is not a time, and neither is 30 February.
 //!
 //! [`reminder_keys`] turns the words of a subject into stems, so that "o herbacie"
 //! finds "kupić herbatę".
@@ -67,6 +69,15 @@ impl LocalDateTime {
         Self {
             seconds: (self.seconds.div_euclid(DAY_S) + days) * DAY_S + minute_of_day * 60,
         }
+    }
+
+    /// `minute_of_day` on that date; None when there is no such date.
+    fn on(year: i64, month: u32, day: u32, minute_of_day: i64) -> Option<Self> {
+        Some(Self::new(year, month, day, 0, 0, 0)?.at(0, minute_of_day))
+    }
+
+    fn year(self) -> i64 {
+        civil_from_days(self.seconds.div_euclid(DAY_S)).0
     }
 
     /// Monday is 0.
@@ -152,7 +163,8 @@ pub struct ReminderRequest {
     pub text: String,
 }
 
-/// None when no time is recognised, or when "today" was said and it has passed.
+/// None when no time is recognised, when "today" was said and it has passed, or when the
+/// date does not exist.
 pub fn parse_reminder(utterance: &str, now: LocalDateTime) -> Option<ReminderRequest> {
     let words = Words::new(utterance);
     let body = words.lead();
@@ -167,7 +179,36 @@ pub fn parse_reminder(utterance: &str, now: LocalDateTime) -> Option<ReminderReq
     }
 
     let clock = words.find(body, |i| words.clock(i));
+    let mut spans = Vec::new();
     let day = match relative {
+        Some((from, (to, Relative::Weeks(weeks)))) => {
+            let clock_span = clock.as_ref().map(|(from, (to, _))| (*from, *to));
+            match words.day_of_week_ahead(body, (from, to), clock_span) {
+                Some((day_from, (day_to, day))) => {
+                    spans.push((from, to));
+                    let date = match day.date {
+                        Date::Weekday(weekday) | Date::InWeeks { weekday, .. } => {
+                            Date::InWeeks { weeks, weekday }
+                        }
+                        date => date,
+                    };
+                    let half = day.half;
+                    Some((day_from, (day_to, Day { date, half })))
+                }
+                None if clock.is_none() => {
+                    return Some(ReminderRequest {
+                        due: now.plus_seconds(weeks * 7 * DAY_S),
+                        delay_s: None,
+                        text: words.subject(body, &[(from, to)]),
+                    });
+                }
+                None => {
+                    let (to, half) = words.day_part(to);
+                    let date = Date::Ahead(weeks * 7);
+                    Some((from, (to, Day { date, half })))
+                }
+            }
+        }
         Some((from, (to, Relative::Days { days, minutes }))) => {
             // "za 3 dni" alone is this hour; "za 3 dni o 8" names another one.
             if clock.is_none() || minutes > 0 {
@@ -181,10 +222,13 @@ pub fn parse_reminder(utterance: &str, now: LocalDateTime) -> Option<ReminderReq
             let date = Date::Ahead(days);
             Some((from, (to, Day { date, half })))
         }
-        _ => words.find(body, |i| words.day(i)),
+        _ => {
+            let (from, (to, _)) = clock.as_ref()?;
+            words.day_for(body, (*from, *to))
+        }
     };
     let (from, (to, clock)) = clock?;
-    let mut spans = vec![(from, to)];
+    spans.push((from, to));
 
     // "o 8 wieczorem", "jutro wieczorem … o 8", "wieczorem o 8", "wieczorem jutro o 8"
     let mut half = clock.half.or(day.as_ref().and_then(|(_, (_, d))| d.half));
@@ -212,13 +256,26 @@ pub fn parse_reminder(utterance: &str, now: LocalDateTime) -> Option<ReminderReq
         Some(Date::Ahead(0)) if night => now.at(1, minute),
         Some(Date::Ahead(0)) => return None, // "today at 8", said at noon
         Some(Date::Ahead(days)) => now.at(days, minute),
-        Some(Date::NextWeek(weekday)) => now.at(7 - now.weekday() + weekday, minute),
+        Some(Date::InWeeks { weeks, weekday }) => {
+            now.at(weeks * 7 - now.weekday() + weekday, minute)
+        }
         Some(Date::Weekday(weekday)) => match (weekday - now.weekday()).rem_euclid(7) {
             0 if today > now => today,
             0 if night => now.at(1, minute),
             0 => now.at(7, minute),
             days => now.at(days, minute),
         },
+        Some(Date::Calendar { year, month, day }) => {
+            // 29 February may be eight years away.
+            let years = year.map_or(now.year()..=now.year() + 8, |y| y..=y);
+            years
+                .filter_map(|y| LocalDateTime::on(y, month, day, minute))
+                .find_map(|due| match due {
+                    _ if due > now => Some(due),
+                    _ if night && due == today => Some(now.at(1, minute)),
+                    _ => None,
+                })?
+        }
     };
     Some(ReminderRequest {
         due,
@@ -274,6 +331,7 @@ fn stem(word: &str) -> String {
 enum Relative {
     Seconds(i64),
     Days { days: i64, minutes: i64 },
+    Weeks(i64),
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -310,8 +368,15 @@ enum Date {
     Ahead(i64),
     /// The coming one, today included; Monday is 0.
     Weekday(i64),
-    /// "w przyszły piątek": of the week that starts next Monday.
-    NextWeek(i64),
+    /// "w przyszły piątek", "za tydzień w piątek": of the calendar week that starts so
+    /// many Mondays from now.
+    InWeeks { weeks: i64, weekday: i64 },
+    /// "31 grudnia"; it may not exist.
+    Calendar {
+        year: Option<i64>,
+        month: u32,
+        day: u32,
+    },
 }
 
 struct Day {
@@ -493,6 +558,9 @@ impl<'a> Words<'a> {
                 minutes: extra,
             }
         } else if self.is(unit, &["tydzien", "tygodnie", "tygodni", "week", "weeks"]) {
+            if extra == 0 {
+                return Some((end, Relative::Weeks(n)));
+            }
             Relative::Days {
                 days: n * 7,
                 minutes: extra,
@@ -631,6 +699,9 @@ impl<'a> Words<'a> {
         }
         let named = self.is(i + 1, &["godzine", "godzinie"]);
         let i_hour = i + 1 + usize::from(named);
+        if self.calendar(i_hour).is_some() {
+            return None; // "na 5 stycznia"
+        }
         if let Some((end, hour, minute)) = self.digits(i_hour) {
             let end = end + usize::from(self.at(end) == "o'clock");
             return self.with_half_of_day(end, hour, minute);
@@ -766,6 +837,9 @@ impl<'a> Words<'a> {
     /// Minutes after an hour in words: "trzydzieści", "zero pięć", "oh five", "15".
     /// One to nine need the zero, or "o ósmej dwie tabletki" would be 8:02.
     fn minutes(&self, i: usize) -> Option<(usize, i64)> {
+        if self.calendar(i).is_some() {
+            return None; // "o ósmej 31 grudnia"
+        }
         if self.is(i, &["zero", "oh"]) {
             if self.at(i + 1) == "zero" {
                 return Some((i + 2, 0));
@@ -788,8 +862,55 @@ impl<'a> Words<'a> {
         self.number(i).filter(|(_, n)| (1..60).contains(n))
     }
 
-    /// "jutro", "na pojutrze", "w piątek", "tomorrow morning", "tonight".
+    /// The day that goes with the hour at `clock`: the first one, but "o bilecie na 31
+    /// grudnia jutro o 8" is tomorrow, and the date a part of the subject.
+    fn day_for(&self, body: usize, clock: (usize, usize)) -> Option<(usize, (usize, Day))> {
+        let first = self.find(body, |i| self.day(i))?;
+        let beside = |from: usize, to: usize| to == clock.0 || from == clock.1;
+        let (from, (to, day)) = &first;
+        if !matches!(day.date, Date::Calendar { .. }) || *from == body || beside(*from, *to) {
+            return Some(first);
+        }
+        let other = self.find(*to, |i| {
+            self.day(i)
+                .filter(|(end, day)| beside(i, *end) && !matches!(day.date, Date::Calendar { .. }))
+        });
+        other.or(Some(first))
+    }
+
+    /// The day named beside "za tydzień": "za tydzień w piątek", "za tydzień o 9 w
+    /// piątek", "w piątek za tydzień".
+    fn day_of_week_ahead(
+        &self,
+        body: usize,
+        week: (usize, usize),
+        clock: Option<(usize, usize)>,
+    ) -> Option<(usize, (usize, Day))> {
+        let named = |i: usize| {
+            self.day(i)
+                .filter(|(_, day)| !matches!(day.date, Date::Ahead(_)))
+        };
+        let after_clock = clock.filter(|(from, _)| *from == week.1);
+        [Some(week.1), after_clock.map(|(_, to)| to)]
+            .into_iter()
+            .flatten()
+            .find_map(|i| Some((i, named(i)?)))
+            .or_else(|| {
+                self.find(body, |i| named(i).filter(|(end, _)| *end == week.0))
+                    .filter(|(from, _)| *from < week.0)
+            })
+    }
+
+    /// "jutro", "na pojutrze", "w piątek", "31 grudnia", "tomorrow morning", "tonight".
+    /// A date next to the name of its day decides: "w czwartek 31 grudnia".
     fn day(&self, i: usize) -> Option<(usize, Day)> {
+        if let Some((end, date)) = self.calendar(i) {
+            let weekday = self
+                .weekday(end)
+                .filter(|_| self.is(end, &["w", "we", "on"]));
+            let (end, half) = self.day_part(weekday.map_or(end, |(end, _)| end));
+            return Some((end, Day { date, half }));
+        }
         let named = i + usize::from(self.is(i, &["na", "for"]));
         if self.at(named) == "tonight" {
             let day = Day {
@@ -810,12 +931,13 @@ impl<'a> Words<'a> {
                 None => self.weekday(i)?,
             },
         };
+        let (end, date) = self.calendar(end).unwrap_or((end, date));
         let (end, half) = self.day_part(end);
         Some((end, Day { date, half }))
     }
 
     /// "w piątek", "we wtorek", "w przyszłą środę", "on Friday". Without a preposition
-    /// only before the hour: "Friday at 9".
+    /// only before the hour or a date: "Friday at 9", "Friday, January 1st".
     fn weekday(&self, i: usize) -> Option<(usize, Date)> {
         const NAMES: [(&str, &str); 7] = [
             ("poniedzialek", "monday"),
@@ -827,19 +949,253 @@ impl<'a> Words<'a> {
             ("niedziele", "sunday"),
         ];
         let which = i + usize::from(self.is(i, &["w", "we", "na", "on", "for"]));
-        let next = self.is(which, &["przyszly", "przyszla", "next"]);
+        let next = self.is(
+            which,
+            &["przyszly", "przyszla", "nastepny", "nastepna", "next"],
+        );
         let this = self.is(which, &["najblizszy", "najblizsza", "ten", "te", "this"]);
         let name = which + usize::from(next || this);
         let weekday = NAMES.iter().position(|(pl, en)| self.is(name, &[pl, en]))? as i64;
-        let hour_follows = self.is(self.day_part(name + 1).0, &["o", "at"]);
-        (name > i || hour_follows).then_some((
+        let time_follows =
+            self.is(self.day_part(name + 1).0, &["o", "at"]) || self.calendar(name + 1).is_some();
+        (name > i || time_follows).then_some((
             name + 1,
             if next {
-                Date::NextWeek(weekday)
+                Date::InWeeks { weeks: 1, weekday }
             } else {
                 Date::Weekday(weekday)
             },
         ))
+    }
+
+    // -- Calendar dates ------------------------------------------------------
+
+    /// "31 grudnia", "dnia trzeciego lutego 2027 roku", "3.02", "on the 3rd of
+    /// February", "January fifth". Also a date that does not exist, so that "30 lutego o
+    /// 9" is refused and not read as 9:00.
+    fn calendar(&self, i: usize) -> Option<(usize, Date)> {
+        if !self.date_may_start(i) {
+            return None;
+        }
+        let start = self
+            .any_sequence(
+                i,
+                &[
+                    &["na", "dzien"],
+                    &["w", "dniu"],
+                    &["dnia"],
+                    &["na"],
+                    &["on", "the"],
+                    &["for", "the"],
+                    &["on"],
+                    &["for"],
+                    &["the"],
+                ],
+            )
+            .unwrap_or(i);
+        let (end, day, month) = self
+            .day_then_month(start)
+            .or_else(|| self.month_then_day(start))
+            .or_else(|| self.numeric_date(start))?;
+        let (end, year) = self
+            .calendar_year(end)
+            .map_or((end, None), |(end, year)| (end, Some(year)));
+        Some((end, Date::Calendar { year, month, day }))
+    }
+
+    /// False inside a date, and for one that belongs to the subject: "zapłacić do 31
+    /// grudnia", "faktura z 5 stycznia", "na ulicy 3 Maja".
+    fn date_may_start(&self, i: usize) -> bool {
+        const INSIDE: [&str; 10] = [
+            "dnia",
+            "dzien",
+            "dniu",
+            "the",
+            "dwudziestego",
+            "trzydziestego",
+            "dwudziesty",
+            "trzydziesty",
+            "twenty",
+            "thirty",
+        ];
+        const OTHER_USE: [&str; 21] = [
+            "do", "od", "po", "przed", "z", "ulica", "ulicy", "ulice", "ul", "plac", "placu",
+            "aleja", "alei", "al", "until", "till", "by", "before", "after", "since", "from",
+        ];
+        let mut before = i;
+        while before > 0 && self.is(before - 1, &INSIDE) {
+            before -= 1;
+        }
+        before == 0 || !self.is(before - 1, &OTHER_USE)
+    }
+
+    fn day_then_month(&self, i: usize) -> Option<(usize, u32, u32)> {
+        let (end, day) = self.day_of_month(i)?;
+        let end = end + usize::from(self.at(end) == "of");
+        Some((end + 1, day, self.month(end, true)?))
+    }
+
+    fn month_then_day(&self, i: usize) -> Option<(usize, u32, u32)> {
+        let month = self.month(i, false)?;
+        let (end, day) = self.day_of_month(i + 1 + usize::from(self.at(i + 1) == "the"))?;
+        Some((end, day, month))
+    }
+
+    fn month(&self, i: usize, polish: bool) -> Option<u32> {
+        const MONTHS: [(&str, &str); 12] = [
+            ("stycznia", "january"),
+            ("lutego", "february"),
+            ("marca", "march"),
+            ("kwietnia", "april"),
+            ("maja", "may"),
+            ("czerwca", "june"),
+            ("lipca", "july"),
+            ("sierpnia", "august"),
+            ("wrzesnia", "september"),
+            ("pazdziernika", "october"),
+            ("listopada", "november"),
+            ("grudnia", "december"),
+        ];
+        let word = self.at(i);
+        (1..)
+            .zip(MONTHS)
+            .find(|(_, (pl, en))| word == *en || (polish && word == *pl))
+            .map(|(n, _)| n)
+    }
+
+    /// "31", "31st", "trzydziestego pierwszego", "thirty-first".
+    fn day_of_month(&self, i: usize) -> Option<(usize, u32)> {
+        let word = self.at(i);
+        if (1..=2).contains(&word.len()) && word.bytes().all(|b| b.is_ascii_digit()) {
+            let suffix = self.is(i + 1, &["st", "nd", "rd", "th", "go", "ego"]);
+            return Some((i + 1 + usize::from(suffix), word.parse().ok()?));
+        }
+        let joined = |ordinal: &dyn Fn(usize) -> Option<u32>, tens: Option<u32>| {
+            let units = ordinal(i + 1).filter(|n| (1..10).contains(n));
+            match (tens, units) {
+                (Some(tens), Some(units)) => Some((i + 2, tens + units)),
+                _ => Some((i + 1, ordinal(i)?)),
+            }
+        };
+        let polish = |i: usize| self.polish_ordinal(i);
+        let english = |i: usize| self.english_ordinal(i);
+        let polish_tens = polish(i).filter(|n| [20, 30].contains(n));
+        let english_tens = match word {
+            "twenty" => Some(20),
+            "thirty" => Some(30),
+            _ => None,
+        };
+        joined(&polish, polish_tens).or_else(|| joined(&english, english_tens))
+    }
+
+    /// "pierwszego", "pierwszy" … "dwudziestego", "trzydziestego".
+    fn polish_ordinal(&self, i: usize) -> Option<u32> {
+        let word = self.at(i);
+        let stem = word
+            .strip_suffix("ego")
+            .or_else(|| word.strip_suffix('y'))
+            .unwrap_or(word);
+        match stem {
+            "drugi" => Some(2),
+            "trzydziest" => Some(30),
+            // A bare stem is no word, save for "trzeci".
+            _ if stem == word && word != "trzeci" => None,
+            _ => (0..)
+                .zip(ORDINAL_STEMS)
+                .find(|(_, s)| *s == stem)
+                .map(|(n, _)| n),
+        }
+    }
+
+    fn english_ordinal(&self, i: usize) -> Option<u32> {
+        const ORDINALS: [&str; 20] = [
+            "first",
+            "second",
+            "third",
+            "fourth",
+            "fifth",
+            "sixth",
+            "seventh",
+            "eighth",
+            "ninth",
+            "tenth",
+            "eleventh",
+            "twelfth",
+            "thirteenth",
+            "fourteenth",
+            "fifteenth",
+            "sixteenth",
+            "seventeenth",
+            "eighteenth",
+            "nineteenth",
+            "twentieth",
+        ];
+        let word = self.at(i);
+        if word == "thirtieth" {
+            return Some(30);
+        }
+        (1..)
+            .zip(ORDINALS)
+            .find(|(_, o)| *o == word)
+            .map(|(n, _)| n)
+    }
+
+    /// "3.02 o 8", "dnia 3.02". After "o" it is an hour, after "na" only when no other
+    /// hour follows; before another word it is an amount ("2.05 kg").
+    fn numeric_date(&self, i: usize) -> Option<(usize, u32, u32)> {
+        let (day, month) = self.at(i).split_once('.')?;
+        if day.len() > 2 || month.len() > 2 {
+            return None;
+        }
+        let (day, month) = (day.parse().ok()?, month.parse().ok()?);
+        let end = i + 1;
+        let before = i.checked_sub(1).map_or("", |i| self.at(i));
+        if !["dnia", "dzien", "dniu"].contains(&before) {
+            if !(1..=31).contains(&day) || !(1..=12).contains(&month) {
+                return None;
+            }
+            let after = self.calendar_year(end).map_or(end, |(end, _)| end);
+            let date = match before {
+                "o" | "at" | "za" | "okolo" | "kolo" | "godzina" | "godzine" | "godzinie" => false,
+                "na" | "for" => self.hour_follows(self.day_part(after).0),
+                _ => {
+                    after > end
+                        || self.is(after, &["", "o", "na", "ze", "zeby", "at"])
+                        || self.half_of_day(after).is_some()
+                }
+            };
+            if !date {
+                return None;
+            }
+        }
+        Some((end, day, month))
+    }
+
+    /// "2027", "2027 roku"; right after "3.02." also "27".
+    fn calendar_year(&self, i: usize) -> Option<(usize, i64)> {
+        let word = self.at(i);
+        if !word.bytes().all(|b| b.is_ascii_digit()) {
+            return None;
+        }
+        let year = match word.len() {
+            4 => word.parse().ok().filter(|y| (2000..2100).contains(y))?,
+            2 if self.gap(i) == "." && self.at(i - 1).contains('.') => {
+                2000 + word.parse::<i64>().ok()?
+            }
+            _ => return None,
+        };
+        Some((i + 1 + usize::from(self.is(i + 1, &["roku", "r"])), year))
+    }
+
+    fn hour_follows(&self, i: usize) -> bool {
+        let hour = i + 1 + usize::from(self.is(i + 1, &["godzine", "godzinie"]));
+        self.noon_or_midnight(i).is_some()
+            || self.around_the_hour(i).is_some()
+            || (self.is(i, &["o", "na", "at"])
+                && (self.digits(hour).is_some()
+                    || self.number(hour).is_some()
+                    || self.polish_hour(hour, Case::Locative).is_some()
+                    || self.polish_hour(hour, Case::Nominative).is_some()))
     }
 
     // -- Numbers -------------------------------------------------------------
@@ -912,36 +1268,16 @@ impl<'a> Words<'a> {
 
     /// An hour as an ordinal: "siódmej", "dwudziestą pierwszą".
     fn polish_hour(&self, i: usize, case: Case) -> Option<(usize, i64)> {
-        const STEMS: [&str; 21] = [
-            "zerow",
-            "pierwsz",
-            "drug",
-            "trzeci",
-            "czwart",
-            "piat",
-            "szost",
-            "siodm",
-            "osm",
-            "dziewiat",
-            "dziesiat",
-            "jedenast",
-            "dwunast",
-            "trzynast",
-            "czternast",
-            "pietnast",
-            "szesnast",
-            "siedemnast",
-            "osiemnast",
-            "dziewietnast",
-            "dwudziest",
-        ];
         let ordinal = |i: usize| {
             let stem = match case {
                 Case::Locative => self.at(i).strip_suffix("ej")?,
                 Case::Nominative => self.at(i).strip_suffix('a')?,
             };
             let stem = if stem == "drugi" { "drug" } else { stem };
-            STEMS.iter().position(|s| *s == stem).map(|n| n as i64)
+            ORDINAL_STEMS
+                .iter()
+                .position(|s| *s == stem)
+                .map(|n| n as i64)
         };
         match (ordinal(i)?, ordinal(i + 1)) {
             // Up to 29, so that "dwudziestej piątej" is refused and not read as 20:00.
@@ -950,6 +1286,31 @@ impl<'a> Words<'a> {
         }
     }
 }
+
+/// "zerowa", "pierwsza" … "dwudziesta" without their endings.
+const ORDINAL_STEMS: [&str; 21] = [
+    "zerow",
+    "pierwsz",
+    "drug",
+    "trzeci",
+    "czwart",
+    "piat",
+    "szost",
+    "siodm",
+    "osm",
+    "dziewiat",
+    "dziesiat",
+    "jedenast",
+    "dwunast",
+    "trzynast",
+    "czternast",
+    "pietnast",
+    "szesnast",
+    "siedemnast",
+    "osiemnast",
+    "dziewietnast",
+    "dwudziest",
+];
 
 fn without_diacritic(c: char) -> char {
     match c {
@@ -1449,12 +1810,300 @@ mod tests {
         check("w przyszły piątek o 9", "2027-01-01T09:00:00", "");
         check("next Monday at 9", "2026-12-28T09:00:00", "");
         assert_eq!(parse("w piątek o lekach"), None);
+        check("w następną środę o 9", "2026-12-30T09:00:00", "");
+        check("w nastepny piatek o 9", "2027-01-01T09:00:00", "");
+        check(
+            "next Friday at 9 to call mom",
+            "2027-01-01T09:00:00",
+            "call mom",
+        );
+        assert_eq!(parse("w przyszły piątek"), None);
+        assert_eq!(parse("next Friday"), None);
         // Tomorrow; the Friday is a part of the subject.
         check(
             "jutro o 8 o spotkaniu w piątek",
             "2026-12-25T08:00:00",
             "o spotkaniu w piątek",
         );
+    }
+
+    /// The next calendar week starts on Monday the 28th.
+    #[test]
+    fn a_day_of_a_week_ahead() {
+        for text in [
+            "za tydzień w piątek o 9",
+            "za tydzień w piątek o dziewiątej",
+            "za tydzien w piatek o 9 rano",
+            "za tydzień o 9 w piątek",
+            "o 9 za tydzień w piątek",
+            "w piątek za tydzień o 9",
+            "in a week on Friday at 9",
+            "in a week, Friday at nine",
+            "in a week at 9 on Friday",
+        ] {
+            check(text, "2027-01-01T09:00:00", "");
+        }
+        check(
+            "za tydzień w poniedziałek o 9 o lekach",
+            "2026-12-28T09:00:00",
+            "o lekach",
+        );
+        check(
+            "za tydzień w niedzielę wieczorem o 8",
+            "2027-01-03T20:00:00",
+            "",
+        );
+        check("za dwa tygodnie w środę o 9", "2027-01-06T09:00:00", "");
+        check(
+            "in two weeks on Monday at 9 about the pills",
+            "2027-01-04T09:00:00",
+            "about the pills",
+        );
+        // Like "w piątek" without an hour.
+        assert_eq!(parse("za tydzień w piątek o lekach"), None);
+        assert_eq!(parse("in a week on Friday"), None);
+        // Not beside each other: the Friday is a part of the subject.
+        check(
+            "za tydzień o 9 o spotkaniu w piątek",
+            "2026-12-31T09:00:00",
+            "o spotkaniu w piątek",
+        );
+        // On a Sunday the next week starts tomorrow, on a Monday in seven days.
+        let due = |now: &str, text: &str| {
+            let r = parse_reminder(text, now.parse().unwrap()).unwrap();
+            r.due.to_string()
+        };
+        for (now, expected) in [
+            ("2026-12-27T14:05:20", "2027-01-01T09:00:00"),
+            ("2026-12-28T14:05:20", "2027-01-08T09:00:00"),
+        ] {
+            for text in ["za tydzień w piątek o 9", "next Friday at 9"] {
+                assert_eq!(due(now, text), expected, "{now} {text}");
+            }
+            assert_eq!(due(now, "w piątek o 9"), "2027-01-01T09:00:00");
+        }
+    }
+
+    // -- Calendar dates --------------------------------------------------------
+
+    #[test]
+    fn polish_dates() {
+        for text in [
+            "31 grudnia o 9",
+            "31 Grudnia o dziewiątej",
+            "trzydziestego pierwszego grudnia o dziewiątej",
+            "na 31 grudnia na dziewiątą",
+            "na dzień 31 grudnia na 9",
+            "w dniu 31 grudnia o 9",
+            "o 9 31 grudnia",
+            "o dziewiątej 31 grudnia",
+            "o dziewiątej trzydziestego pierwszego grudnia",
+            "31 grudnia 2026 o 9",
+            "31 grudnia 2026 roku o 9",
+            "31.12 o 9",
+            "31.12.2026 o 9",
+            "31.12.26 o 9",
+            "na 31.12 na 9",
+            "w czwartek 31 grudnia o 9",
+            "31 grudnia w czwartek o 9",
+            "za tydzień 31 grudnia o 9",
+        ] {
+            check(text, "2026-12-31T09:00:00", "");
+        }
+        check(
+            "31 grudnia o dziewiątej o lekach",
+            "2026-12-31T09:00:00",
+            "o lekach",
+        );
+        check(
+            "o lekach trzydziestego pierwszego grudnia o dziewiątej",
+            "2026-12-31T09:00:00",
+            "o lekach",
+        );
+        check(
+            "dnia 3 lutego o 18:30 o lekarzu",
+            "2027-02-03T18:30:00",
+            "o lekarzu",
+        );
+        check("3.02 o 8", "2027-02-03T08:00:00", "");
+        check("3.02 o lekach o ósmej", "2027-02-03T08:00:00", "o lekach");
+        check("dnia 3.2 o 8", "2027-02-03T08:00:00", "");
+        check("pierwszego stycznia na ósmą", "2027-01-01T08:00:00", "");
+        check("na pierwszego stycznia na ósmą", "2027-01-01T08:00:00", "");
+        check("5 stycznia rano o 8", "2027-01-05T08:00:00", "");
+        check("5 stycznia wieczorem o 8", "2027-01-05T20:00:00", "");
+        check("o 8 wieczorem 5 stycznia", "2027-01-05T20:00:00", "");
+        check(
+            "dwudziestego piątego września o wpół do ósmej o urodzinach",
+            "2027-09-25T07:30:00",
+            "o urodzinach",
+        );
+        check("5 stycznia w południe", "2027-01-05T12:00:00", "");
+        check("5 stycznia 2028 roku o 8", "2028-01-05T08:00:00", "");
+    }
+
+    #[test]
+    fn english_dates() {
+        for text in [
+            "on December 31st at 9",
+            "December 31 at nine",
+            "on December the 31st at 9",
+            "on the 31st of December at 9",
+            "on the thirty-first of December at 9",
+            "31 December at 9",
+            "for December 31st at 9",
+            "at 9 on December 31st",
+            "at nine on the thirty first of December",
+            "on Thursday, December 31st, at 9",
+            "Thursday the 31st of December at 9",
+            "on December 31st, 2026 at 9",
+        ] {
+            check(text, "2026-12-31T09:00:00", "");
+        }
+        check(
+            "on the 3rd of February at 6 pm about the pills",
+            "2027-02-03T18:00:00",
+            "about the pills",
+        );
+        check("January fifth at nine", "2027-01-05T09:00:00", "");
+        check(
+            "to call mom on January twenty-second in the evening at eight",
+            "2027-01-22T20:00:00",
+            "call mom",
+        );
+        check("on May 1st at 9", "2027-05-01T09:00:00", "");
+    }
+
+    #[test]
+    fn every_day_and_month_in_polish_words() {
+        const DAYS: &str = "pierwszego drugiego trzeciego czwartego piątego szóstego \
+            siódmego ósmego dziewiątego dziesiątego jedenastego dwunastego trzynastego \
+            czternastego piętnastego szesnastego siedemnastego osiemnastego \
+            dziewiętnastego dwudziestego";
+        const MONTHS: &str = "stycznia lutego marca kwietnia maja czerwca lipca sierpnia \
+            września października listopada grudnia";
+        let ones: Vec<&str> = DAYS.split_whitespace().collect();
+        let mut days: Vec<String> = ones.iter().map(ToString::to_string).collect();
+        days.extend(ones[..9].iter().map(|d| format!("dwudziestego {d}")));
+        days.push("trzydziestego".into());
+        days.push("trzydziestego pierwszego".into());
+        assert_eq!(days.len(), 31);
+        let now = "2026-12-31T23:00:00".parse().unwrap();
+        let due = |text: &str| parse_reminder(text, now).map(|r| (r.due.to_string(), r.text));
+        for (i, day) in days.iter().enumerate() {
+            let expected = Some((format!("2027-01-{:02}T09:00:00", i + 1), String::new()));
+            let text = format!("{day} stycznia o dziewiątej");
+            assert_eq!(due(&text), expected, "{text}");
+            let plain: String = text.chars().map(without_diacritic).collect();
+            assert_eq!(due(&plain), expected, "{plain}");
+        }
+        for (i, month) in MONTHS.split_whitespace().enumerate() {
+            let expected = Some((format!("2027-{:02}-05T09:00:00", i + 1), String::new()));
+            for month in [
+                month.to_string(),
+                month.chars().map(without_diacritic).collect(),
+            ] {
+                assert_eq!(due(&format!("5 {month} o 9")), expected, "{month}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_date_is_its_next_occurrence() {
+        check("24 grudnia o 17", "2026-12-24T17:00:00", "");
+        check("24 grudnia o 9", "2027-12-24T09:00:00", "");
+        check("December 24th at 9", "2027-12-24T09:00:00", "");
+        check("23 grudnia o 17", "2027-12-23T17:00:00", "");
+        // The night that is coming, as in "dziś w nocy o 2".
+        check("24 grudnia o północy", "2026-12-25T00:00:00", "");
+        check("29 lutego o 9", "2028-02-29T09:00:00", "");
+        check("on February 29th at 9", "2028-02-29T09:00:00", "");
+        // Across a century that is no leap year.
+        let late = "2096-03-01T10:00:00".parse().unwrap();
+        assert_eq!(
+            parse_reminder("29 lutego o 9", late)
+                .unwrap()
+                .due
+                .to_string(),
+            "2104-02-29T09:00:00"
+        );
+        assert_eq!(parse("31 grudnia o 9").unwrap().delay_s, None);
+    }
+
+    #[test]
+    fn a_date_that_cannot_be_is_no_time() {
+        for text in [
+            "30 lutego o 9",
+            "trzydziestego lutego o dziewiątej",
+            "31.02 o 9",
+            "31 kwietnia o 9",
+            "32 grudnia o 9",
+            "trzydziestego drugiego grudnia o 9",
+            "0 stycznia o 9",
+            "dnia 3.13 o 9",
+            "29 lutego 2027 o 9",
+            "on February 30th at 9",
+            "on the thirty-second of December at 9",
+            // Past.
+            "5 stycznia 2026 o 9",
+            // Without an hour, like "jutro".
+            "31 grudnia",
+            "pierwszego stycznia o lekach",
+            "5 stycznia rano",
+            "na 5 stycznia",
+            "on January 5th",
+            "for 5 January",
+        ] {
+            assert_eq!(parse(text), None, "{text}");
+        }
+    }
+
+    #[test]
+    fn a_date_that_belongs_to_the_subject() {
+        for (text, subject) in [
+            ("jutro o 8 o spotkaniu 31 grudnia", "o spotkaniu 31 grudnia"),
+            (
+                "o bilecie na 31 grudnia jutro o 8",
+                "o bilecie na 31 grudnia",
+            ),
+            ("o 8 zapłacić do 31 grudnia", "zapłacić do 31 grudnia"),
+            (
+                "o 8 zapłacić do dnia trzydziestego pierwszego grudnia",
+                "zapłacić do dnia trzydziestego pierwszego grudnia",
+            ),
+            (
+                "o spotkaniu na ulicy 3 Maja o 8",
+                "o spotkaniu na ulicy 3 Maja",
+            ),
+            (
+                "at 8 to pay before the 31st of December",
+                "pay before the 31st of December",
+            ),
+            ("o 8 kupić 2.05 kg mąki", "kupić 2.05 kg mąki"),
+        ] {
+            check(text, "2026-12-25T08:00:00", subject);
+        }
+        // An hour, not the 8th of October.
+        check("na 8.10 o lekach", "2026-12-25T08:10:00", "o lekach");
+        check("o 8.10", "2026-12-25T08:10:00", "");
+        check(
+            "o godzinie 8.10 o lekach",
+            "2026-12-25T08:10:00",
+            "o lekach",
+        );
+    }
+
+    #[test]
+    fn date_words_are_not_keys() {
+        let keys = |text: &str| reminder_keys(&parse(text).unwrap().text);
+        for text in [
+            "o lekach trzydziestego pierwszego grudnia o dziewiątej",
+            "dnia 3.02.2027 o 8 o lekach",
+            "za tydzień w piątek o 9 o lekach",
+        ] {
+            assert_eq!(keys(text), ["lek"], "{text}");
+        }
+        assert_eq!(keys("on the 3rd of February at 6 pm the pills"), ["pill"]);
     }
 
     // -- Keys of a subject -----------------------------------------------------
