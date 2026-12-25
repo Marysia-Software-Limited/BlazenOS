@@ -74,6 +74,18 @@ turns:
       assistant_says_contains: "Pasuje kilka przypomnień: jutro o 07:30 — o lekach; pojutrze o 20:00 — o lekach"
       assistant_language: pl
 
+  # A calendar date, in words and digits. Her answer names the date, or the weekday
+  # when it is near, so only the hour is checked (2026-12-25).
+  - user: "przypomnij mi piątego lutego o dziewiątej o paszporcie"
+    expect:
+      assistant_says_contains: "o 09:00: o paszporcie"
+      assistant_language: pl
+
+  - user: "skasuj przypomnienie na 5 lutego o 9"
+    expect:
+      assistant_says_contains: "o 09:00 — o paszporcie"
+      assistant_language: pl
+
   # Cancel everything at once (2026-12-24).
   - user: "przypomnij mi za godzinę o praniu"
     expect:

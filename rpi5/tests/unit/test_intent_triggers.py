@@ -510,3 +510,27 @@ def test_privacy_intent_fires_without_prefix_too(q):
 def test_add_reminder_names_what_is_added(q, lang, kind):
     name, params = _routed(q, lang)
     assert name == "add_reminder" and params.get("kind") == kind
+
+
+# The words after the command reach the time parser whole (blazend-nlu, 2026-12-25).
+@pytest.mark.parametrize(("q", "lang", "intent", "text"), [
+    ("przypomnij mi 31 grudnia o dziewiątej o lekach", "pl", "add_reminder", "31 grudnia o dziewiątej o lekach"),
+    ("ustaw budzik na pierwszego stycznia na ósmą", "pl", "add_reminder", "na pierwszego stycznia na ósmą"),
+    ("przypomnij mi 3.02 o 8 o lekach", "pl", "add_reminder", "3.02 o 8 o lekach"),
+    ("przypomnij mi za tydzień w piątek o 9 o lekach", "pl", "add_reminder", "za tydzień w piątek o 9 o lekach"),
+    ("obudź mnie 5 stycznia o 6", "pl", "add_reminder", "obudź mnie 5 stycznia o 6"),
+    ("skasuj przypomnienie na 31 grudnia", "pl", "reminder_delete", "na 31 grudnia"),
+    ("usuń budzik pierwszego stycznia o ósmej", "pl", "reminder_delete", "pierwszego stycznia o ósmej"),
+    ("remind me on December 31st at nine about the pills", "en", "add_reminder",
+     "on December 31st at nine about the pills"),
+    ("set an alarm for January first at eight", "en", "add_reminder", "for January first at eight"),
+    ("remind me on 3 February at 8 about the pills", "en", "add_reminder", "on 3 February at 8 about the pills"),
+    ("remind me in a week on Friday at 9 about the pills", "en", "add_reminder",
+     "in a week on Friday at 9 about the pills"),
+    ("wake me up on January 5th at 6", "en", "add_reminder", "wake me up on January 5th at 6"),
+    ("cancel the reminder for December 31st", "en", "reminder_delete", "for December 31st"),
+    ("delete the alarm on January first at eight", "en", "reminder_delete", "on January first at eight"),
+])
+def test_calendar_dates_reach_the_reminder_commands(q, lang, intent, text):
+    name, params = _routed(q, lang)
+    assert (name, params["text"].strip()) == (intent, text)

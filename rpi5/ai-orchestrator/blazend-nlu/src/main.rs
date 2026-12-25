@@ -704,6 +704,30 @@ intents:
                 "2026-12-25T07:30:00",
                 "",
             ),
+            (
+                "przypomnij mi 31 grudnia o dziewiątej o lekach",
+                "pl",
+                "2026-12-31T09:00:00",
+                "o lekach",
+            ),
+            (
+                "ustaw budzik na pierwszego stycznia na ósmą",
+                "pl",
+                "2027-01-01T08:00:00",
+                "",
+            ),
+            (
+                "przypomnij mi za tydzień w piątek o 9 o lekach",
+                "pl",
+                "2027-01-01T09:00:00",
+                "o lekach",
+            ),
+            (
+                "remind me on December 31st at nine about the pills",
+                "en",
+                "2026-12-31T09:00:00",
+                "about the pills",
+            ),
         ] {
             let m = router.match_intent(text, language).expect("reminder");
             assert_eq!(m.name, "add_reminder", "{text}");

@@ -69,6 +69,18 @@ turns:
       assistant_says_contains: "Several reminders match"
       assistant_language: en
 
+  # A calendar date, in words and digits. Her answer names the date, or the weekday
+  # when it is near, so only the hour is checked (2026-12-25).
+  - user: "remind me on February fifth at nine about the passport"
+    expect:
+      assistant_says_contains: "at 09:00: the passport"
+      assistant_language: en
+
+  - user: "cancel the reminder for February 5th at 9"
+    expect:
+      assistant_says_contains: "at 09:00 — the passport"
+      assistant_language: en
+
   # Cancel everything at once (2026-12-24).
   - user: "remind me in an hour about the laundry"
     expect:
