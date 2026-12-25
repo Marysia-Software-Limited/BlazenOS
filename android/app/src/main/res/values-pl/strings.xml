@@ -126,6 +126,7 @@
     <string name="reply_reminder_cancelled">Skasowałam to przypomnienie: %1$s.</string>
     <string name="reply_reminders_cancelled">Skasowałam przypomnienia, łącznie %1$d: %2$s.</string>
     <string name="reply_reminder_not_found">Nie znalazłam takiego przypomnienia ani budzika, więc niczego nie skasowałam. Żeby usłyszeć, co masz, powiedz: jakie mam przypomnienia.</string>
+    <string name="reply_nothing_for_day">Na dzień %1$s nie masz żadnych przypomnień ani budzików.</string>
     <string name="reply_reminder_which">Pasuje kilka przypomnień, łącznie %1$d: %2$s. Niczego nie skasowałam. Powiedz, które, na przykład: usuń przypomnienie o herbacie, albo: skasuj budzik o 7. Możesz też powiedzieć: usuń wszystkie przypomnienia.</string>
     <string name="time_today">dziś o %1$s</string>
     <string name="time_tomorrow">jutro o %1$s</string>

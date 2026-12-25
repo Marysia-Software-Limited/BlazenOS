@@ -8,6 +8,7 @@ import os.blazen.jessica.FakeMemory
 import os.blazen.jessica.FakeReminders
 import os.blazen.jessica.FakeVolume
 import os.blazen.jessica.catalogue
+import os.blazen.jessica.core.ReminderDay
 import os.blazen.jessica.testCommands
 
 class CommandsTest {
@@ -175,6 +176,45 @@ class CommandsTest {
         assertEquals("pl:reply_reminder_not_found", say("usuń przypomnienie w piątek o 9"))
         say("przypomnij mi pojutrze o 9 o prezencie na 31 grudnia")
         assertEquals("pl:reply_reminder_not_found", say("usuń przypomnienie 31 grudnia o 9"))
+        assertEquals("pl:reply_reminder_not_found", say("usuń przypomnienie 31 grudzień o 9"))
+        assertEquals("pl:reply_reminder_not_found", say("usuń przypomnienie pierwszego o 9"))
+    }
+
+    /** The day comes from Rust, which is missing here: these are its answers. */
+    @Test
+    fun `reminders are cancelled and listed by day`() {
+        val days = mapOf(
+            "na jutro" to ReminderDay("2026-12-25", ""),
+            "jakie mam przypomnienia na jutro" to ReminderDay("2026-12-25", ""),
+            "na jutro o lekach" to ReminderDay("2026-12-25", "o lekach"),
+            "na jutro o herbacie" to ReminderDay("2026-12-25", "o herbacie"),
+            "na 31 grudnia" to ReminderDay("2026-12-31", ""),
+            "on December 31st" to ReminderDay("2026-12-31", ""),
+        )
+        val commands = testCommands(dayIn = { days[it.trim()] })
+        fun say(text: String, language: String = "pl") =
+            (commands.run(commands.match(text, language), text, language) as Outcome.Say).text
+        fun setThree() {
+            say("przypomnij mi za 10 minut o herbacie")
+            say("przypomnij mi jutro o 8 o lekach")
+            say("ustaw budzik na 7")
+        }
+
+        setThree()
+        assertEquals("pl:reply_reminders[2,$alarm. $pills]", say("jakie mam przypomnienia na jutro"))
+        assertEquals("pl:reply_reminder_which[2,$alarm. $pills]", say("usuń przypomnienia na jutro"))
+        assertEquals("pl:reply_nothing_for_day[31 grudnia]", say("skasuj przypomnienie na 31 grudnia"))
+        assertEquals("en:reply_nothing_for_day[31 December]", say("cancel all alarms on December 31st", "en"))
+        // The tea is today.
+        assertEquals("pl:reply_reminder_not_found", say("usuń przypomnienie na jutro o herbacie"))
+        assertEquals("pl:reply_reminder_cancelled[$alarm]", say("skasuj budzik na jutro"))
+        assertEquals("pl:reply_reminder_cancelled[$pills]", say("usuń przypomnienie na jutro o lekach"))
+        assertEquals("pl:reply_nothing_for_day[25 grudnia]", say("jakie mam przypomnienia na jutro"))
+        assertEquals("pl:reply_reminder_cancelled[$tea]", say("usuń przypomnienie"))
+
+        setThree()
+        assertEquals("pl:reply_reminders_cancelled[2,$alarm. $pills]", say("usuń wszystkie przypomnienia na jutro"))
+        assertEquals("pl:reply_reminders[1,$tea]", say("jakie mam przypomnienia"))
     }
 
     @Test

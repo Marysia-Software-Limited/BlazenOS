@@ -2,6 +2,7 @@ package os.blazen.jessica.brain
 
 import java.time.DayOfWeek
 import java.time.Instant
+import java.time.LocalDate
 import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
 import java.time.temporal.ChronoUnit
@@ -9,6 +10,7 @@ import java.util.Locale
 import os.blazen.jessica.R
 import os.blazen.jessica.core.IntentMatch
 import os.blazen.jessica.core.JessicaCore
+import os.blazen.jessica.core.ReminderDay
 import os.blazen.jessica.data.Reminder
 
 /** Where an intent of the shared catalogue is handled on the tablet. */
@@ -52,6 +54,8 @@ class Commands(
     private val memory: Memory,
     private val reminders: Reminders,
     private val now: () -> ZonedDateTime = ZonedDateTime::now,
+    /** The day named without an hour; from Rust only, so tests bring their own. */
+    private val dayIn: (String, ZonedDateTime) -> ReminderDay? = core::parseReminderDay,
 ) {
 
     /** The catalogue intent of [utterance], or null. Has no side effects. */
@@ -110,7 +114,7 @@ class Commands(
                 else say(R.string.reply_know, memory.ownerName, count)
             }
             "add_reminder", "reminder_create" -> addReminder(match.params["text"] ?: utterance, language)
-            "list_reminders" -> listReminders(language)
+            "list_reminders" -> listReminders(utterance, language)
             "reminder_delete" ->
                 // "przypomnij mi, żeby odwołać alarm" also contains a cancelling verb.
                 if (REMIND.containsMatchIn(utterance)) addReminder(utterance, language)
@@ -142,14 +146,19 @@ class Commands(
         return core.parseReminder(request, now)?.let { ReminderRequest(it.dueFrom(now), it.text) }
     }
 
-    private fun listReminders(language: String): Outcome {
-        val pending = reminders.pending()
+    /** All of them, or those of the day named in [utterance]. */
+    private fun listReminders(utterance: String, language: String): Outcome {
+        var pending = reminders.pending()
         if (pending.isEmpty()) return Outcome.Say(phrases.text(R.string.reply_no_reminders, language))
+        dayIn(utterance, now())?.let { day ->
+            pending = dueOn(day.date, pending)
+            if (pending.isEmpty()) return nothingOn(day.date, language)
+        }
         return Outcome.Say(phrases.text(R.string.reply_reminders, language, pending.size, spokenItems(pending, language)))
     }
 
     /**
-     * Cancels what was named by time, by subject or as "all"; without a name, the only
+     * Cancels what was named by time or day, by subject or as "all"; without a name, the only
      * reminder there is. When several fit she reads them and cancels none: a question
      * would send the answer to paul, a repeated command stays on the tablet.
      */
@@ -157,8 +166,9 @@ class Commands(
         val pending = reminders.pending()
         if (pending.isEmpty()) return Outcome.Say(phrases.text(R.string.reply_no_reminders, language))
         val request = match.params["text"].orEmpty().replaceFirst(MORE_KINDS, "")
-        val time = parseTime(request)
-        val subject = time?.text ?: request
+        val day = dayIn(request, now())
+        val time = if (day == null) parseTime(request) else null
+        val subject = day?.text ?: time?.text ?: request
         val words = core.reminderKeys(subject) ?: ReminderMatch.words(subject)
         val all = !match.params["all"].isNullOrEmpty()
         val alarmsMeant = match.params["kind"].orEmpty().lowercase().let { it == "alarm" || it == "budzik" } &&
@@ -166,7 +176,12 @@ class Commands(
 
         // An hour alone is never more than a day away.
         val dayNamed = DAY.containsMatchIn(request) || time?.due?.isAfter(now().plusDays(1)) == true
-        var found = if (time == null) pending else dueAt(time.due, pending, dayNamed)
+        var found = when {
+            day != null -> dueOn(day.date, pending)
+            time != null -> dueAt(time.due, pending, dayNamed)
+            else -> pending
+        }
+        if (day != null && found.isEmpty()) return nothingOn(day.date, language)
         if (words.isNotEmpty()) {
             found = ReminderMatch.best(words, found, core::reminderKeys)
         } else if (alarmsMeant) {
@@ -196,6 +211,17 @@ class Commands(
         return pending.filter { minuteOf(it).toLocalTime() == minute.toLocalTime() }
     }
 
+    private fun dueOn(day: LocalDate, pending: List<Reminder>): List<Reminder> =
+        pending.filter { localTime(it).toLocalDate() == day }
+
+    private fun nothingOn(day: LocalDate, language: String): Outcome {
+        val date = day.format(DateTimeFormatter.ofPattern("d MMMM", spokenLocale(language)))
+        return Outcome.Say(phrases.text(R.string.reply_nothing_for_day, language, date))
+    }
+
+    private fun spokenLocale(language: String): Locale =
+        if (language == "en") Locale.US else Locale.forLanguageTag("pl-PL")
+
     private fun localTime(reminder: Reminder): ZonedDateTime = Instant.ofEpochMilli(reminder.dueMs).atZone(now().zone)
 
     /** The first few, each with its time. */
@@ -208,7 +234,7 @@ class Commands(
     /** "dziś o 17:30", "jutro o 8:00", "w piątek o 8:00", "31 grudnia o 8:00". */
     private fun spokenTime(time: ZonedDateTime, language: String): String {
         val en = language == "en"
-        val locale = if (en) Locale.US else Locale.forLanguageTag("pl-PL")
+        val locale = spokenLocale(language)
         val clock = time.format(DateTimeFormatter.ofPattern(if (en) "h:mm a" else "H:mm", locale))
         return when (ChronoUnit.DAYS.between(now().toLocalDate(), time.toLocalDate())) {
             0L -> phrases.text(R.string.time_today, language, clock)
@@ -268,8 +294,12 @@ class Commands(
                 "poniedzia[lł]ek|wtorek|[sś]rod[eę]|czwartek|pi[aą]tek|sobot[eę]|niedziel[eę]|" +
                 "(?:mon|tues|wednes|thurs|fri|satur|sun)day|" +
                 "stycznia|lutego|marca|kwietnia|maja|czerwca|lipca|sierpnia|wrze[sś]nia|pa[zź]dziernika|" +
-                "listopada|grudnia|january|february|march|april|may|june|july|august|september|october|" +
-                "november|december)(?!\\p{L})",
+                "listopada|grudnia|stycze[nń]|luty|marzec|kwiecie[nń]|maj|czerwiec|lipiec|sierpie[nń]|" +
+                "wrzesie[nń]|pa[zź]dziernik|listopad|grudzie[nń]|" +
+                // "pierwszego", "15-go", "on the 1st"
+                "\\p{L}+(?:sz|t|[sś]m|[oó]dm|ci|gi)ego|\\d{1,2}\\W?(?:go|st|nd|rd|th)|" +
+                "the\\s+(?:\\p{L}+\\W)?(?:first|second|third|\\p{L}+th)|" +
+                "january|february|march|april|may|june|july|august|september|october|november|december)(?!\\p{L})",
             RegexOption.IGNORE_CASE,
         )
 

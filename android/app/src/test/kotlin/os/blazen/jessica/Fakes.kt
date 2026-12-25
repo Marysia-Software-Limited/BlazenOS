@@ -13,6 +13,7 @@ import os.blazen.jessica.brain.Phrases
 import os.blazen.jessica.brain.Reminders
 import os.blazen.jessica.brain.Volume
 import os.blazen.jessica.core.JessicaCore
+import os.blazen.jessica.core.ReminderDay
 import os.blazen.jessica.data.Reminder
 import os.blazen.jessica.voice.Asr
 import os.blazen.jessica.voice.AsrResult
@@ -117,6 +118,7 @@ fun testCommands(
     volume: Volume = FakeVolume(),
     memory: Memory = FakeMemory(),
     reminders: Reminders = FakeReminders(),
+    dayIn: (String) -> ReminderDay? = { null },
 ) = Commands(
     core = JessicaCore.create().apply { loadIntents(catalogue) },
     phrases = fakePhrases,
@@ -124,4 +126,5 @@ fun testCommands(
     memory = memory,
     reminders = reminders,
     now = { ZonedDateTime.parse("2026-12-24T14:05:00+01:00") },
+    dayIn = { utterance, _ -> dayIn(utterance) },
 )
