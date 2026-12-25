@@ -72,7 +72,8 @@ one to `ReminderService` (type `mediaPlayback`, never the microphone), which wai
 for the conversation to end and speaks. `BootReceiver` re-arms after a reboot or
 an update. The store is still Kotlin.
 
-`reminder_delete` narrows the pending reminders by time, then by subject (word stems of
+`reminder_delete` narrows the pending reminders by time or by day
+(`JessicaCore.parseReminderDay`, Rust only: "na jutro"), then by subject (word stems of
 `JessicaCore.reminderKeys`, the same as on paul; `ReminderMatch` has its own only for builds
 without the library) or, for "budzik" without a subject, to the alarms. One left: it is
 cancelled together with its exact alarm. Several: she reads them and cancels none,

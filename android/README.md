@@ -115,7 +115,8 @@ shared catalogue gains an intent without a route.
 digits or words: "o siódmej trzydzieści", "o wpół do ósmej", "za kwadrans ósma",
 "za dwie godziny", "at half past seven", "jutro wieczorem o 8", "o 11 w nocy",
 "za 3 dni o 8", "za tydzień o 8", "w piątek o 9", "w przyszły piątek o 9" or "za
-tydzień w piątek o 9" (the Friday of the next calendar week), "31 grudnia o 9",
+tydzień w piątek o 9" or "w przyszłym tygodniu w piątek o 9" (the Friday of the next
+calendar week), "31 grudnia o 9", "pierwszego o 9" (the next 1st of a month),
 "pierwszego stycznia o ósmej", "3.02 o 8", "on February 3rd at 6 pm" (the next such
 date, unless you say the year). A day without an hour is not enough: she asks for the
 time. She names the day in her answer:
@@ -124,7 +125,9 @@ read on the 24-hour clock ("o ósmej" is 8:00, today or tomorrow). If she does n
 understand the time, she asks for it.
 
 To cancel: "usuń przypomnienie o herbacie", "skasuj budzik o 7", "anuluj budzik",
-"usuń wszystkie [moje] przypomnienia" (alarms included), "usuń wszystkie budziki". She says
+"usuń wszystkie [moje] przypomnienia" (alarms included), "usuń wszystkie budziki"; by day
+"skasuj przypomnienie na 31 grudnia", "usuń wszystkie przypomnienia na jutro". "Jakie mam
+przypomnienia na jutro" reads those of one day. She says
 what she cancelled. Without a subject she cancels the only reminder there is; when
 several fit she reads them, cancels none and asks for a more precise command.
 

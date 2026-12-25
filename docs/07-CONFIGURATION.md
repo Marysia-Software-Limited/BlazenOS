@@ -543,13 +543,16 @@ odwołaj/anuluj/wyłącz alarm [o 6:30]" to cancel by time or the next upcoming 
 (`context.delete_reminder` → `MemoryStore.cancel_reminders`); "usuń wszystkie
 [moje] przypomnienia" cancels all of them, "usuń wszystkie budziki" the alarms only.
 Since 2026-12-25 times may be words ("o siódmej trzydzieści", "w piątek o 9", "za
-tydzień o 8", "za tydzień w piątek o 9" for the Friday of the next calendar week) and
-dates ("31 grudnia o 9", "pierwszego stycznia na ósmą", "3.02 o 8": the next one unless
+tydzień o 8", "za tydzień w piątek o 9" or "w przyszłym tygodniu w piątek o 9" for the
+Friday of the next calendar week) and
+dates ("31 grudnia o 9", "pierwszego stycznia na ósmą", "3.02 o 8", "pierwszego o 9": the next one unless
 the year is said; a day without an hour is asked about); a reminder for another day is read with its day ("jutro o 09:00", "w
 piątek o 09:00", "31 grudnia o 09:00": `reminder.at_*`, tables `on_days` and `months`
 in `phrases.yaml`); and "usuń przypomnienie o herbacie" cancels by
 subject; when several fit she reads them and cancels none
-(`reminder.delete_which`, `reminder.delete_no_match` in `phrases.yaml`). Firing is atomic
+(`reminder.delete_which`, `reminder.delete_no_match` in `phrases.yaml`). "Usuń
+przypomnienia na jutro" and "jakie mam przypomnienia na jutro" mean that day
+(`reminder.for_*`, `reminder.none_for_day`, table `for_days`). Firing is atomic
 (a restart can't double-ring; a Pi off past the due time rings once, late). A
 reminder due while a stream owns the Jabra stops the stream first — a budzik
 outranks the radio.
