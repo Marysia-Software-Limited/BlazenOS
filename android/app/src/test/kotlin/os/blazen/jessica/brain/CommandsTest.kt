@@ -173,6 +173,8 @@ class CommandsTest {
         // A named day is not any day.
         say("przypomnij mi pojutrze o 9 o lekarzu")
         assertEquals("pl:reply_reminder_not_found", say("usuń przypomnienie w piątek o 9"))
+        say("przypomnij mi pojutrze o 9 o prezencie na 31 grudnia")
+        assertEquals("pl:reply_reminder_not_found", say("usuń przypomnienie 31 grudnia o 9"))
     }
 
     @Test

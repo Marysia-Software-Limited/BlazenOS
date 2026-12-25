@@ -164,7 +164,9 @@ class Commands(
         val alarmsMeant = match.params["kind"].orEmpty().lowercase().let { it == "alarm" || it == "budzik" } &&
             request == match.params["text"].orEmpty()
 
-        var found = if (time == null) pending else dueAt(time.due, pending, dayNamed = DAY.containsMatchIn(request))
+        // An hour alone is never more than a day away.
+        val dayNamed = DAY.containsMatchIn(request) || time?.due?.isAfter(now().plusDays(1)) == true
+        var found = if (time == null) pending else dueAt(time.due, pending, dayNamed)
         if (words.isNotEmpty()) {
             found = ReminderMatch.best(words, found, core::reminderKeys)
         } else if (alarmsMeant) {
@@ -264,7 +266,10 @@ class Commands(
             "(?<!\\p{L})(?:jutro|pojutrze|dzi[sś]|dzisiaj|tomorrow|today|tonight|dni|days?|" +
                 "tydzie[nń]|tygodnie?|weeks?|" +
                 "poniedzia[lł]ek|wtorek|[sś]rod[eę]|czwartek|pi[aą]tek|sobot[eę]|niedziel[eę]|" +
-                "(?:mon|tues|wednes|thurs|fri|satur|sun)day)(?!\\p{L})",
+                "(?:mon|tues|wednes|thurs|fri|satur|sun)day|" +
+                "stycznia|lutego|marca|kwietnia|maja|czerwca|lipca|sierpnia|wrze[sś]nia|pa[zź]dziernika|" +
+                "listopada|grudnia|january|february|march|april|may|june|july|august|september|october|" +
+                "november|december)(?!\\p{L})",
             RegexOption.IGNORE_CASE,
         )
 
