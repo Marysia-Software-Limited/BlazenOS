@@ -28,7 +28,7 @@ pub use context::{InMemoryStore, MemoryStore, Note, Reminder, ReminderCategory};
 pub use dispatch::{dispatch, Dispatch, ToolCall};
 pub use intent::{IntentMatch, IntentRouter};
 pub use mind::{BrainRequest, Mind, DEFAULT_PERSONA};
-pub use reminder_time::{parse_reminder, LocalDateTime, ReminderRequest};
+pub use reminder_time::{parse_reminder, reminder_keys, LocalDateTime, ReminderRequest};
 pub use routing::{Backend, RoutePlan};
 
 /// Crate-wide error type.

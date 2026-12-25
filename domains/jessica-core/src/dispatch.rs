@@ -59,10 +59,16 @@ pub fn dispatch(intent: &str, params: &HashMap<String, String>) -> Dispatch {
             "context.set_name",
             json!({ "name": arg("name").unwrap_or_default() }),
         )),
-        "add_reminder" => Dispatch::Tool(ToolCall::new(
-            "context.add_reminder",
-            json!({ "text": arg("text").unwrap_or_default() }),
-        )),
+        "add_reminder" => {
+            let mut args = json!({ "text": arg("text").unwrap_or_default() });
+            // What the NLU made of the text; see `parse_reminder`.
+            for key in ["due", "delay_s", "subject", "keys"] {
+                if let Some(value) = arg(key) {
+                    args[key] = value.into();
+                }
+            }
+            Dispatch::Tool(ToolCall::new("context.add_reminder", args))
+        }
         "web_lookup" => Dispatch::Tool(ToolCall::new(
             "web.lookup",
             json!({ "query": arg("query").unwrap_or_default() }),
@@ -147,6 +153,27 @@ mod tests {
         assert_eq!(
             dispatch("set_name", &params(&[("name", "Paweł")])),
             Dispatch::Tool(ToolCall::new("context.set_name", json!({"name": "Paweł"})))
+        );
+        assert_eq!(
+            dispatch("add_reminder", &params(&[("text", "o leku")])),
+            Dispatch::Tool(ToolCall::new(
+                "context.add_reminder",
+                json!({"text": "o leku"})
+            ))
+        );
+        let parsed = [
+            ("text", "o ósmej o leku"),
+            ("due", "2026-12-25T08:00:00"),
+            ("subject", "o leku"),
+            ("keys", "lek"),
+        ];
+        assert_eq!(
+            dispatch("add_reminder", &params(&parsed)),
+            Dispatch::Tool(ToolCall::new(
+                "context.add_reminder",
+                json!({"text": "o ósmej o leku", "due": "2026-12-25T08:00:00",
+                       "subject": "o leku", "keys": "lek"})
+            ))
         );
     }
 

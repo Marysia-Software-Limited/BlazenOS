@@ -56,6 +56,10 @@ enum JessicaFFI {
     /// `YYYY-MM-DDTHH:MM:SS`, without an offset.
     static func parseReminder(_ utterance: String, now: String) -> String? { nil }
 
+    /// `jessica_ffi_reminder_keys` — the word stems of a reminder's subject as a JSON
+    /// array, or nil (M1). Two subjects match when they share one.
+    static func reminderKeys(_ subject: String) -> String? { nil }
+
     // MARK: Wake word — declared to keep the FFI contract three-way; not wired to audio.
     // The C declarations are visible when JESSICA_FFI_WAKE is defined.
 

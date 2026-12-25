@@ -317,6 +317,14 @@ messages:
   reminder.delete_none:
     pl: "Nie masz takiego alarmu ani przypomnienia."
     en: "There's no such alarm or reminder."
+  # A subject was named and no reminder is about it; {subject} as heard.
+  reminder.delete_no_match:
+    pl: "Żadne przypomnienie nie pasuje do słów „{subject}”. Niczego nie skasowałam."
+    en: "No reminder matches the words \"{subject}\". I haven't cancelled anything."
+  # Several fit equally well.
+  reminder.delete_which:
+    pl: "Pasuje kilka przypomnień: {items}. Niczego nie skasowałam. Powiedz dokładniej, które mam skasować, na przykład: usuń przypomnienie jutro o ósmej."
+    en: "Several reminders match: {items}. I haven't cancelled anything. Tell me more precisely which one to cancel, for example: delete the reminder tomorrow at eight."
   reminder.cancelled:
     pl: "Skasowałam: {items}."
     en: "Cancelled: {items}."

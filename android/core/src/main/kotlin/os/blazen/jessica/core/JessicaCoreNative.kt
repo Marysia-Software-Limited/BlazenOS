@@ -55,6 +55,12 @@ object JessicaCoreNative {
      */
     external fun nativeParseReminder(utterance: String, now: String): String?
 
+    /**
+     * `jessica_ffi_reminder_keys` — the stems of the telling words of a reminder's subject
+     * as a JSON array. Two subjects match when they share one.
+     */
+    external fun nativeReminderKeys(subject: String): String?
+
     // --- Wake word (`jessica-ffi` cargo feature `wake`, on by default) ---
 
     /**

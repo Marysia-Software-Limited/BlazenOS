@@ -42,13 +42,45 @@ turns:
       assistant_says_any: ["Skasowałam", "06:30"]
       assistant_language: pl
 
+  # Times in words, cancelling by subject (2026-12-25).
+  - user: "przypomnij mi jutro o siódmej trzydzieści o lekach"
+    expect:
+      assistant_says_contains: "07:30: o lekach"
+      assistant_language: pl
+
+  - user: "przypomnij mi jutro wieczorem o ósmej o herbacie"
+    expect:
+      assistant_says_contains: "20:00: o herbacie"
+      assistant_language: pl
+
+  - user: "usuń przypomnienie o herbacie"
+    expect:
+      assistant_says_contains: "Skasowałam: 20:00 — o herbacie"
+      assistant_language: pl
+
+  - user: "usuń przypomnienie o basenie"
+    expect:
+      assistant_says_contains: "Niczego nie skasowałam"
+      assistant_language: pl
+
+  - user: "przypomnij mi pojutrze o ósmej wieczorem o lekach"
+    expect:
+      assistant_says_contains: "20:00: o lekach"
+      assistant_language: pl
+
+  # Two fit: she reads them and cancels none.
+  - user: "usuń przypomnienie o lekach"
+    expect:
+      assistant_says_contains: "Pasuje kilka przypomnień: 07:30 — o lekach; 20:00 — o lekach"
+      assistant_language: pl
+
   # Cancel everything at once (2026-12-24).
   - user: "przypomnij mi za godzinę o praniu"
     expect:
       assistant_says_contains: "praniu"
       assistant_language: pl
 
-  - user: "usuń wszystkie przypomnienia"
+  - user: "usuń wszystkie moje przypomnienia"
     expect:
       assistant_says_any: ["Skasowałam"]
       assistant_language: pl

@@ -141,6 +141,18 @@ DESC: dict[str, str] = {
     "disable_ssh": "Wyłącza dostęp SSH.",
     "switch_voice": "Zmienia głos TTS.",
     "switch_language": "Przełącza język (runtime: polski).",
+    "add_reminder": ("Ustawia przypomnienie, budzik lub wydarzenie. Czas cyframi albo "
+                     "słowami: „o siódmej trzydzieści”, „za kwadrans ósma”, „jutro "
+                     "wieczorem o 8”, „o 11 w nocy”, „za 3 dni o 8”, „w piątek o 9”, "
+                     "„za dziesięć minut”. Bez „rano”/„wieczorem” godzina jest na zegarze "
+                     "24-godzinnym (najbliższa). Bez czasu pyta „Na kiedy?”. "
+                     "„Przypomnij mi o ósmej odwołaj alarm” to też przypomnienie."),
+    "reminder_delete": ("Kasuje alarm lub przypomnienie: po godzinie („o 7”, „jutro o "
+                        "ósmej”), po temacie („o herbacie”, odmiana bez znaczenia), "
+                        "wszystkie („usuń wszystkie moje przypomnienia”), a bez tematu "
+                        "i godziny najbliższe. Gdy pasuje kilka, czyta je i nie kasuje "
+                        "żadnego; gdy temat do niczego nie pasuje, mówi to i też nic "
+                        "nie kasuje."),
     "voice_learn": "Uczy się głosu właściciela (5 próbek + imię). Zasila profil głosu (voice-ID) i model wake.",
 }
 

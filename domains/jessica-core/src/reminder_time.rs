@@ -7,6 +7,9 @@
 //!
 //! An hour without "rano"/"wieczorem"/"am"/"pm" is taken on the 24-hour clock at its
 //! next occurrence: at 14:05 both "o 8" and "o ósmej" mean 8:00 tomorrow.
+//!
+//! [`reminder_keys`] turns the words of a subject into stems, so that "o herbacie"
+//! finds "kupić herbatę".
 
 use std::fmt;
 use std::str::FromStr;
@@ -64,6 +67,11 @@ impl LocalDateTime {
         Self {
             seconds: (self.seconds.div_euclid(DAY_S) + days) * DAY_S + minute_of_day * 60,
         }
+    }
+
+    /// Monday is 0.
+    fn weekday(self) -> i64 {
+        (self.seconds.div_euclid(DAY_S) + 3).rem_euclid(7)
     }
 }
 
@@ -149,33 +157,69 @@ pub fn parse_reminder(utterance: &str, now: LocalDateTime) -> Option<ReminderReq
     let words = Words::new(utterance);
     let body = words.lead();
 
-    if let Some((from, (to, when))) = words.find(body, |i| words.relative(i)) {
-        let (due, delay_s) = match when {
-            Relative::Seconds(s) => (now.plus_seconds(s), Some(s)),
-            Relative::Days { days, minutes } => {
-                (now.plus_seconds(days * DAY_S + minutes * 60), None)
-            }
-        };
+    let relative = words.find(body, |i| words.relative(i));
+    if let Some((from, (to, Relative::Seconds(s)))) = relative {
         return Some(ReminderRequest {
-            due,
-            delay_s,
+            due: now.plus_seconds(s),
+            delay_s: Some(s),
             text: words.subject(body, &[(from, to)]),
         });
     }
 
-    let (from, (to, clock)) = words.find(body, |i| words.clock(i))?;
-    let day = words.find(body, |i| words.day(i));
-    let minute = clock.minute_of_day();
-    let due = match day {
-        Some((_, (_, days))) if days > 0 => now.at(days, minute),
-        // Midnight "today" is the one that is coming.
-        Some(_) if clock.midnight => now.at(1, 0),
-        _ if now.at(0, minute) > now => now.at(0, minute),
-        Some(_) => return None, // "today at 8", said at noon
-        None => now.at(1, minute),
+    let clock = words.find(body, |i| words.clock(i));
+    let day = match relative {
+        Some((from, (to, Relative::Days { days, minutes }))) => {
+            // "za 3 dni" alone is this hour; "za 3 dni o 8" names another one.
+            if clock.is_none() || minutes > 0 {
+                return Some(ReminderRequest {
+                    due: now.plus_seconds(days * DAY_S + minutes * 60),
+                    delay_s: None,
+                    text: words.subject(body, &[(from, to)]),
+                });
+            }
+            let (to, half) = words.day_part(to);
+            let date = Date::Ahead(days);
+            Some((from, (to, Day { date, half })))
+        }
+        _ => words.find(body, |i| words.day(i)),
     };
+    let (from, (to, clock)) = clock?;
     let mut spans = vec![(from, to)];
-    spans.extend(day.map(|(from, (to, _))| (from, to)));
+
+    // "o 8 wieczorem", "jutro wieczorem … o 8", "wieczorem o 8", "wieczorem jutro o 8"
+    let mut half = clock.half.or(day.as_ref().and_then(|(_, (_, d))| d.half));
+    if half.is_none() {
+        let starts = [Some(from), day.as_ref().map(|(from, _)| *from)];
+        if let Some((start, end, found)) = starts
+            .into_iter()
+            .flatten()
+            .find_map(|end| words.half_before(body, end))
+        {
+            half = Some(found);
+            spans.push((start, end));
+        }
+    }
+    spans.extend(day.as_ref().map(|(from, (to, _))| (*from, *to)));
+
+    let minute = clock.minute_of_day(half);
+    let today = now.at(0, minute);
+    let night = half == Some(Half::Night);
+    let due = match day.map(|(_, (_, d))| d.date) {
+        None if today > now => today,
+        None => now.at(1, minute),
+        Some(Date::Ahead(0)) if today > now => today,
+        // Midnight or 2 at night "today" is the one that is coming.
+        Some(Date::Ahead(0)) if night => now.at(1, minute),
+        Some(Date::Ahead(0)) => return None, // "today at 8", said at noon
+        Some(Date::Ahead(days)) => now.at(days, minute),
+        Some(Date::NextWeek(weekday)) => now.at(7 - now.weekday() + weekday, minute),
+        Some(Date::Weekday(weekday)) => match (weekday - now.weekday()).rem_euclid(7) {
+            0 if today > now => today,
+            0 if night => now.at(1, minute),
+            0 => now.at(7, minute),
+            days => now.at(days, minute),
+        },
+    };
     Some(ReminderRequest {
         due,
         delay_s: None,
@@ -183,23 +227,97 @@ pub fn parse_reminder(utterance: &str, now: LocalDateTime) -> Option<ReminderReq
     })
 }
 
+/// The words of a reminder's subject that say something, as stems: "o zielonej
+/// herbacie" → "zielon", "herbac". Two subjects are about the same thing when they
+/// share a key; the more they share, the better they fit.
+pub fn reminder_keys(subject: &str) -> Vec<String> {
+    const EMPTY: [&str; 37] = [
+        "o", "na", "w", "we", "z", "ze", "za", "do", "od", "i", "u", "to", "ten", "te", "tym",
+        "zeby", "mi", "mam", "mnie", "moj", "moje", "sie", "prosze", "a", "an", "the", "about",
+        "for", "at", "in", "on", "of", "and", "my", "me", "that", "please",
+    ];
+    let mut keys: Vec<String> = Vec::new();
+    for word in Words::new(subject).list {
+        let word = word.plain.split('\'').next().unwrap_or_default();
+        if EMPTY.contains(&word) {
+            continue;
+        }
+        let key = stem(word);
+        if !keys.contains(&key) {
+            keys.push(key);
+        }
+    }
+    keys
+}
+
+/// `word` (lower case, no diacritics) without its ending. A longer stem may also change
+/// its last consonant: herbat-a, herbac-ie; aptek-a, aptec-e.
+fn stem(word: &str) -> String {
+    // The longer ones first.
+    const ENDINGS: [&str; 23] = [
+        "iami", "iach", "iom", "ami", "ach", "iem", "iej", "owi", "om", "em", "ie", "ia", "iu",
+        "io", "ej", "ow", "a", "e", "i", "o", "u", "y", "s",
+    ];
+    let mut stem: String = ENDINGS
+        .iter()
+        .filter_map(|ending| word.strip_suffix(ending))
+        .find(|stem| stem.chars().count() >= 3)
+        .unwrap_or(word)
+        .to_string();
+    if stem.chars().count() >= 4 && stem.ends_with(['t', 'k']) {
+        stem.pop();
+        stem.push('c');
+    }
+    stem
+}
+
 enum Relative {
     Seconds(i64),
     Days { days: i64, minutes: i64 },
 }
 
-#[derive(Default)]
+#[derive(Clone, Copy, PartialEq)]
+enum Half {
+    Morning,
+    /// Afternoon and evening.
+    Afternoon,
+    /// 11 at night is 23:00, 2 at night is 2:00.
+    Night,
+}
+
 struct Clock {
+    /// As said: 8 in "o 8 wieczorem".
     hour: i64,
     /// Minutes past the hour; negative in "za kwadrans ósma".
     offset: i64,
-    midnight: bool,
+    half: Option<Half>,
 }
 
 impl Clock {
-    fn minute_of_day(&self) -> i64 {
-        (self.hour * 60 + self.offset).rem_euclid(24 * 60)
+    fn minute_of_day(&self, half: Option<Half>) -> i64 {
+        let hour = match (half, self.hour) {
+            (Some(Half::Morning | Half::Night), 12) => 0,
+            (Some(Half::Afternoon), h) if h < 12 => h + 12,
+            (Some(Half::Night), h) if (6..12).contains(&h) => h + 12,
+            (_, h) => h,
+        };
+        (hour * 60 + self.offset).rem_euclid(24 * 60)
     }
+}
+
+enum Date {
+    /// Days from today.
+    Ahead(i64),
+    /// The coming one, today included; Monday is 0.
+    Weekday(i64),
+    /// "w przyszły piątek": of the week that starts next Monday.
+    NextWeek(i64),
+}
+
+struct Day {
+    date: Date,
+    /// "jutro wieczorem"
+    half: Option<Half>,
 }
 
 /// Grammatical case of a Polish hour: "ósmej" or "ósma"/"ósmą".
@@ -420,7 +538,8 @@ impl<'a> Words<'a> {
                 end,
                 Clock {
                     hour: 12,
-                    ..Clock::default()
+                    offset: 0,
+                    half: Some(Half::Afternoon),
                 },
             ));
         }
@@ -431,8 +550,9 @@ impl<'a> Words<'a> {
         Some((
             end,
             Clock {
-                midnight: true,
-                ..Clock::default()
+                hour: 12,
+                offset: 0,
+                half: Some(Half::Night),
             },
         ))
     }
@@ -548,34 +668,61 @@ impl<'a> Words<'a> {
         }
     }
 
-    /// Finish a clock time with "rano", "wieczorem", "po południu", "am", "in the evening".
+    /// Finish a clock time with "rano", "wieczorem", "w nocy", "am", "in the evening".
     fn with_half_of_day(&self, i: usize, hour: i64, offset: i64) -> Option<(usize, Clock)> {
-        let morning = self
-            .any_sequence(i, &[&["rano"], &["am"], &["in", "the", "morning"]])
-            .or_else(|| self.dotted(i, "a"));
-        let afternoon = self
-            .any_sequence(
-                i,
-                &[
-                    &["wieczorem"],
-                    &["po", "poludniu"],
-                    &["pm"],
-                    &["in", "the", "evening"],
-                    &["in", "the", "afternoon"],
-                ],
-            )
-            .or_else(|| self.dotted(i, "p"));
-        let hour = match hour {
-            h if afternoon.is_some() && h < 12 => h + 12,
-            12 if morning.is_some() => 0,
-            h => h,
+        let morning = self.sequence(i, &["am"]).or_else(|| self.dotted(i, "a"));
+        let afternoon = self.sequence(i, &["pm"]).or_else(|| self.dotted(i, "p"));
+        let (end, half) = match (morning, afternoon) {
+            (Some(end), _) => (end, Some(Half::Morning)),
+            (_, Some(end)) => (end, Some(Half::Afternoon)),
+            _ => self
+                .half_of_day(i)
+                .map_or((i, None), |(end, half)| (end, Some(half))),
         };
-        let clock = Clock {
-            hour,
-            offset,
-            midnight: false,
+        (hour <= 23 && offset < 60).then_some((end, Clock { hour, offset, half }))
+    }
+
+    /// "rano", "po południu", "in the evening", "w nocy".
+    fn half_of_day(&self, i: usize) -> Option<(usize, Half)> {
+        const PARTS: [(&[&str], Half); 8] = [
+            (&["rano"], Half::Morning),
+            (&["in", "the", "morning"], Half::Morning),
+            (&["wieczorem"], Half::Afternoon),
+            (&["po", "poludniu"], Half::Afternoon),
+            (&["in", "the", "evening"], Half::Afternoon),
+            (&["in", "the", "afternoon"], Half::Afternoon),
+            (&["w", "nocy"], Half::Night),
+            (&["at", "night"], Half::Night),
+        ];
+        PARTS
+            .iter()
+            .find_map(|(words, half)| Some((self.sequence(i, words)?, *half)))
+    }
+
+    /// The part of the day that ends right before the word `end`, and where it stands.
+    fn half_before(&self, body: usize, end: usize) -> Option<(usize, usize, Half)> {
+        (body..end)
+            .rev()
+            .take(3)
+            .find_map(|i| match self.half_of_day(i) {
+                Some((e, half)) if e == end => Some((i, end, half)),
+                _ => None,
+            })
+    }
+
+    /// The part of the day after a day: "jutro | wieczorem", "tomorrow | morning".
+    fn day_part(&self, i: usize) -> (usize, Option<Half>) {
+        let bare = match self.at(i) {
+            "morning" => Some(Half::Morning),
+            "afternoon" | "evening" => Some(Half::Afternoon),
+            "night" => Some(Half::Night),
+            _ => None,
         };
-        (hour <= 23 && offset < 60).then_some((morning.or(afternoon).unwrap_or(i), clock))
+        if bare.is_some() {
+            return (i + 1, bare);
+        }
+        self.half_of_day(i)
+            .map_or((i, None), |(end, half)| (end, Some(half)))
     }
 
     /// "a.m." and "p.m."
@@ -636,14 +783,58 @@ impl<'a> Words<'a> {
         self.number(i).filter(|(_, n)| (1..60).contains(n))
     }
 
-    /// 0, 1, 2 days ahead.
-    fn day(&self, i: usize) -> Option<(usize, i64)> {
-        match self.at(i) {
-            "pojutrze" => Some((i + 1, 2)),
-            "jutro" | "tomorrow" => Some((i + 1, 1)),
-            "dzisiaj" | "dzis" | "today" => Some((i + 1, 0)),
-            _ => Some((self.sequence(i, &["the", "day", "after", "tomorrow"])?, 2)),
+    /// "jutro", "na pojutrze", "w piątek", "tomorrow morning", "tonight".
+    fn day(&self, i: usize) -> Option<(usize, Day)> {
+        let named = i + usize::from(self.is(i, &["na", "for"]));
+        if self.at(named) == "tonight" {
+            let day = Day {
+                date: Date::Ahead(0),
+                half: Some(Half::Night),
+            };
+            return Some((named + 1, day));
         }
+        let (end, date) = match self.at(named) {
+            "pojutrze" => (named + 1, Date::Ahead(2)),
+            "jutro" | "tomorrow" => (named + 1, Date::Ahead(1)),
+            "dzisiaj" | "dzis" | "today" => (named + 1, Date::Ahead(0)),
+            "this" if self.is(named + 1, &["morning", "afternoon", "evening"]) => {
+                (named + 1, Date::Ahead(0))
+            }
+            _ => match self.sequence(named, &["the", "day", "after", "tomorrow"]) {
+                Some(end) => (end, Date::Ahead(2)),
+                None => self.weekday(i)?,
+            },
+        };
+        let (end, half) = self.day_part(end);
+        Some((end, Day { date, half }))
+    }
+
+    /// "w piątek", "we wtorek", "w przyszłą środę", "on Friday". Without a preposition
+    /// only before the hour: "Friday at 9".
+    fn weekday(&self, i: usize) -> Option<(usize, Date)> {
+        const NAMES: [(&str, &str); 7] = [
+            ("poniedzialek", "monday"),
+            ("wtorek", "tuesday"),
+            ("srode", "wednesday"),
+            ("czwartek", "thursday"),
+            ("piatek", "friday"),
+            ("sobote", "saturday"),
+            ("niedziele", "sunday"),
+        ];
+        let which = i + usize::from(self.is(i, &["w", "we", "na", "on", "for"]));
+        let next = self.is(which, &["przyszly", "przyszla", "next"]);
+        let this = self.is(which, &["najblizszy", "najblizsza", "ten", "te", "this"]);
+        let name = which + usize::from(next || this);
+        let weekday = NAMES.iter().position(|(pl, en)| self.is(name, &[pl, en]))? as i64;
+        let hour_follows = self.is(self.day_part(name + 1).0, &["o", "at"]);
+        (name > i || hour_follows).then_some((
+            name + 1,
+            if next {
+                Date::NextWeek(weekday)
+            } else {
+                Date::Weekday(weekday)
+            },
+        ))
     }
 
     // -- Numbers -------------------------------------------------------------
@@ -1106,6 +1297,175 @@ mod tests {
             "2026-12-25T08:00:00",
             "dwie tabletki",
         );
+    }
+
+    #[test]
+    fn half_of_the_day_apart_from_the_hour() {
+        check(
+            "jutro wieczorem o 8 o lekach",
+            "2026-12-25T20:00:00",
+            "o lekach",
+        );
+        check(
+            "jutro wieczorem o lekach o ósmej",
+            "2026-12-25T20:00:00",
+            "o lekach",
+        );
+        check(
+            "o 8 jutro wieczorem o lekach",
+            "2026-12-25T20:00:00",
+            "o lekach",
+        );
+        check("wieczorem o ósmej", "2026-12-24T20:00:00", "");
+        check("wieczorem jutro o 8", "2026-12-25T20:00:00", "");
+        check("jutro po południu o trzeciej", "2026-12-25T15:00:00", "");
+        check("jutro rano o 8", "2026-12-25T08:00:00", "");
+        check("dziś wieczorem o 8", "2026-12-24T20:00:00", "");
+        check("tomorrow evening at 8", "2026-12-25T20:00:00", "");
+        check("tomorrow in the evening at 8", "2026-12-25T20:00:00", "");
+        check("this evening at 8", "2026-12-24T20:00:00", "");
+        check(
+            "tonight at eight about the tea",
+            "2026-12-24T20:00:00",
+            "about the tea",
+        );
+        check("na jutro na 7", "2026-12-25T07:00:00", "");
+        check("for tomorrow at 7", "2026-12-25T07:00:00", "");
+        // What stands apart from the time belongs to the subject.
+        check(
+            "o 8 żeby wieczorem zadzwonić",
+            "2026-12-25T08:00:00",
+            "wieczorem zadzwonić",
+        );
+        assert_eq!(parse("jutro wieczorem o lekach"), None);
+        assert_eq!(parse("dziś rano o 8"), None);
+    }
+
+    #[test]
+    fn hours_of_the_night() {
+        check_clock("o 11 w nocy", "23:00");
+        check_clock("o jedenastej w nocy", "23:00");
+        check_clock("o 2 w nocy", "02:00");
+        check_clock("o 12 w nocy", "00:00");
+        check_clock("wpół do dwunastej w nocy", "23:30");
+        check_clock("kwadrans po dwunastej w nocy", "00:15");
+        check_clock("w nocy o 11", "23:00");
+        check_clock("at 11 at night", "23:00");
+        check_clock("at two at night", "02:00");
+        check("dziś w nocy o 2", "2026-12-25T02:00:00", "");
+        check("tonight at 11", "2026-12-24T23:00:00", "");
+        check("jutro o 11 w nocy", "2026-12-25T23:00:00", "");
+    }
+
+    #[test]
+    fn days_ahead_keep_the_hour() {
+        check("za 3 dni o 8", "2026-12-27T08:00:00", "");
+        check(
+            "za trzy dni o ósmej o lekach",
+            "2026-12-27T08:00:00",
+            "o lekach",
+        );
+        check(
+            "za 3 dni o urodzinach o 8 wieczorem",
+            "2026-12-27T20:00:00",
+            "o urodzinach",
+        );
+        check("za 3 dni wieczorem o 8", "2026-12-27T20:00:00", "");
+        check("o 8 za 3 dni", "2026-12-27T08:00:00", "");
+        check(
+            "in 3 days at 8 about the pills",
+            "2026-12-27T08:00:00",
+            "about the pills",
+        );
+        // Not an hour, so the present one stays.
+        check(
+            "za 3 dni o pierwszej pomocy",
+            "2026-12-27T14:05:20",
+            "o pierwszej pomocy",
+        );
+    }
+
+    /// The 24th is a Thursday.
+    #[test]
+    fn names_of_the_week() {
+        check("w piątek o 9 o lekach", "2026-12-25T09:00:00", "o lekach");
+        check(
+            "o spotkaniu we wtorek o dziewiątej",
+            "2026-12-29T09:00:00",
+            "o spotkaniu",
+        );
+        check("o 9 w środę", "2026-12-30T09:00:00", "");
+        check("w sobotę rano o 9", "2026-12-26T09:00:00", "");
+        check("w niedzielę wieczorem o 8", "2026-12-27T20:00:00", "");
+        check("na poniedziałek na szóstą", "2026-12-28T06:00:00", "");
+        check(
+            "on Friday at 9 about the pills",
+            "2026-12-25T09:00:00",
+            "about the pills",
+        );
+        check(
+            "Monday morning at nine to call mom",
+            "2026-12-28T09:00:00",
+            "call mom",
+        );
+        // Today: still ahead, or in a week.
+        check("w czwartek o 17", "2026-12-24T17:00:00", "");
+        check("w czwartek o 9", "2026-12-31T09:00:00", "");
+        check("w czwartek o północy", "2026-12-25T00:00:00", "");
+        // The coming one, or that of the next calendar week.
+        check("w najbliższą sobotę o 9", "2026-12-26T09:00:00", "");
+        check("w przyszły piątek o 9", "2027-01-01T09:00:00", "");
+        check("next Monday at 9", "2026-12-28T09:00:00", "");
+        assert_eq!(parse("w piątek o lekach"), None);
+        // Tomorrow; the Friday is a part of the subject.
+        check(
+            "jutro o 8 o spotkaniu w piątek",
+            "2026-12-25T08:00:00",
+            "o spotkaniu w piątek",
+        );
+    }
+
+    // -- Keys of a subject -----------------------------------------------------
+
+    #[test]
+    fn keys_ignore_polish_endings() {
+        for (a, b) in [
+            ("o herbacie", "mam kupić herbatę"),
+            ("o lekach", "wziąć leki"),
+            ("o praniu", "wyjąć pranie"),
+            ("o książce", "oddać książkę"),
+            ("o ksiazce", "oddać książkę"),
+            ("o urodzinach", "urodziny mamy"),
+            ("o aptece", "iść do apteki"),
+            ("about the pill", "take my pills"),
+        ] {
+            let of_b = reminder_keys(b);
+            let shared = reminder_keys(a).iter().filter(|k| of_b.contains(k)).count();
+            assert_eq!(shared, 1, "{a} / {b}");
+        }
+    }
+
+    #[test]
+    fn keys_tell_similar_words_apart() {
+        for (a, b) in [("o lekach", "o lekarzu"), ("o praniu", "o pracy")] {
+            let of_b = reminder_keys(b);
+            assert!(
+                !reminder_keys(a).iter().any(|k| of_b.contains(k)),
+                "{a} / {b}"
+            );
+        }
+    }
+
+    #[test]
+    fn keys_are_the_words_that_say_something() {
+        assert_eq!(
+            reminder_keys("o zielonej herbacie, o herbatę"),
+            ["zielon", "herbac"]
+        );
+        assert_eq!(reminder_keys("Mom's 2 pills"), ["mom", "2", "pill"]);
+        assert!(reminder_keys("o tym").is_empty());
+        assert!(reminder_keys("about the").is_empty());
+        assert!(reminder_keys(" , ").is_empty());
     }
 
     // -- The clock -------------------------------------------------------------

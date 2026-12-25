@@ -75,6 +75,17 @@ component is a smell — split the component first.
 | `blazend-bootstrap`        | Python | stdlib                 | First-boot pairing flow.                              |
 | `blazend-config` (library) | Python | pydantic               | Layered YAML loader; shared by every Python unit.      |
 
+**Spoken reminder times** are parsed in one place, `jessica_core::parse_reminder`
+(digits and words, PL + EN), and subjects are compared by the word stems of
+`jessica_core::reminder_keys`. The tablet calls both through `jessica-ffi`. On the Pi
+and on paul `blazend-nlu` calls them after matching `add_reminder` or
+`reminder_delete` and adds optional string params to `nlu.intent`: `due` (local
+`YYYY-MM-DDTHH:MM:SS`), `delay_s` (elapsed seconds; wins over `due`), `subject` and
+`keys` (stems, separated by spaces). Python stores `keys` with the reminder and
+cancels by set intersection. `keys` is always sent, even empty; without it Python
+falls back to `timeparse.py`, which knows digits only. That is the engine's own path
+and commands chosen by meaning. New forms go to the core.
+
 There is **no single Rust component that calls Python** and **no single
 Python component that calls Rust**. They communicate exclusively over
 the IPC contract (see §3).

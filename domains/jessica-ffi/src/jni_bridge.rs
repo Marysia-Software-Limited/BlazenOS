@@ -14,8 +14,8 @@ use jni::JNIEnv;
 use crate::{
     flatten_status, jessica_ffi_add_note, jessica_ffi_free, jessica_ffi_load_intents,
     jessica_ffi_match_intent, jessica_ffi_merge_fact, jessica_ffi_new, jessica_ffi_note_count,
-    jessica_ffi_parse_reminder, jessica_ffi_recall_notes, with_handle, JessicaHandle,
-    JESSICA_ERR_BAD_INPUT,
+    jessica_ffi_parse_reminder, jessica_ffi_recall_notes, jessica_ffi_reminder_keys, with_handle,
+    JessicaHandle, JESSICA_ERR_BAD_INPUT,
 };
 
 /// Copy a Rust-owned C string across the JNI boundary and free it.
@@ -228,6 +228,22 @@ pub extern "system" fn Java_os_blazen_jessica_core_JessicaCoreNative_nativeParse
     let ptr = unsafe {
         jessica_ffi_parse_reminder(utterance.as_ptr(), utterance.len(), now.as_ptr(), now.len())
     };
+    take_cstring(&mut env, ptr)
+}
+
+/// `nativeReminderKeys(subject: String): String?` — the stems of its telling words as
+/// a JSON array.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_os_blazen_jessica_core_JessicaCoreNative_nativeReminderKeys<'a>(
+    mut env: JNIEnv<'a>,
+    _class: JClass<'a>,
+    subject: JString<'a>,
+) -> jstring {
+    let Ok(subject) = env.get_string(&subject) else {
+        return std::ptr::null_mut();
+    };
+    let subject: String = subject.into();
+    let ptr = unsafe { jessica_ffi_reminder_keys(subject.as_ptr(), subject.len()) };
     take_cstring(&mut env, ptr)
 }
 

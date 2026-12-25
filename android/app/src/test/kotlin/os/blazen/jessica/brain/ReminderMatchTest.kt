@@ -25,6 +25,16 @@ class ReminderMatchTest {
     }
 
     @Test
+    fun `stems of the core are used when it is there`() {
+        val stems = mapOf("kupić herbatę" to listOf("kup", "herbac"), "o lekach" to listOf("lek"))
+        val reminders = stems.keys.mapIndexed { id, text -> Reminder(id, text, 0, "pl") }
+        fun best(vararg keys: String) = ReminderMatch.best(keys.toList(), reminders, stems::get).map { it.text }
+        assertEquals(listOf("kupić herbatę"), best("herbac"))
+        // Equal keys only: the endings were the core's job.
+        assertEquals(emptyList<String>(), best("herbat"))
+    }
+
+    @Test
     fun `similar words are not confused`() {
         assertEquals(emptyList<String>(), best("o lekach", "o lekarzu"))
         assertEquals(emptyList<String>(), best("o tym", "o herbacie"))

@@ -51,7 +51,7 @@ from blazend.domains.ai_orchestrator.adapters.rpi5.assistant.weather import (
 )
 from blazend.domains.ai_orchestrator.core.cloud_spend import openai_client
 from blazend.domains.context.adapters.rpi5.embeddings import EmbedderError
-from blazend.domains.context.adapters.rpi5.memory import MemoryStore
+from blazend.domains.context.adapters.rpi5.memory import MemoryStore, Reminder
 from blazend.domains.context.adapters.rpi5.timeparse import parse_when
 from blazend.i18n import msg, plural, table
 
@@ -149,6 +149,37 @@ class ToolResult:
     payload: dict[str, Any] = field(default_factory=dict)
 
 
+@dataclass
+class SpokenReminder:
+    """What blazend-nlu (the shared Rust core) made of a reminder command's words."""
+
+    subject: str
+    keys: list[str]
+    due: str = ""  # local ISO time; empty when no time was said
+    delay_s: int | None = None  # elapsed time ("za 10 minut"); wins over ``due``
+
+    @classmethod
+    def of(cls, args: dict[str, Any]) -> SpokenReminder | None:
+        """From tool args; None when the NLU did not parse them (an older one, or a
+        command chosen by meaning) and `timeparse` has to do."""
+        if args.get("keys") is None:
+            return None
+        delay = args.get("delay_s")
+        return cls(subject=str(args.get("subject") or ""), keys=str(args["keys"]).split(),
+                   due=str(args.get("due") or ""), delay_s=None if delay is None else int(delay))
+
+    def when(self, now: datetime) -> datetime | None:
+        if self.delay_s is not None:
+            # Through the epoch, so that elapsed time is right when the clocks change.
+            return datetime.fromtimestamp(now.timestamp() + self.delay_s)
+        return datetime.fromisoformat(self.due) if self.due else None
+
+
+def _spoken_items(reminders: Sequence[Reminder]) -> str:
+    return "; ".join(
+        f"{datetime.fromisoformat(r.due).strftime('%H:%M')} — {r.text}" for r in reminders)
+
+
 class Tools:
     """The assistant's tools, behind structured-arg methods.
 
@@ -212,9 +243,10 @@ class Tools:
         if tool == "context.set_name":
             return self.set_name(str(args.get("name", "")), lang)
         if tool == "context.add_reminder":
-            return self.add_reminder(str(args.get("text", "")), lang)
+            return self.add_reminder(str(args.get("text", "")), lang, spoken=SpokenReminder.of(args))
         if tool == "context.delete_reminder":
-            return self.delete_reminder(str(args.get("text", "")), lang, every=bool(args.get("all")))
+            return self.delete_reminder(str(args.get("text", "")), lang, every=bool(args.get("all")),
+                                        spoken=SpokenReminder.of(args))
         if tool == "weather.query":
             return self.weather_now(args.get("place"), lang)
         if tool == "rain.forecast":
@@ -384,11 +416,8 @@ class Tools:
         pend = self.memory.pending()
         if not pend:
             return ToolResult(True, msg("reminder.none", lang), "recall")
-        lines = "; ".join(
-            f"{datetime.fromisoformat(r.due).strftime('%H:%M')} — {r.text}" for r in pend[:10]
-        )
         return ToolResult(
-            True, msg("reminder.list", lang, items=lines), "recall", {"count": len(pend)}
+            True, msg("reminder.list", lang, items=_spoken_items(pend[:10])), "recall", {"count": len(pend)}
         )
 
     # -- memory writes -----------------------------------------------------
@@ -424,20 +453,22 @@ class Tools:
             "profile", {"name": name},
         )
 
-    def add_reminder(self, text: str, lang: str) -> ToolResult:
-        """Parse a spoken reminder ("o spotkaniu o 15:00") and store it.
+    def add_reminder(self, text: str, lang: str, *, spoken: SpokenReminder | None = None) -> ToolResult:
+        """Store a spoken reminder ("o spotkaniu o 15:00").
 
-        Mirrors the engine's `_remind`: `parse_when` for the time, hint regexes
-        for the category, then the time + filler stripped to leave the task.
+        The time and the task come from ``spoken``. Without it this mirrors the
+        engine's `_remind`: `parse_when` for the time, then the time + filler
+        stripped to leave the task. Hint regexes give the category.
         """
         now = datetime.now()
-        when = parse_when(text, now)
+        when = spoken.when(now) if spoken else parse_when(text, now)
         category = (
             "alarm" if _ALARM_HINT.search(text)
             else "event" if _EVENT_HINT.search(text)
             else "reminder"
         )
-        task = _strip_lead(_WAKE_ME.sub("", _TIME_SPAN.sub("", text))).strip(" ,.:!")
+        rest = spoken.subject if spoken else _TIME_SPAN.sub("", text)
+        task = _strip_lead(_WAKE_ME.sub("", rest)).strip(" ,.:!")
         if when is None:
             return ToolResult(
                 True,
@@ -447,7 +478,8 @@ class Tools:
         if not task:
             task = table("reminder_labels", category, lang,
                          default=table("reminder_labels", "reminder", lang))
-        rem = self.memory.add_reminder(task, due=when, now=now, category=category)
+        rem = self.memory.add_reminder(task, due=when, now=now, category=category,
+                                       keys=spoken.keys if spoken else None)
         hhmm = when.strftime("%H:%M")
         lead_key = {
             "alarm": "reminder.lead_alarm",
@@ -456,25 +488,32 @@ class Tools:
         lead = msg(lead_key, lang, time=hhmm)
         return ToolResult(True, f"{lead}: {task}.", "reminder", {"id": rem.id, "due": rem.due, "category": category})
 
-    def delete_reminder(self, text: str, lang: str, *, every: bool = False) -> ToolResult:
-        """Cancel an alarm/reminder ("skasuj alarm o siódmej trzydzieści" /
-        "skasuj alarm") — by HH:MM when the utterance names a time, else the
-        next upcoming one, or all of them with ``every`` ("usuń wszystkie"). Speaks exactly what was cancelled (verbose-state)."""
+    def delete_reminder(self, text: str, lang: str, *, every: bool = False,
+                        spoken: SpokenReminder | None = None) -> ToolResult:
+        """Cancel an alarm/reminder by its time ("skasuj alarm o siódmej trzydzieści"),
+        by its subject ("usuń przypomnienie o herbacie"), else the next upcoming one,
+        or all of them with ``every`` ("usuń wszystkie"). Speaks exactly what was
+        cancelled (verbose-state); when several fit it reads them and cancels none."""
         now = datetime.now()
-        at = parse_when(text, now) if text.strip() else None
-        gone = self.memory.cancel_reminders(at=at, every=every)
-        if not gone:
+        if spoken:
+            at, keys = spoken.when(now), spoken.keys
+        else:
+            at, keys = (parse_when(text, now) if text.strip() else None), []
+        found = self.memory.cancel_reminders(at=at, every=every, keys=keys, now=now)
+        if not found:
+            text = msg("reminder.delete_none", lang)
+            if spoken and keys and at is None and self.memory.pending():
+                text = msg("reminder.delete_no_match", lang, subject=spoken.subject)
+            return ToolResult(True, text, "reminder", {"cancelled": 0})
+        items = _spoken_items(found)
+        if not found[0].fired:
             return ToolResult(
-                True,
-                msg("reminder.delete_none", lang),
-                "reminder", {"cancelled": 0},
+                True, msg("reminder.delete_which", lang, items=items),
+                "reminder", {"cancelled": 0, "matches": [r.id for r in found]},
             )
-        spoken = "; ".join(
-            f"{datetime.fromisoformat(r.due).strftime('%H:%M')} — {r.text}" for r in gone
-        )
         return ToolResult(
-            True, msg("reminder.cancelled", lang, items=spoken),
-            "reminder", {"cancelled": len(gone), "ids": [r.id for r in gone]},
+            True, msg("reminder.cancelled", lang, items=items),
+            "reminder", {"cancelled": len(found), "ids": [r.id for r in found]},
         )
 
     # -- weather -----------------------------------------------------------

@@ -13,7 +13,7 @@ import os
 import re
 from collections.abc import Sequence
 from dataclasses import asdict, dataclass, field
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -56,6 +56,9 @@ class Reminder:
     fired: bool = False
     category: str = "reminder"  # reminder | alarm | event
     kind: str = "reminder_created"
+    # Word stems of the subject (jessica_core::reminder_keys, through blazend-nlu);
+    # None when nobody has parsed it: saved before 2026-12-25 or by the engine.
+    keys: list[str] | None = None
 
 
 @dataclass
@@ -462,7 +465,8 @@ class MemoryStore:
 
     # -- reminders ---------------------------------------------------------
     def add_reminder(
-        self, text: str, *, due: datetime, now: datetime, category: str = "reminder"
+        self, text: str, *, due: datetime, now: datetime, category: str = "reminder",
+        keys: Sequence[str] | None = None,
     ) -> Reminder:
         self._maybe_reload()
         rem = Reminder(
@@ -471,6 +475,7 @@ class MemoryStore:
             due=due.isoformat(),
             created=now.isoformat(),
             category=category,
+            keys=None if keys is None else list(keys),
         )
         self._db.reminders.append(asdict(rem))
         self._save()
@@ -480,26 +485,43 @@ class MemoryStore:
         self._maybe_reload()
         return [Reminder(**r) for r in self._db.reminders if not r.get("fired")]
 
-    def cancel_reminders(self, *, at: datetime | None = None, every: bool = False) -> list[Reminder]:
-        """Cancel pending reminders ("skasuj alarm [o 7:00]"): those whose due
-        time-of-day matches ``at``'s HH:MM when given, else all with ``every``,
-        else the single next upcoming one. Marks them fired (the firing loop skips them) and returns
-        what was cancelled so the assistant can say it."""
+    def cancel_reminders(
+        self, *, at: datetime | None = None, every: bool = False,
+        keys: Sequence[str] = (), now: datetime | None = None,
+    ) -> list[Reminder]:
+        """Cancel pending reminders ("skasuj alarm o 7:00", "usuń przypomnienie o
+        herbacie") and return them, marked fired so that the firing loop skips them.
+
+        ``at`` picks those due at that minute, else at that hour of any day when ``at``
+        is just its next occurrence. ``keys`` picks those that share the most word stems.
+        With neither, the next upcoming one is meant, or all of them with ``every``.
+        When several fit and ``every`` is not set, none is cancelled: they come back
+        with ``fired`` false, for the user to choose from."""
         self._maybe_reload()
-        pend = [r for r in self._db.reminders if not r.get("fired")]
-        if not pend:
-            return []
+        pend = sorted((r for r in self._db.reminders if not r.get("fired")),
+                      key=lambda r: str(r["due"]))
+        hits = pend
         if at is not None:
-            hhmm = at.strftime("%H:%M")
-            hits = [r for r in pend
-                    if datetime.fromisoformat(r["due"]).strftime("%H:%M") == hhmm]
-        elif every:
-            hits = sorted(pend, key=lambda r: r["due"])
-        else:
-            hits = [min(pend, key=lambda r: r["due"])]
-        for r in hits:
-            r["fired"] = True
-        if hits:
+            def due_at(form: str) -> list[dict[str, Any]]:
+                return [r for r in pend
+                        if datetime.fromisoformat(r["due"]).strftime(form) == at.strftime(form)]
+
+            hits = due_at("%Y-%m-%d %H:%M")
+            if not hits and at - (now or datetime.now()) <= timedelta(days=1):
+                hits = due_at("%H:%M")
+        if keys:
+            shared = [len(set(keys) & set(r.get("keys") or ())) for r in hits]
+            best = max(shared, default=0)
+            if best:
+                hits = [r for r, n in zip(hits, shared, strict=True) if n == best]
+            else:
+                # A named time is enough for a reminder whose subject was never parsed.
+                hits = [r for r in hits if at is not None and r.get("keys") is None]
+        elif at is None and not every:
+            hits = hits[:1]
+        if hits and (every or len(hits) == 1):
+            for r in hits:
+                r["fired"] = True
             self._save()
         return [Reminder(**r) for r in hits]
 

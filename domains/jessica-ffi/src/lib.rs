@@ -366,6 +366,26 @@ pub unsafe extern "C" fn jessica_ffi_parse_reminder(
     json_or_null(result.unwrap_or(Err(JESSICA_ERR_PANIC)))
 }
 
+/// The words of a reminder's subject that say something, as stems, so that "o
+/// herbacie" finds "kupić herbatę": two subjects match when they share a key.
+///
+/// Returns a heap-allocated NUL-terminated JSON array of strings (empty when no word
+/// says anything) the caller owns and must free via [`jessica_ffi_free_string`] — or
+/// NULL on bad input.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn jessica_ffi_reminder_keys(
+    subject_ptr: *const u8,
+    subject_len: usize,
+) -> *mut c_char {
+    let result = catch_unwind(|| {
+        let subject = utf8(unsafe { read_slice(subject_ptr, subject_len)? })?;
+        serde_json::to_string(&jessica_core::reminder_keys(subject))
+            .map(Some)
+            .map_err(|_| JESSICA_ERR_BAD_INPUT)
+    });
+    json_or_null(result.unwrap_or(Err(JESSICA_ERR_PANIC)))
+}
+
 // ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------
@@ -572,6 +592,26 @@ intents:
                 jessica_ffi_parse_reminder(std::ptr::null(), 5, now.as_ptr(), now.len()).is_null()
             );
         }
+    }
+
+    #[test]
+    fn reminder_keys_returns_a_json_array_or_null() {
+        let keys = |subject: &[u8]| unsafe {
+            let ptr = jessica_ffi_reminder_keys(subject.as_ptr(), subject.len());
+            if ptr.is_null() {
+                return None;
+            }
+            let json = CStr::from_ptr(ptr).to_str().unwrap().to_owned();
+            jessica_ffi_free_string(ptr);
+            Some(json)
+        };
+        assert_eq!(
+            keys("o zielonej herbacie".as_bytes()).as_deref(),
+            Some(r#"["zielon","herbac"]"#)
+        );
+        assert_eq!(keys(b"").as_deref(), Some("[]"));
+        assert_eq!(keys(&[0xff]), None);
+        unsafe { assert!(jessica_ffi_reminder_keys(std::ptr::null(), 5).is_null()) };
     }
 
     #[test]

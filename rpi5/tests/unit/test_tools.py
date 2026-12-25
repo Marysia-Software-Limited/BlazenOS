@@ -144,7 +144,8 @@ class _RecMemory(_FakeMemory):
         super().__init__([])
         self.reminders: list[dict[str, Any]] = []
 
-    def add_reminder(self, text: str, *, due: Any, now: Any, category: str = "reminder") -> Any:
+    def add_reminder(self, text: str, *, due: Any, now: Any, category: str = "reminder",
+                     keys: Any = None) -> Any:
         self.reminders.append({"text": text, "due": due, "category": category})
         r = _Note(text)
         r.id = "rem-1"  # type: ignore[attr-defined]

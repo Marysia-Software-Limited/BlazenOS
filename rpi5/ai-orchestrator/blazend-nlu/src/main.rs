@@ -8,16 +8,20 @@
 //! params + transcript. Misses are silent — the orchestrator falls back to
 //! the LLM `brain`.
 //!
+//! For `add_reminder` and `reminder_delete` the params also carry what the shared
+//! core made of the words: `due`, `delay_s`, `subject` and `keys` (see [`enrich`]).
+//!
 //! This is the **appliance's consumer of the shared Rust core**: the exact
 //! same `IntentRouter` that powers the iOS/Android apps via `jessica-ffi`.
 //! See docs/14-RUST-PYTHON-SPLIT.md and docs/17-MOBILE-MONOREPO.md.
 
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::time::Duration;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use blazend_ipc::{runtime_dir, Event, EventEnvelope, Publisher, Subscriber};
 use clap::Parser;
-use jessica_core::IntentRouter;
+use jessica_core::{parse_reminder, reminder_keys, IntentRouter, LocalDateTime};
 
 #[derive(Parser, Debug)]
 #[command(name = "blazend-nlu", version)]
@@ -45,9 +49,17 @@ fn load_router(path: &Path) -> anyhow::Result<IntentRouter> {
 
 /// Pure routing step: turn an `asr.final` (language, text) into an optional
 /// `nlu.intent` event. Side-effect-free so it is trivially unit-tested
-/// across EN and PL.
-fn route(router: &IntentRouter, language: &str, text: &str) -> Option<Event> {
-    let m = router.match_intent(text, language)?;
+/// across EN and PL; `now` is the local time a spoken reminder is relative to.
+fn route(
+    router: &IntentRouter,
+    language: &str,
+    text: &str,
+    now: Option<LocalDateTime>,
+) -> Option<Event> {
+    let mut m = router.match_intent(text, language)?;
+    if let Some(now) = now {
+        enrich(&m.name, &mut m.params, now);
+    }
     Some(Event::NluIntent {
         intent: m.name,
         language: m.language,
@@ -57,6 +69,79 @@ fn route(router: &IntentRouter, language: &str, text: &str) -> Option<Event> {
         speaker_sim: None,
         speaker_owner: None,
     })
+}
+
+/// Add the time and the subject of a reminder command to its params, all optional:
+///
+/// * `due` — local `YYYY-MM-DDTHH:MM:SS`; absent when no time was recognised,
+/// * `delay_s` — elapsed seconds ("za 10 minut"); wins over `due`,
+/// * `subject` — the words that are not the time,
+/// * `keys` — word stems of the subject, separated by spaces. Always set, so that its
+///   absence tells the orchestrator that nobody has parsed the text.
+fn enrich(intent: &str, params: &mut HashMap<String, String>, now: LocalDateTime) {
+    if !matches!(intent, "add_reminder" | "reminder_delete") {
+        return;
+    }
+    let text = params.get("text").map_or("", String::as_str);
+    let text = if intent == "reminder_delete" {
+        without_more_kinds(text)
+    } else {
+        text
+    };
+    let subject = match parse_reminder(text, now) {
+        Some(request) => {
+            params.insert("due".into(), request.due.to_string());
+            if let Some(delay_s) = request.delay_s {
+                params.insert("delay_s".into(), delay_s.to_string());
+            }
+            request.text
+        }
+        None => text
+            .trim_matches([' ', ',', '.', ':', '!', '?'])
+            .to_string(),
+    };
+    params.insert("keys".into(), reminder_keys(&subject).join(" "));
+    params.insert("subject".into(), subject);
+}
+
+/// "(wszystkie alarmy) i przypomnienia" names a second kind, not a subject.
+fn without_more_kinds(text: &str) -> &str {
+    let mut words = text.trim_start().splitn(3, ' ');
+    let (and, kind) = (words.next(), words.next().unwrap_or_default());
+    let kind = kind.to_lowercase();
+    let second_kind = matches!(and, Some("i" | "oraz" | "and"))
+        && ["alarm", "budzik", "przypomnieni", "reminder"]
+            .iter()
+            .any(|k| kind.starts_with(k));
+    if second_kind {
+        words.next().unwrap_or_default()
+    } else {
+        text
+    }
+}
+
+/// The wall clock in the system's time zone.
+fn local_now() -> Option<LocalDateTime> {
+    let seconds = SystemTime::now().duration_since(UNIX_EPOCH).ok()?.as_secs();
+    let seconds = libc::time_t::try_from(seconds).ok()?;
+    let mut tm = std::mem::MaybeUninit::<libc::tm>::uninit();
+    // SAFETY: both pointers are valid for the call; `tm` is read only after success,
+    // when localtime_r has filled it.
+    let tm = unsafe {
+        if libc::localtime_r(&seconds, tm.as_mut_ptr()).is_null() {
+            return None;
+        }
+        tm.assume_init()
+    };
+    let field = |n: libc::c_int| u32::try_from(n).ok();
+    LocalDateTime::new(
+        i64::from(tm.tm_year) + 1900,
+        field(tm.tm_mon + 1)?,
+        field(tm.tm_mday)?,
+        field(tm.tm_hour)?,
+        field(tm.tm_min)?,
+        field(tm.tm_sec)?.min(59), // a leap second
+    )
 }
 
 /// Copy the ASR-side quality fields into an outgoing NLU event so downstream
@@ -93,8 +178,14 @@ async fn connect_asr(asr_sock: &Path) -> Subscriber {
     }
 }
 
-/// Run the router loop: read `asr.final`, publish `nlu.intent` on a match.
-async fn run(asr_sock: PathBuf, nlu_sock: PathBuf, router: IntentRouter) -> anyhow::Result<()> {
+/// Run the router loop: read `asr.final`, publish `nlu.intent` on a match. `clock`
+/// gives the local time.
+async fn run(
+    asr_sock: PathBuf,
+    nlu_sock: PathBuf,
+    router: IntentRouter,
+    clock: fn() -> Option<LocalDateTime>,
+) -> anyhow::Result<()> {
     let publisher = Publisher::bind(&nlu_sock).await?;
     tracing::info!(socket = ?publisher.socket_path, intents = router.len(), "nlu online");
     let mut sub = connect_asr(&asr_sock).await;
@@ -108,7 +199,7 @@ async fn run(asr_sock: PathBuf, nlu_sock: PathBuf, router: IntentRouter) -> anyh
             speaker_owner,
         } = env.event
         {
-            match route(&router, &language, &text) {
+            match route(&router, &language, &text, clock()) {
                 Some(mut intent_event) => {
                     if let Event::NluIntent { ref intent, .. } = intent_event {
                         tracing::info!(%intent, %language, %text, "intent matched");
@@ -152,6 +243,7 @@ async fn main() -> anyhow::Result<()> {
         runtime_dir().join("asr.sock"),
         runtime_dir().join("nlu.sock"),
         router,
+        local_now,
     )
     .await
 }
@@ -174,7 +266,117 @@ intents:
       en: ['set (the )?volume to (?P<value>\d{1,3})']
       pl: ['ustaw głośność na (?P<value>\d{1,3})']
     action: mutate
+  - name: add_reminder
+    triggers:
+      en: ['remind me (?P<text>.+)']
+      pl: ['przypomnij mi (?P<text>.+)']
+    action: tool_call
+  - name: reminder_delete
+    triggers:
+      en: ['delete (the |(?P<all>all) )?(reminder|alarm)s?(?P<text>.*)']
+      pl: ['usuń ((?P<all>wszystkie) )?(alarm|przypomnieni)\w*(?P<text>.*)']
+    action: tool_call
 "#;
+
+    fn noon() -> Option<LocalDateTime> {
+        "2026-12-24T14:05:20".parse().ok()
+    }
+
+    /// The params of a reminder command, without the captured `text`.
+    fn reminder_params(language: &str, text: &str) -> Vec<(String, String)> {
+        match route(&router(), language, text, noon()).expect("match") {
+            Event::NluIntent { mut params, .. } => {
+                params.remove("text").expect("text");
+                let mut params: Vec<_> = params.into_iter().collect();
+                params.sort();
+                params
+            }
+            other => panic!("wrong event: {other:?}"),
+        }
+    }
+
+    #[track_caller]
+    fn check(language: &str, text: &str, expected: &[(&str, &str)]) {
+        let got = reminder_params(language, text);
+        let got: Vec<_> = got.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect();
+        assert_eq!(got, expected, "{text}");
+    }
+
+    #[test]
+    fn a_reminder_carries_its_time_and_subject() {
+        check(
+            "pl",
+            "przypomnij mi o siódmej o zielonej herbacie",
+            &[
+                ("due", "2026-12-25T07:00:00"),
+                ("keys", "zielon herbac"),
+                ("subject", "o zielonej herbacie"),
+            ],
+        );
+        check(
+            "en",
+            "remind me in ten minutes about the pills",
+            &[
+                ("delay_s", "600"),
+                ("due", "2026-12-24T14:15:20"),
+                ("keys", "pill"),
+                ("subject", "about the pills"),
+            ],
+        );
+        // No time: she has to ask for it.
+        check(
+            "pl",
+            "przypomnij mi o lekach.",
+            &[("keys", "lek"), ("subject", "o lekach")],
+        );
+    }
+
+    #[test]
+    fn cancelling_carries_what_was_named() {
+        check(
+            "pl",
+            "usuń przypomnienie o herbacie",
+            &[("keys", "herbac"), ("subject", "o herbacie")],
+        );
+        check(
+            "pl",
+            "usuń alarm jutro o ósmej",
+            &[
+                ("due", "2026-12-25T08:00:00"),
+                ("keys", ""),
+                ("subject", ""),
+            ],
+        );
+        check("pl", "usuń alarm", &[("keys", ""), ("subject", "")]);
+        check(
+            "pl",
+            "usuń wszystkie alarmy i przypomnienia",
+            &[("all", "wszystkie"), ("keys", ""), ("subject", "")],
+        );
+        check(
+            "en",
+            "delete all alarms and reminders about tea",
+            &[("all", "all"), ("keys", "tea"), ("subject", "about tea")],
+        );
+    }
+
+    #[test]
+    fn other_intents_and_a_missing_clock_add_nothing() {
+        for (text, now) in [
+            ("ustaw głośność na 30", noon()),
+            ("przypomnij mi o siódmej o lekach", None),
+        ] {
+            match route(&router(), "pl", text, now).expect("match") {
+                Event::NluIntent { params, .. } => assert_eq!(params.len(), 1, "{text}"),
+                other => panic!("wrong event: {other:?}"),
+            }
+        }
+    }
+
+    #[test]
+    fn the_system_clock_is_readable() {
+        assert!(local_now().is_some());
+    }
 
     fn router() -> IntentRouter {
         IntentRouter::from_yaml(TEST_INTENTS).expect("test intents parse")
@@ -183,7 +385,7 @@ intents:
     #[test]
     fn routes_en_intent() {
         let r = router();
-        let ev = route(&r, "en", "what time is it").expect("EN match");
+        let ev = route(&r, "en", "what time is it", noon()).expect("EN match");
         match ev {
             Event::NluIntent {
                 intent,
@@ -202,7 +404,7 @@ intents:
     #[test]
     fn routes_pl_intent_with_params() {
         let r = router();
-        let ev = route(&r, "pl", "ustaw głośność na 30").expect("PL match");
+        let ev = route(&r, "pl", "ustaw głośność na 30", noon()).expect("PL match");
         match ev {
             Event::NluIntent {
                 intent,
@@ -221,7 +423,7 @@ intents:
     #[test]
     fn miss_returns_none() {
         let r = router();
-        assert!(route(&r, "en", "tell me a story about dragons").is_none());
+        assert!(route(&r, "en", "tell me a story about dragons", noon()).is_none());
     }
 
     /// End-to-end IPC path: a stand-in ASR publisher feeds `asr.final` into a
@@ -242,7 +444,7 @@ intents:
         let r = router();
         let asr_c = asr_sock.clone();
         let nlu_c = nlu_sock.clone();
-        tokio::spawn(async move { run(asr_c, nlu_c, r).await.unwrap() });
+        tokio::spawn(async move { run(asr_c, nlu_c, r, noon).await.unwrap() });
 
         // Let run() bind nlu.sock and connect to asr.sock.
         tokio::time::sleep(Duration::from_millis(400)).await;
@@ -308,6 +510,38 @@ intents:
             Event::NluIntent { intent, params, .. } => {
                 assert_eq!(intent, "volume_set");
                 assert_eq!(params.get("value").map(String::as_str), Some("45"));
+            }
+            other => panic!("wrong event: {other:?}"),
+        }
+
+        // A reminder → its time and subject, relative to the injected clock.
+        asr_pub
+            .publish(EventEnvelope::new(
+                "blazend-asr",
+                250,
+                Event::AsrFinal {
+                    language: "pl".into(),
+                    text: "przypomnij mi jutro wieczorem o ósmej o lekach".into(),
+                    confidence: 0.9,
+                    speaker_sim: None,
+                    speaker_owner: None,
+                },
+            ))
+            .await
+            .unwrap();
+
+        let env = tokio::time::timeout(Duration::from_secs(3), nlu_sub.next())
+            .await
+            .expect("reminder nlu.intent timed out")
+            .unwrap()
+            .unwrap();
+        match env.event {
+            Event::NluIntent { intent, params, .. } => {
+                assert_eq!(intent, "add_reminder");
+                assert_eq!(params["due"], "2026-12-25T20:00:00");
+                assert_eq!(params["subject"], "o lekach");
+                assert_eq!(params["keys"], "lek");
+                assert!(!params.contains_key("delay_s"));
             }
             other => panic!("wrong event: {other:?}"),
         }
@@ -406,6 +640,19 @@ intents:
             ("about tea".into(), false)
         );
         assert!(cancel("delete all reminders", "en").1);
+        assert!(cancel("usuń wszystkie moje przypomnienia", "pl").1);
+        assert!(!cancel("skasuj moje alarmy", "pl").1);
+        assert!(cancel("delete all my reminders", "en").1);
+
+        // … but a reminder to cancel something cancels nothing.
+        for (text, language) in [
+            ("przypomnij mi o ósmej odwołaj alarm", "pl"),
+            ("przypomnij, skasuj moje alarmy o ósmej", "pl"),
+            ("remind me at eight to delete my reminders", "en"),
+        ] {
+            let m = router.match_intent(text, language).expect("reminder");
+            assert_eq!(m.name, "add_reminder", "{text}");
+        }
 
         // What add_reminder captures is enough for the shared time parser.
         let now = "2026-12-24T14:05:00".parse().unwrap();

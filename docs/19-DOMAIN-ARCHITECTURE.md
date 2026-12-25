@@ -85,7 +85,7 @@ ios/<domain>/              # the iOS adapters (Swift + SwiftUI, Apple Speech / F
   in the local-ai domain. `LocalLlm` (llama.cpp), `OllamaLlm` (LAN GPU), `OpenAI`, and
   `Gemini` all satisfy it — that one Protocol, with four interchangeable backends, is the
   pattern every domain follows. The Rust mirror landed in Phase 2
-  (`jessica-core::{LlmPort-shaped types, MemoryStore, RoutePlan, IntentRouter, parse_reminder}`).
+  (`jessica-core::{LlmPort-shaped types, MemoryStore, RoutePlan, IntentRouter, parse_reminder, reminder_keys}`).
 - **Language is not mixed inside a unit.** A domain folder *groups* its units; it never
   *merges* languages. Rust and Python units in the same domain stay separate processes
   talking over IPC, exactly as today. This preserves

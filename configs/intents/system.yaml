@@ -824,12 +824,17 @@ intents:
     action: tool_call
     tool: context.recall
 
+  # "moje przypomnienia" lists only alone or after a word of asking: "usuń moje
+  # przypomnienia" belongs to reminder_delete, "przypomnij mi … moje alarmy" to
+  # add_reminder.
   - name: list_reminders
     triggers:
       pl:
-        - "jakie (mam )?(przypomnienia|alarmy|budziki)|moje (przypomnienia|alarmy)|co mam (zaplanowane|na dzi(ś|s))"
+        - "jakie (mam )?(przypomnienia|alarmy|budziki)|co mam (zaplanowane|na dzi(ś|s))"
+        - "^\\W*(?:(?:hej|ok|okej|no|a|to|prosz(ę|e)|d(ż|z)esi\\w*|jess\\w*|mi|jakie|kt(ó|o)re|s(ą|a)|lista|wszystkie|poka(ż|z)|podaj|powiedz|przeczytaj|odczytaj|czytaj|wymie(ń|n)|sprawd(ź|z))\\W+)*moje (przypomnienia|alarmy)"
       en:
-        - "list (reminders|alarms)|what (reminders|alarms)|my (reminders|alarms)|what do i have planned"
+        - "list (reminders|alarms)|what (reminders|alarms)|what do i have planned"
+        - "^\\W*(?:(?:hey|ok|okay|please|jess\\w*|what|s|are|show|tell|read|list|check|give|me|out|all|of)\\W+)*my (reminders|alarms)"
     action: tool_call
     tool: context.recall_reminders
 
@@ -893,8 +898,22 @@ intents:
     action: tool_call
     tool: context.remember
 
-  # Cancel BEFORE add: "skasuj alarm o 7" must not fall through to chat, and
-  # none of add's verbs (przypomnij/ustaw/dodaj) collide with delete's.
+  # Add BEFORE cancel: "przypomnij mi o ósmej odwołaj alarm" is a reminder and must
+  # cancel nothing. "skasuj alarm" and the like hold none of add's verbs.
+  - name: add_reminder
+    triggers:
+      pl:
+        # "obudź mnie o 7" — the whole phrase stays in <text>: the alarm hint
+        # (obudź) classifies it, the tool strips the verb, parse_when the time.
+        - "(?:przypomnij(?: mi)?|(?:ustaw|nastaw) (?:alarm|budzik)|dodaj (?:wydarzenie|spotkanie))[\\s,.:…]+(?P<text>.+)"
+        - "(?P<text>obud(ź|z)\\s+mnie\\s+.+)"
+      en:
+        - "(?:remind me|set (?:an? )?(?:alarm|timer|reminder)|add (?:an? )?(?:event|meeting))[\\s,.:…]+(?P<text>.+)"
+        - "(?P<text>wake\\s+me(?:\\s+up)?\\s+.+)"
+    action: tool_call
+    tool: context.add_reminder
+
+  # "skasuj alarm o 7" must not fall through to chat.
   # <all> ("wszystkie") cancels every reminder; <kind> is used by the tablet.
   - name: reminder_delete
     triggers:
@@ -904,19 +923,6 @@ intents:
         - "\\b(cancel|delete|remove|turn\\s+off)\\b\\s+((the|that|those|my|(?P<all>all)(\\s+of)?)\\s+)*(?P<kind>alarm|reminder)s?(?P<text>.*)"
     action: tool_call
     tool: context.delete_reminder
-
-  - name: add_reminder
-    triggers:
-      pl:
-        # "obudź mnie o 7" — the whole phrase stays in <text>: the alarm hint
-        # (obudź) classifies it, the tool strips the verb, parse_when the time.
-        - "(?:przypomnij(?: mi)?|(?:ustaw|nastaw) (?:alarm|budzik)|dodaj (?:wydarzenie|spotkanie))\\s+(?P<text>.+)"
-        - "(?P<text>obud(ź|z)\\s+mnie\\s+.+)"
-      en:
-        - "(?:remind me|set (?:an? )?(?:alarm|timer|reminder)|add (?:an? )?(?:event|meeting))\\s+(?P<text>.+)"
-        - "(?P<text>wake\\s+me(?:\\s+up)?\\s+.+)"
-    action: tool_call
-    tool: context.add_reminder
 
   # AUDIOBOOKS (offline) — listed first; keyed on książka/audiobook/lektura so it
   # wins over music/radio. "włącz/przeczytaj/znajdź/puść książkę <tytuł/autor>".
