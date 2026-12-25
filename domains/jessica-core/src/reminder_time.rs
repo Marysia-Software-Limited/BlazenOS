@@ -492,6 +492,11 @@ impl<'a> Words<'a> {
                 days: n,
                 minutes: extra,
             }
+        } else if self.is(unit, &["tydzien", "tygodnie", "tygodni", "week", "weeks"]) {
+            Relative::Days {
+                days: n * 7,
+                minutes: extra,
+            }
         } else {
             return None;
         };
@@ -1383,6 +1388,33 @@ mod tests {
             "2026-12-27T14:05:20",
             "o pierwszej pomocy",
         );
+    }
+
+    #[test]
+    fn weeks_ahead_keep_the_hour() {
+        check("za tydzień o 8", "2026-12-31T08:00:00", "");
+        check(
+            "za tydzień o lekach o ósmej wieczorem",
+            "2026-12-31T20:00:00",
+            "o lekach",
+        );
+        check("za 2 tygodnie o lekach", "2027-01-07T14:05:20", "o lekach");
+        check("za dwa tygodnie o 9", "2027-01-07T09:00:00", "");
+        check("za jeden tydzień rano o 9", "2026-12-31T09:00:00", "");
+        check("o 9 za pięć tygodni", "2027-01-28T09:00:00", "");
+        check("in a week at 8", "2026-12-31T08:00:00", "");
+        check(
+            "in two weeks about the pills",
+            "2027-01-07T14:05:20",
+            "about the pills",
+        );
+        check(
+            "in 2 weeks at eight pm to call mom",
+            "2027-01-07T20:00:00",
+            "call mom",
+        );
+        // The same hour of the day, also across a clock change.
+        assert_eq!(parse("za tydzień").unwrap().delay_s, None);
     }
 
     /// The 24th is a Thursday.

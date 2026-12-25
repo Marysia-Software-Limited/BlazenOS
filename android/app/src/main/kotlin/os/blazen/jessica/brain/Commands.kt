@@ -262,6 +262,7 @@ class Commands(
             Regex("^\\s*(?:i|oraz|and)\\s+(?:alarm|budzik|przypomnieni|reminder)\\p{L}*", RegexOption.IGNORE_CASE)
         private val DAY = Regex(
             "(?<!\\p{L})(?:jutro|pojutrze|dzi[sś]|dzisiaj|tomorrow|today|tonight|dni|days?|" +
+                "tydzie[nń]|tygodnie?|weeks?|" +
                 "poniedzia[lł]ek|wtorek|[sś]rod[eę]|czwartek|pi[aą]tek|sobot[eę]|niedziel[eę]|" +
                 "(?:mon|tues|wednes|thurs|fri|satur|sun)day)(?!\\p{L})",
             RegexOption.IGNORE_CASE,
