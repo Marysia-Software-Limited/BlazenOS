@@ -332,7 +332,11 @@ Nie proponuj poleceń usuwania/zapominania ani systemowych.
 - `pytania_rag`: dla każdego podanego fragmentu bazy wiedzy z listy TEST napisz jedno \
 naturalne pytanie po polsku, na które ten fragment odpowiada (bez cytowania nazw plików).
 - `propozycje`: konkretne zmiany (kod, triggery, konfiguracja, zachowanie), z powodem; \
-tylko to, co wynika z historii dnia. Najwyżej 8.
+tylko to, co wynika z historii dnia. Najwyżej 8. Pisz je ogólnie, własnymi słowami: nie \
+powtarzaj sformułowań z digestu ani próśb, które on wymienia — propozycja z takim \
+powtórzeniem nie trafi do nocnego warsztatu. Liczby `mentions` w raporcie nocy nie są \
+usterką zapisu: `none` to imię w transkrypcji bez reakcji detektora (zwykle rozmowa o \
+niej albo pomyłka transkrypcji), `unlogged` to nagrania sprzed zapisu decyzji detektora.
 - `podsumowanie`: jedno zdanie po polsku dla właściciela, co poszło dobrze/źle.
 Bądź oszczędny: krótkie pola, żadnych powtórzeń."""
 

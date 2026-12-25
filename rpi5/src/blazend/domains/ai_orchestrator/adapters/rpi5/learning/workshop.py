@@ -235,6 +235,18 @@ def pick_tasks(
     return sorted(found, key=lambda t: _SIZES.index(t["size"]))[:limit]
 
 
+_DEEP_MIN_S = 1800.0  # a second try needs at least this long before the deadline
+
+
+def deeper(
+    tasks: Sequence[Mapping[str, Any]], results: Sequence[Mapping[str, Any]]
+) -> list[dict[str, Any]]:
+    """The tasks a ladder ended without a change, sized to start on the deep
+    model (agent.yaml ``ladder.large_starts_deep``). None that already did."""
+    idle = {str(r.get("id")) for r in results if r.get("status") == "no_change"}
+    return [{**t, "size": "large"} for t in tasks if t["id"] in idle and t.get("size") != "large"]
+
+
 # -- processes -----------------------------------------------------------------------
 
 
@@ -559,7 +571,17 @@ class Workshop:
 
         file = run_dir / "tasks.json"
         file.write_text(json.dumps(tasks, ensure_ascii=False, indent=1), encoding="utf-8")
-        if stop := self._ladder(res, tree, file, branch, run_dir):
+        stop = self._ladder(res, tree, file, branch, run_dir)
+        if stop is not None and stop.outcome == NO_CHANGE and not stop.note:
+            # 2026-12-25: the fast model read 36 files and changed nothing, and a
+            # ladder ends there. One more try, started on the deep model.
+            again = deeper(tasks, res.tasks)
+            if again and (self._until_deadline() or 0.0) > _DEEP_MIN_S:
+                res.notes.append("druga próba na głębszym modelu: " + ", ".join(t["id"] for t in again))
+                file = run_dir / "tasks-deep.json"
+                file.write_text(json.dumps(again, ensure_ascii=False, indent=1), encoding="utf-8")
+                stop = self._ladder(res, tree, file, branch, run_dir, second=True)
+        if stop:
             return stop
         tip = self._git(tree, "rev-parse", "--verify", "-q", f"refs/heads/{branch}").out.strip()
         if not tip or tip == base:
@@ -643,20 +665,22 @@ class Workshop:
     # .. 3. the ladder ..
 
     def _ladder(
-        self, res: Result, tree: Path, tasks: Path, branch: str, run_dir: Path
+        self, res: Result, tree: Path, tasks: Path, branch: str, run_dir: Path, *, second: bool = False
     ) -> Result | None:
-        """Run it and read its answer; a :class:`Result` when the night ends here."""
+        """Run it and read its answer; a :class:`Result` when the night ends here.
+        The ``second`` run (the deep model) skips the gate that just passed."""
         cfg = self.cfg
         # A gate that is red before any change can pass no task (2026-12-24: the
         # ladder still worked half an hour on one); `-o venv` as in the verdict.
-        r = self.run(
-            ["make", "-o", "venv", "check-night"],
-            cwd=tree,
-            env=self._make_env(),
-            timeout=cfg.gate_timeout_s,
-        )
-        if r.code != 0:
-            return res.end(FAILED, f"bramka czerwona przed zmianami: {r.tail()}"[:400])
+        if not second:
+            r = self.run(
+                ["make", "-o", "venv", "check-night"],
+                cwd=tree,
+                env=self._make_env(),
+                timeout=cfg.gate_timeout_s,
+            )
+            if r.code != 0:
+                return res.end(FAILED, f"bramka czerwona przed zmianami: {r.tail()}"[:400])
         argv = ["llm-gate", "code", "--ladder", "-p", _JOB, "--tasks", str(tasks)]
         argv += ["--branch", branch, "--deadline", cfg.deadline, "--purpose", cfg.purpose]
         argv += ["--max-usd", f"{cfg.max_usd:g}", "--output", "json"]
@@ -668,7 +692,8 @@ class Workshop:
         limit = (self._until_deadline() or 0.0) + 1800
         env = gate_env(self.environ, api=cfg.max_usd > 0)
         r = self.run(argv, cwd=tree, env=env, timeout=limit)
-        (run_dir / "result.json").write_text(r.out, encoding="utf-8")
+        name = "result-deep.json" if second else "result.json"
+        (run_dir / name).write_text(r.out, encoding="utf-8")
         if r.code == 127:
             return res.end(FAILED, f"nie można uruchomić llm-gate: {r.tail()}")
         try:

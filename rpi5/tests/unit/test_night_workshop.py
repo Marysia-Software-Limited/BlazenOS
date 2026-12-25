@@ -25,6 +25,7 @@ from blazend.domains.ai_orchestrator.adapters.rpi5.learning.workshop import (
     WorkshopCfg,
     cannot_apply,
     check_units,
+    deeper,
     is_code_change,
     pick_tasks,
     run_process,
@@ -733,3 +734,33 @@ def test_the_agent_may_run_single_test_files(tmp_path):
     rig.night()
     (cmd,) = rig.ran("llm-gate")
     assert "bash:cd" in cmd and "bash:../.venv/bin/python -m pytest" in cmd
+
+
+def test_a_night_without_a_change_is_tried_once_more_on_the_deep_model(tmp_path):
+    rig = Rig(tmp_path)
+    rig.commit = {}
+    rig.result = {"status": "no_change", "exit_code": 4,
+                  "tasks": [{"id": "p1", "title": "t", "status": "no_change", "error": ""}]}  # fmt: skip
+    res = rig.night()
+    ladders = rig.ran("llm-gate")
+    assert res.outcome == "no_change" and len(ladders) == 2
+    second = json.loads(Path(ladders[1][ladders[1].index("--tasks") + 1]).read_text())
+    assert [t["size"] for t in second] == ["large"]
+    assert len([c for c in rig.ran("make") if c[-1] == "check-night"]) == 1  # not twice
+    assert any("głębszym" in n for n in res.notes)
+
+
+def test_a_large_task_is_not_tried_again():
+    tasks = [{"id": "p1", "size": "large"}, {"id": "p2", "size": "small"}, {"id": "p3", "size": "small"}]
+    results = [{"id": "p1", "status": "no_change"}, {"id": "p2", "status": "ok"},
+               {"id": "p3", "status": "no_change"}]  # fmt: skip
+    assert deeper(tasks, results) == [{"id": "p3", "size": "large"}]
+
+
+def test_the_reviewer_is_told_what_keeps_a_proposal_out_of_the_workshop():
+    # 2026-12-25: two of four proposals repeated the digest and were dropped; a third
+    # asked to "log" mentions that the report already counts.
+    from blazend.domains.ai_orchestrator.adapters.rpi5.learning.day_review import CLAUDE_SYSTEM
+
+    assert "nie trafi do nocnego warsztatu" in CLAUDE_SYSTEM
+    assert "`none`" in CLAUDE_SYSTEM and "`unlogged`" in CLAUDE_SYSTEM
