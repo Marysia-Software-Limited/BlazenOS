@@ -2,7 +2,11 @@ package os.blazen.jessica.brain
 
 import os.blazen.jessica.data.Reminder
 
-/** Finds the reminder meant by "usuń przypomnienie o herbacie", whatever the Polish endings. */
+/**
+ * Finds the reminder meant by "usuń przypomnienie o herbacie", whatever the Polish endings.
+ * The word stems come from the Rust core (`jessica_core::reminder_keys`); those here are the
+ * fallback without `libjessica_ffi.so` (JVM tests).
+ */
 internal object ReminderMatch {
 
     private val WORD = Regex("""\p{L}+|\d+""")
@@ -23,11 +27,23 @@ internal object ReminderMatch {
     fun words(subject: String): List<String> =
         WORD.findAll(subject.lowercase()).map { it.value }.filter { it !in EMPTY }.toList()
 
-    /** The reminders that share the most words with [words]; empty when none shares any. */
-    fun best(words: List<String>, reminders: List<Reminder>): List<Reminder> {
+    /**
+     * The reminders that share the most words with [words]; empty when none shares any.
+     * [keysOf] gives the core's stems, of which [words] are then some, or null without the core.
+     */
+    fun best(
+        words: List<String>,
+        reminders: List<Reminder>,
+        keysOf: (String) -> List<String>? = { null },
+    ): List<Reminder> {
         val scores = reminders.associateWith { reminder ->
-            val own = words(reminder.text)
-            words.count { word -> own.any { same(it, word) } }
+            val keys = keysOf(reminder.text)
+            if (keys != null) {
+                words.count { it in keys }
+            } else {
+                val own = words(reminder.text)
+                words.count { word -> own.any { same(it, word) } }
+            }
         }
         val best = scores.values.maxOrNull() ?: 0
         return if (best == 0) emptyList() else reminders.filter { scores[it] == best }

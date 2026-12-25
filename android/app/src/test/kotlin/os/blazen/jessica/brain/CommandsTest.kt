@@ -144,6 +144,9 @@ class CommandsTest {
             "pl:reply_reminder_cancelled[pl:time_other_day[26 grudnia,9:00]: o lekarzu]",
             say("usuń przypomnienie o 9"),
         )
+        // A named day is not any day.
+        say("przypomnij mi pojutrze o 9 o lekarzu")
+        assertEquals("pl:reply_reminder_not_found", say("usuń przypomnienie w piątek o 9"))
     }
 
     @Test
@@ -166,6 +169,10 @@ class CommandsTest {
         assertTrue(say("usuń wszystkie alarmy i przypomnienia").startsWith("pl:reply_reminders_cancelled[3,"))
         setThree()
         assertTrue(say("delete all reminders", "en").startsWith("en:reply_reminders_cancelled[3,"))
+        setThree()
+        assertTrue(say("usuń wszystkie moje przypomnienia").startsWith("pl:reply_reminders_cancelled[3,"))
+        setThree()
+        assertTrue(say("delete all my reminders", "en").startsWith("en:reply_reminders_cancelled[3,"))
     }
 
     @Test

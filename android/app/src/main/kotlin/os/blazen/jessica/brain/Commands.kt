@@ -157,14 +157,15 @@ class Commands(
         if (pending.isEmpty()) return Outcome.Say(phrases.text(R.string.reply_no_reminders, language))
         val request = match.params["text"].orEmpty().replaceFirst(MORE_KINDS, "")
         val time = parseTime(request)
-        val words = ReminderMatch.words(time?.text ?: request)
+        val subject = time?.text ?: request
+        val words = core.reminderKeys(subject) ?: ReminderMatch.words(subject)
         val all = !match.params["all"].isNullOrEmpty()
         val alarmsMeant = match.params["kind"].orEmpty().lowercase().let { it == "alarm" || it == "budzik" } &&
             request == match.params["text"].orEmpty()
 
         var found = if (time == null) pending else dueAt(time.due, pending, dayNamed = DAY.containsMatchIn(request))
         if (words.isNotEmpty()) {
-            found = ReminderMatch.best(words, found)
+            found = ReminderMatch.best(words, found, core::reminderKeys)
         } else if (alarmsMeant) {
             val alarms = found.filter { it.text.isEmpty() }
             if (alarms.isNotEmpty() || all) found = alarms
@@ -247,7 +248,12 @@ class Commands(
         /** "(wszystkie alarmy) i przypomnienia" */
         private val MORE_KINDS =
             Regex("^\\s*(?:i|oraz|and)\\s+(?:alarm|budzik|przypomnieni|reminder)\\p{L}*", RegexOption.IGNORE_CASE)
-        private val DAY = Regex("(?<!\\p{L})(?:jutro|pojutrze|dzi[sś]|dzisiaj|tomorrow|today)(?!\\p{L})", RegexOption.IGNORE_CASE)
+        private val DAY = Regex(
+            "(?<!\\p{L})(?:jutro|pojutrze|dzi[sś]|dzisiaj|tomorrow|today|tonight|dni|days?|" +
+                "poniedzia[lł]ek|wtorek|[sś]rod[eę]|czwartek|pi[aą]tek|sobot[eę]|niedziel[eę]|" +
+                "(?:mon|tues|wednes|thurs|fri|satur|sun)day)(?!\\p{L})",
+            RegexOption.IGNORE_CASE,
+        )
 
         /** Every intent of `configs/intents/system.yaml`; a unit test keeps this complete. */
         internal val ROUTES: Map<String, Route> = buildMap {
