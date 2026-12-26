@@ -347,7 +347,8 @@ pub unsafe extern "C" fn jessica_ffi_recall_notes(
 /// ```
 /// `due` is local wall-clock time. `delay_s` is null unless elapsed time was asked
 /// for ("in 10 minutes"); then add it to now instead of using `due`, which is an hour
-/// off when the clocks change in between.
+/// off when the clocks change in between. A part of the day without an hour is its usual
+/// one: 8:00 for "jutro rano".
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn jessica_ffi_parse_reminder(
     utterance_ptr: *const u8,
@@ -367,8 +368,8 @@ pub unsafe extern "C" fn jessica_ffi_parse_reminder(
 }
 
 /// The day of a spoken reminder that names a day but no hour ("na 31 grudnia", "for
-/// tomorrow"), to cancel or list what is due on it. For adding it is not enough, and
-/// [`jessica_ffi_parse_reminder`] returns NULL.
+/// tomorrow"), to cancel or list what is due on it. Ask this one first for those: with a
+/// part of the day [`jessica_ffi_parse_reminder`] returns its usual hour.
 ///
 /// `now` is as in [`jessica_ffi_parse_reminder`]. Returns NULL when no day or also an hour
 /// was named, or on bad input. Otherwise returns a heap-allocated NUL-terminated JSON
@@ -618,6 +619,10 @@ intents:
         assert_eq!(
             parse("jutro o siódmej", now).as_deref(),
             Some(r#"{"due":"2026-12-25T07:00:00","delay_s":null,"text":""}"#)
+        );
+        assert_eq!(
+            parse("jutro rano o lekach", now).as_deref(),
+            Some(r#"{"due":"2026-12-25T08:00:00","delay_s":null,"text":"o lekach"}"#)
         );
         assert_eq!(parse("o herbacie", now), None);
         assert_eq!(parse("o siódmej", "wczoraj"), None);

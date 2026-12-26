@@ -65,7 +65,8 @@ class JessicaCore private constructor(private val handle: Long) {
 
     /**
      * The due time and the remaining words of a spoken reminder; null when no time is
-     * recognised. Rust only: without the library ([isNative] is false) the app has its own
+     * recognised. A part of the day without an hour is its usual one ("jutro rano" is 8:00), so for
+     * cancelling and listing ask [parseReminderDay] first. Rust only: without the library ([isNative] is false) the app has its own
      * parser, which knows digits but no words.
      */
     fun parseReminder(utterance: String, now: ZonedDateTime): ReminderTime? =

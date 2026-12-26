@@ -24,6 +24,10 @@ class ReminderTimeTest {
 
         val alarm = ReminderTime.parse("""{"due":"2026-12-25T07:00:00","delay_s":null,"text":""}""")
         assertEquals("2026-12-25T07:00+01:00[Europe/Warsaw]", alarm.dueFrom(now).toString())
+
+        val morning = ReminderTime.parse("""{"due":"2026-12-25T08:00:00","delay_s":null,"text":"o lekach"}""")
+        assertEquals("o lekach", morning.text)
+        assertEquals("2026-12-25T08:00+01:00[Europe/Warsaw]", morning.dueFrom(now).toString())
     }
 
     @Test
