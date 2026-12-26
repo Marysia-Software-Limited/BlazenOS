@@ -81,6 +81,27 @@ def test_intent_event_params_reach_the_stored_reminder(tmp_path) -> None:
     assert [r.text for r in store.pending()] == ["o lekach"]
 
 
+def test_a_part_of_the_day_is_stored_and_confirmed_with_its_hour(tmp_path) -> None:
+    """ "Jutro rano": blazend-nlu sends 08:00, and she says it, for that is how one hears it."""
+    dispatcher = IntentDispatcher(yaml.safe_load(INTENTS.read_text(encoding="utf-8")), {},
+                                  SettingsStore(tmp_path / "s.json"), enabled_langs=("pl", "en"))
+    dispatcher._tool_kit = Tools(memory=MemoryStore(tmp_path / "memory.json"))
+    orch = Orchestrator(runtime_dir_=tmp_path, dispatcher=dispatcher)
+    for lang, transcript, text, subject, keys, reply in (
+        ("pl", "przypomnij mi jutro rano o lekach", "jutro rano o lekach", "o lekach", "lek",
+         "Przypomnę Ci jutro o 08:00: o lekach."),
+        ("en", "remind me tomorrow morning about the pills", "tomorrow morning about the pills",
+         "about the pills", "pill", "I'll remind you tomorrow at 08:00: the pills."),
+    ):
+        said = orch._dispatch_intent(Envelope(
+            topic="nlu.intent", source="blazend-nlu",
+            data={"intent": "add_reminder", "language": lang, "transcript": transcript,
+                  "params": {"text": text, "due": _iso(TOMORROW), "subject": subject, "keys": keys}}))
+        assert said is not None and said.data["text"] == reply
+    stored = MemoryStore(tmp_path / "memory.json").pending()
+    assert [(r.due, r.keys) for r in stored] == [(TOMORROW.isoformat(), ["lek"]), (TOMORROW.isoformat(), ["pill"])]
+
+
 # -- adding -------------------------------------------------------------------
 def test_elapsed_time_wins_over_due(tools) -> None:
     before = datetime.now()

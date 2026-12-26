@@ -118,6 +118,23 @@ turns:
       assistant_says_contains: "at 19:00 — the theatre"
       assistant_language: en
 
+  # Set for a part of a day: she says the hour she took, and the same words cancel it
+  # (2026-12-26).
+  - user: "remind me next week on Friday morning about the garden"
+    expect:
+      assistant_says_contains: "at 08:00: the garden"
+      assistant_language: en
+
+  - user: "cancel the reminder for next Friday morning"
+    expect:
+      assistant_says_contains: "at 08:00 — the garden"
+      assistant_language: en
+
+  - user: "remind me tomorrow evening about the newspaper"
+    expect:
+      assistant_says_contains: "tomorrow at 19:00: the newspaper"
+      assistant_language: en
+
   # Cancel everything at once (2026-12-24).
   - user: "remind me in an hour about the laundry"
     expect:

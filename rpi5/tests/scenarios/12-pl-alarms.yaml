@@ -123,6 +123,23 @@ turns:
       assistant_says_contains: "o 19:00 — o teatrze"
       assistant_language: pl
 
+  # Set for a part of a day: she says the hour she took, and the same words cancel it
+  # (2026-12-26).
+  - user: "przypomnij mi w przyszłym tygodniu w piątek rano o ogrodzie"
+    expect:
+      assistant_says_contains: "o 08:00: o ogrodzie"
+      assistant_language: pl
+
+  - user: "skasuj przypomnienie na przyszły piątek rano"
+    expect:
+      assistant_says_contains: "o 08:00 — o ogrodzie"
+      assistant_language: pl
+
+  - user: "przypomnij mi jutro wieczorem o gazecie"
+    expect:
+      assistant_says_contains: "jutro o 19:00: o gazecie"
+      assistant_language: pl
+
   # Cancel everything at once (2026-12-24).
   - user: "przypomnij mi za godzinę o praniu"
     expect:
