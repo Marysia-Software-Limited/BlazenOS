@@ -33,6 +33,7 @@ from blazend.domains.ai_orchestrator.adapters.rpi5.learning.self_improve import 
     rollback,
     run,
     snapshot,
+    wait_for_gpu,
     write_report,
 )
 
@@ -87,6 +88,29 @@ def test_gpu_guard_counts_only_foreign_vram():
         raise FileNotFoundError
 
     assert foreign_gpu_mib(run=missing) == 0  # no NVIDIA GPU → nothing to guard
+
+
+def test_the_run_waits_for_a_model_that_unloads():
+    """26.12: the coding model held 22 GB at 02:00 and was gone at 02:18."""
+    held, slept = iter([22342, 22342, 900]), []
+    left = wait_for_gpu(NightlyCfg(gpu_wait_min=45), probe=lambda: next(held), sleep=slept.append)
+    assert left == 900
+    assert slept == [60.0, 60.0]
+
+
+def test_a_game_is_not_waited_for_longer_than_the_limit():
+    slept: list[float] = []
+    left = wait_for_gpu(NightlyCfg(gpu_wait_min=3), probe=lambda: 9000, sleep=slept.append)
+    assert left == 9000
+    assert len(slept) == 3
+
+
+def test_a_free_gpu_and_the_window_end_do_not_wait():
+    slept: list[float] = []
+    assert wait_for_gpu(NightlyCfg(), probe=lambda: 100, sleep=slept.append) == 100
+    assert wait_for_gpu(NightlyCfg(), probe=lambda: 9000, sleep=slept.append, give_up=lambda: True) == 9000
+    assert wait_for_gpu(NightlyCfg(gpu_wait_min=0), probe=lambda: 9000, sleep=slept.append) == 9000
+    assert slept == []
 
 
 # -- what is learned ---------------------------------------------------------------

@@ -192,8 +192,10 @@ step is best-effort and the run writes `learning/reports/<day>.md` + `.json`:
 1. **Transcribe** new `heard/` segments with the whisper at `whisper.url`
    (`scripts/whisper_server.py`; when it is down and `whisper.server_cmd` is
    set, the run starts it and stops it afterwards) and score each with the
-   owner speaker-ID → `heard/<day>/transcripts.jsonl`. Skipped when other
-   processes hold more than `gpu_guard_mib` of VRAM (a game). Order
+   owner speaker-ID → `heard/<day>/transcripts.jsonl`. When other processes
+   hold more than `gpu_guard_mib` of VRAM, the run first waits up to
+   `gpu_wait_min` minutes (default 45; a model that unloads when idle), and
+   skips the step only if the VRAM is still held then (a game). Order
    (2026-12-24): segments where the wake detector fired or nearly did, then
    those with a command scored as the owner's voice, then the rest, oldest
    first; the report counts done and waiting per kind. (The segment's own

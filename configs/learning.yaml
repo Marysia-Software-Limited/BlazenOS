@@ -58,6 +58,8 @@ nightly:
   enabled: false
   window: "02:00-07:00"     # outside it the run exits (unless --force)
   gpu_guard_mib: 2048       # foreign VRAM above this (a game) → skip GPU steps
+  gpu_wait_min: 45          # … after waiting this long for it to be freed (an idle
+                            # model unloads by itself; 0 = skip at once)
   whisper:
     url: ""                 # whisper_server.py endpoint ('' = no transcription)
     server_cmd: ""          # started for the run when url is down, stopped after

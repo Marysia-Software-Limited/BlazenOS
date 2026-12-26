@@ -10,7 +10,9 @@
 Guards: ``learning.yaml nightly.enabled`` (else exit 0), the time window
 (``nightly.window``, default 02:00-07:00; ``--force`` ignores both) and the
 GPU guard — when something else holds more than ``nightly.gpu_guard_mib`` of
-VRAM (a game), the GPU steps (transcription) are skipped and the rest runs.
+VRAM, the run waits up to ``nightly.gpu_wait_min`` minutes for it to be freed (a
+model that unloads when idle); if it stays (a game), the GPU steps
+(transcription) are skipped and the rest runs.
 """
 
 from __future__ import annotations
@@ -33,11 +35,11 @@ from blazend.domains.ai_orchestrator.adapters.rpi5.learning.self_improve import 
     Deps,
     NightlyCfg,
     WhisperHttp,
-    foreign_gpu_mib,
     read_audio,
     rebuild_index,
     rollback,
     run,
+    wait_for_gpu,
     write_report,
 )
 from blazend.domains.ai_orchestrator.adapters.rpi5.learning.wake_retrain import WakeCfg
@@ -315,7 +317,8 @@ def main(argv: list[str] | None = None) -> int:
         return _wake_candidates(state, WakeCfg.from_config(load("learning").get(
             "nightly.wake", {})), args.confirm_wake, args.reject_wake)
 
-    foreign = 0 if args.no_gpu else foreign_gpu_mib()
+    foreign = 0 if args.no_gpu else wait_for_gpu(
+        cfg, give_up=lambda: not args.force and not cfg.in_window(datetime.now()))
     whisper, proc = None, None
     if args.no_gpu:
         gpu_note = "pominięte (--no-gpu)"

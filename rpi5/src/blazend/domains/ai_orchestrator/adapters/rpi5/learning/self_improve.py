@@ -34,6 +34,7 @@ import logging
 import re
 import shutil
 import subprocess
+import time
 import urllib.error
 import urllib.request
 from collections import Counter
@@ -97,6 +98,7 @@ class NightlyCfg:
     window_start_h: int = 2
     window_end_h: int = 7
     gpu_guard_mib: int = 2048
+    gpu_wait_min: int = 45
     whisper_url: str = ""
     whisper_cmd: tuple[str, ...] = ()
     whisper_min_logprob: float = -1.0
@@ -120,6 +122,7 @@ class NightlyCfg:
             enabled=bool(d.get("enabled", False)),
             window_start_h=start, window_end_h=end,
             gpu_guard_mib=int(d.get("gpu_guard_mib", 2048)),
+            gpu_wait_min=int(d.get("gpu_wait_min", 45)),
             whisper_url=str(w.get("url", "") or "").rstrip("/"),
             whisper_cmd=tuple(str(c) for c in cmd),
             whisper_min_logprob=float(w.get("min_logprob", -1.0)),
@@ -173,6 +176,23 @@ def foreign_gpu_mib(own_pids: Iterable[int] = (), *,
             if int(parts[0]) not in own:
                 total += int(parts[1])
     return total
+
+
+def wait_for_gpu(cfg: NightlyCfg, *, probe: Callable[[], int] = foreign_gpu_mib,
+                 sleep: Callable[[float], None] = time.sleep,
+                 give_up: Callable[[], bool] = lambda: False) -> int:
+    """Foreign VRAM (MiB) once it is under the guard, else what is still held after
+    ``gpu_wait_min`` minutes. A model that something loaded just before the run
+    unloads by itself when idle (2026-12-26: the coding model, 22 GB at 01:58, gone
+    at 02:18 — and the night's transcription was skipped); a game stays, and then the
+    GPU steps are skipped as before. ``give_up`` ends the wait early (window end)."""
+    foreign = probe()
+    for _ in range(max(0, cfg.gpu_wait_min)):
+        if foreign <= cfg.gpu_guard_mib or give_up():
+            break
+        sleep(60.0)
+        foreign = probe()
+    return foreign
 
 
 # -- whisper over HTTP (scripts/whisper_server.py) ------------------------------
