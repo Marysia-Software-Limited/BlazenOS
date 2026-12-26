@@ -29,7 +29,8 @@ pub use dispatch::{dispatch, Dispatch, ToolCall};
 pub use intent::{IntentMatch, IntentRouter};
 pub use mind::{BrainRequest, Mind, DEFAULT_PERSONA};
 pub use reminder_time::{
-    parse_reminder, parse_reminder_day, reminder_keys, LocalDateTime, ReminderDay, ReminderRequest,
+    parse_reminder, parse_reminder_day, reminder_keys, DayPart, DayWindow, LocalDateTime,
+    ReminderDay, ReminderRequest,
 };
 pub use routing::{Backend, RoutePlan};
 
