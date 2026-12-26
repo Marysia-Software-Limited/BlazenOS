@@ -2,7 +2,6 @@ package os.blazen.jessica.brain
 
 import java.time.DayOfWeek
 import java.time.Instant
-import java.time.LocalDate
 import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
 import java.time.temporal.ChronoUnit
@@ -54,7 +53,7 @@ class Commands(
     private val memory: Memory,
     private val reminders: Reminders,
     private val now: () -> ZonedDateTime = ZonedDateTime::now,
-    /** The day named without an hour; from Rust only, so tests bring their own. */
+    /** The day named without an hour, or a part of it; from Rust only, so tests bring their own. */
     private val dayIn: (String, ZonedDateTime) -> ReminderDay? = core::parseReminderDay,
 ) {
 
@@ -151,8 +150,8 @@ class Commands(
         var pending = reminders.pending()
         if (pending.isEmpty()) return Outcome.Say(phrases.text(R.string.reply_no_reminders, language))
         dayIn(utterance, now())?.let { day ->
-            pending = dueOn(day.date, pending)
-            if (pending.isEmpty()) return nothingOn(day.date, language)
+            pending = dueOn(day, pending)
+            if (pending.isEmpty()) return nothingOn(day, language)
         }
         return Outcome.Say(phrases.text(R.string.reply_reminders, language, pending.size, spokenItems(pending, language)))
     }
@@ -177,11 +176,11 @@ class Commands(
         // An hour alone is never more than a day away.
         val dayNamed = DAY.containsMatchIn(request) || time?.due?.isAfter(now().plusDays(1)) == true
         var found = when {
-            day != null -> dueOn(day.date, pending)
+            day != null -> dueOn(day, pending)
             time != null -> dueAt(time.due, pending, dayNamed)
             else -> pending
         }
-        if (day != null && found.isEmpty()) return nothingOn(day.date, language)
+        if (day != null && found.isEmpty()) return nothingOn(day, language)
         if (words.isNotEmpty()) {
             found = ReminderMatch.best(words, found, core::reminderKeys)
         } else if (alarmsMeant) {
@@ -211,12 +210,14 @@ class Commands(
         return pending.filter { minuteOf(it).toLocalTime() == minute.toLocalTime() }
     }
 
-    private fun dueOn(day: LocalDate, pending: List<Reminder>): List<Reminder> =
-        pending.filter { localTime(it).toLocalDate() == day }
+    private fun dueOn(day: ReminderDay, pending: List<Reminder>): List<Reminder> =
+        pending.filter { localTime(it).toLocalDateTime() in day }
 
-    private fun nothingOn(day: LocalDate, language: String): Outcome {
-        val date = day.format(DateTimeFormatter.ofPattern("d MMMM", spokenLocale(language)))
-        return Outcome.Say(phrases.text(R.string.reply_nothing_for_day, language, date))
+    private fun nothingOn(day: ReminderDay, language: String): Outcome {
+        val date = day.date.format(DateTimeFormatter.ofPattern("d MMMM", spokenLocale(language)))
+        val part = PARTS_OF_DAY[day.part]
+        val named = if (part == null) date else phrases.text(part, language, date)
+        return Outcome.Say(phrases.text(R.string.reply_nothing_for_day, language, named))
     }
 
     private fun spokenLocale(language: String): Locale =
@@ -282,6 +283,16 @@ class Commands(
             DayOfWeek.FRIDAY to R.string.time_friday,
             DayOfWeek.SATURDAY to R.string.time_saturday,
             DayOfWeek.SUNDAY to R.string.time_sunday,
+        )
+
+        /** The names of `jessica_core::DayPart`. */
+        private val PARTS_OF_DAY = mapOf(
+            "morning" to R.string.day_morning,
+            "noon" to R.string.day_noon,
+            "afternoon" to R.string.day_afternoon,
+            "evening" to R.string.day_evening,
+            "night" to R.string.day_night,
+            "tonight" to R.string.day_tonight,
         )
         private val REMIND = Regex("^\\s*(?:przypomnij|remind\\s+me)(?!\\p{L})", RegexOption.IGNORE_CASE)
 

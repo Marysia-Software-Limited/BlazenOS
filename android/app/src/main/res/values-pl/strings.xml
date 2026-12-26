@@ -128,6 +128,12 @@
     <string name="reply_reminder_not_found">Nie znalazłam takiego przypomnienia ani budzika, więc niczego nie skasowałam. Żeby usłyszeć, co masz, powiedz: jakie mam przypomnienia.</string>
     <string name="reply_nothing_for_day">Na dzień %1$s nie masz żadnych przypomnień ani budzików.</string>
     <string name="reply_reminder_which">Pasuje kilka przypomnień, łącznie %1$d: %2$s. Niczego nie skasowałam. Powiedz, które, na przykład: usuń przypomnienie o herbacie, albo: skasuj budzik o 7. Możesz też powiedzieć: usuń wszystkie przypomnienia.</string>
+    <string name="day_morning">%1$s rano</string>
+    <string name="day_noon">%1$s w południe</string>
+    <string name="day_afternoon">%1$s po południu</string>
+    <string name="day_evening">%1$s wieczorem</string>
+    <string name="day_night">%1$s w nocy</string>
+    <string name="day_tonight">%1$s wieczorem i w nocy</string>
     <string name="time_today">dziś o %1$s</string>
     <string name="time_tomorrow">jutro o %1$s</string>
     <string name="time_day_after_tomorrow">pojutrze o %1$s</string>

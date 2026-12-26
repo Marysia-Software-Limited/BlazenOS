@@ -217,6 +217,48 @@ class CommandsTest {
         assertEquals("pl:reply_reminders[1,$tea]", say("jakie mam przypomnienia"))
     }
 
+    /** As above, with the bounds Rust gives to the parts of a day. */
+    @Test
+    fun `reminders are cancelled and listed by a part of the day`() {
+        fun part(name: String, from: String, to: String, text: String = "") =
+            ReminderDay(from.substringBefore('T'), text, name, "$from:00", "$to:00")
+        val morning = part("morning", "2026-12-25T05:00", "2026-12-25T12:00")
+        val night = part("night", "2026-12-24T22:00", "2026-12-25T05:00")
+        val days = mapOf(
+            "na jutro rano" to morning,
+            "jakie mam przypomnienia na jutro rano" to morning,
+            "na jutro rano o lekach" to morning.copy(text = "o lekach"),
+            "for tomorrow morning" to morning,
+            "na jutro wieczorem" to part("evening", "2026-12-25T18:00", "2026-12-25T23:00"),
+            "na dziś w nocy" to night,
+            "what reminders do I have tonight" to part("tonight", "2026-12-24T18:00", "2026-12-25T05:00"),
+        )
+        val commands = testCommands(dayIn = { days[it.trim()] })
+        fun say(text: String, language: String = "pl") =
+            (commands.run(commands.match(text, language), text, language) as Outcome.Say).text
+
+        say("przypomnij mi za 10 minut o herbacie")
+        say("przypomnij mi jutro o 8 o lekach")
+        say("ustaw budzik na 7")
+        assertEquals("pl:reply_reminders[2,$alarm. $pills]", say("jakie mam przypomnienia na jutro rano"))
+        assertEquals("pl:reply_reminder_which[2,$alarm. $pills]", say("usuń przypomnienia na jutro rano"))
+        assertEquals(
+            "pl:reply_nothing_for_day[pl:day_evening[25 grudnia]]",
+            say("usuń wszystkie przypomnienia na jutro wieczorem"),
+        )
+        assertEquals("pl:reply_nothing_for_day[pl:day_night[24 grudnia]]", say("skasuj budzik na dziś w nocy"))
+        assertEquals(
+            "en:reply_nothing_for_day[en:day_tonight[24 December]]",
+            say("what reminders do I have tonight", "en"),
+        )
+        assertEquals("pl:reply_reminder_cancelled[$pills]", say("usuń przypomnienie na jutro rano o lekach"))
+        // Past midnight it is still tonight.
+        say("ustaw budzik na 2")
+        assertTrue(say("skasuj budzik na dziś w nocy").startsWith("pl:reply_reminder_cancelled["))
+        assertTrue(say("cancel the alarm for tomorrow morning", "en").startsWith("en:reply_reminder_cancelled["))
+        assertEquals("pl:reply_reminders[1,$tea]", say("jakie mam przypomnienia"))
+    }
+
     @Test
     fun `nothing is cancelled while several fit`() {
         setThree()

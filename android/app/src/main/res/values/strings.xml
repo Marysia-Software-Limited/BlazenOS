@@ -128,6 +128,12 @@
     <string name="reply_reminder_not_found">I found no such reminder or alarm, so I have cancelled nothing. To hear what you have, say: my reminders.</string>
     <string name="reply_nothing_for_day">You have no reminders or alarms for %1$s.</string>
     <string name="reply_reminder_which">Several reminders fit, %1$d in total: %2$s. I have cancelled nothing. Name one, for example: delete the reminder about the tea, or: cancel the alarm at 7. You can also say: delete all reminders.</string>
+    <string name="day_morning">%1$s in the morning</string>
+    <string name="day_noon">%1$s at noon</string>
+    <string name="day_afternoon">%1$s in the afternoon</string>
+    <string name="day_evening">%1$s in the evening</string>
+    <string name="day_night">%1$s at night</string>
+    <string name="day_tonight">%1$s in the evening and at night</string>
     <string name="time_today">today at %1$s</string>
     <string name="time_tomorrow">tomorrow at %1$s</string>
     <string name="time_day_after_tomorrow">the day after tomorrow at %1$s</string>
