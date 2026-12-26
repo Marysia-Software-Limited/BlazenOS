@@ -19,6 +19,12 @@ turns:
       assistant_says_contains: "London"
       assistant_language: en
 
+  # 2026-12-26: the question without the word "weather" and without a place.
+  - user: "how cold is it"
+    expect:
+      assistant_says_contains: "Kraków"
+      assistant_language: en
+
   - user: "what's in the news"
     expect:
       assistant_language: en

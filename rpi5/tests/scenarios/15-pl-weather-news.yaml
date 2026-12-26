@@ -19,6 +19,12 @@ turns:
       assistant_says_contains: "Kraków"
       assistant_language: pl
 
+  # 2026-12-26: pytanie bez słowa „pogoda” i bez miejscowości → domyślna lokalizacja.
+  - user: "ile jest stopni"
+    expect:
+      assistant_says_contains: "Kraków"
+      assistant_language: pl
+
   - user: "co w wiadomościach"
     expect:
       assistant_language: pl

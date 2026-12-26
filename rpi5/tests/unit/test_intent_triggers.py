@@ -112,6 +112,20 @@ def test_general_weather_does_not_hijack_to_rain():
         assert not _matches("rain_forecast", q), q
 
 
+def test_weather_without_the_word_and_without_a_place():
+    """Night review 2026-12-26: such a question went unanswered; the default
+    location answers it."""
+    for q in ("jaka dziś aura", "jaka będzie aura jutro", "ile jest stopni", "ile stopni",
+              "jak jest na dworze", "co tam na zewnątrz", "czy jest zimno", "czy będzie jutro mróz"):
+        assert _matches("weather_query", q), q
+        assert not _matches("rain_forecast", q), q
+    for q in ("how cold is it", "how many degrees", "what's it like outside", "is it cold outside"):
+        assert _matches("weather_query", q, "en"), q
+    # not weather: a word that only contains "aur"; heat somewhere that is not outside
+    assert not _matches("weather_query", "restauracja jest otwarta")
+    assert not _matches("weather_query", "is it hot in the oven", "en")
+
+
 # -- news: "jakie wieści?" fell through to LLM chat (2026-07-13) --------------
 @pytest.mark.parametrize("q", [
     "Jessica? Jakie wieści?",            # the exact live transcript that missed

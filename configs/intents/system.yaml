@@ -777,9 +777,17 @@ intents:
       pl:
         - "pogod\\w*.*\\b(?:w|we)\\s+(?P<place>[a-ząćęłńóśźż'’\\- ]+?)\\s*$"
         - "pogod\\w*|jaka (jest )?aura|(ś|s)nieg\\w*|temperatur\\w*"
+        # 2026-12-26 (night review): the question without the word "pogoda" and
+        # without a place — "jaka dziś aura", "ile jest stopni", "jak jest na
+        # dworze", "czy jest zimno" — answers for the default location.
+        - "\\baur[aęy]\\b"
+        - "ile (jest |mamy |b(ę|e)dzie )?(dzi(ś|s) |dzisiaj |teraz |jutro )?stopni"
+        - "(jak|co) (jest |tam |b(ę|e)dzie )?(dzi(ś|s) |dzisiaj |teraz |jutro )?(na dworze|na zewn(ą|a)trz)"
+        - "czy (jest|b(ę|e)dzie) (dzi(ś|s) |dzisiaj |teraz |jutro )?(zimno|ciep(ł|l)o|gor(ą|a)co|mr(ó|o)z|mro(ź|z)no)"
       en:
         - "(?:weather|forecast|temperatur\\w*).*\\bin\\s+(?P<place>[a-z'’\\- ]+?)\\s*$"
         - "weather|forecast|temperatur\\w*|\\bsnow\\b|is it (going to )?snow"
+        - "how (cold|warm|hot) (is|will) it|how many degrees|what('?s| is) it like outside|is it (cold|warm|hot|freezing)( outside| today| now)?\\s*$"
     action: tool_call
     tool: weather.query
 
