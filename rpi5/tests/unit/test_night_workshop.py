@@ -686,6 +686,21 @@ def test_the_report_and_the_morning_sentence(tmp_path, configured, monkeypatch):
     assert md.count("Zdanie.") == 1
 
 
+def test_a_forced_run_is_not_too_late_for_the_workshop(tmp_path, configured, monkeypatch):
+    """26.12: a --force catch-up at noon skipped the workshop ("za późno")."""
+    configured(enabled=True)
+    seen: list[bool] = []
+
+    def night(_self, _day, _report, _card, *, nightly=True):  # noqa: ANN001, ANN202
+        seen.append(nightly)
+        return Result("nothing", "", [], [], 0, [], {}, None, "", "", None)
+
+    monkeypatch.setattr(Workshop, "night", night)
+    workshop.nightly(tmp_path, DAY)
+    workshop.nightly(tmp_path, DAY, by_hand=True)
+    assert seen == [True, False]
+
+
 def test_off_by_default_and_the_shipped_config_is_complete(tmp_path, configured, monkeypatch):
     shipped = yaml.safe_load((REPO / "configs" / "learning.yaml").read_text("utf-8"))
     block = shipped["nightly"]["workshop"]

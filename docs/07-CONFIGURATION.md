@@ -220,7 +220,8 @@ Never learned: deleting/forgetting phrases (`DESTRUCTIVE`, also ignored when
 loading), ≤ 3-word phrases with a pronoun ("wyłącz to" — the meaning depends on
 what is playing), intents outside `command-examples.yaml`. The run starts only
 inside `window` and stops transcribing/reviewing when it closes (the rest waits
-for the next night); `--force` ignores `enabled` and the window, `--dry-run`
+for the next night); `--force` ignores `enabled` and the window (and the workshop then works
+towards its next `deadline` instead of calling the run too late), `--dry-run`
 learns nothing (transcripts are still cached), `--no-gpu` skips the GPU steps.
 `enabled` is `false` in the appliance default; paul enables it with
 `whisper.url: http://127.0.0.1:8091` and its `.venv-whisper` server command.

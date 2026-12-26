@@ -1063,13 +1063,15 @@ def _read_report(state: Path, day: str) -> dict[str, Any]:
         return {}
 
 
-def nightly(state: Path, day: str) -> None:
-    """The step after the scorecard. Best-effort."""
+def nightly(state: Path, day: str, *, by_hand: bool = False) -> None:
+    """The step after the scorecard. Best-effort. ``by_hand`` (a ``--force`` run during
+    the day, 2026-12-26) is not "too late": its deadline is the next one."""
     try:
         cfg = _config()
         if cfg.enabled:
             card = scorecard.read_card(state, day)
-            result = Workshop(state, cfg).night(day, _read_report(state, day), card)
+            result = Workshop(state, cfg).night(
+                day, _read_report(state, day), card, nightly=not by_hand)
             log.info("workshop: %s %s", result.outcome, result.note)
             _attach(state, day, result)
     except Exception:  # noqa: BLE001

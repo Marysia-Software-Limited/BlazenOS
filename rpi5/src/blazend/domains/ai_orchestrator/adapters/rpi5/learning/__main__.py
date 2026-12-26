@@ -357,7 +357,7 @@ def main(argv: list[str] | None = None) -> int:
         path = write_report(learn, rep)
         scorecard.nightly(state, rep, deps, before)
         if not args.no_gpu:  # it needs the 3090
-            workshop.nightly(state, rep.day)
+            workshop.nightly(state, rep.day, by_hand=args.force)
         log.info("report: %s — %s", path, rep.summary_pl())
     return 0
 
