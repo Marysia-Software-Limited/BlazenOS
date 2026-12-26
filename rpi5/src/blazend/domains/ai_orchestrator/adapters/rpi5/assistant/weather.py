@@ -164,6 +164,7 @@ class RainOutlook:
     place: str
     today_max: int | None = None
     tomorrow_max: int | None = None
+    day_after_max: int | None = None  # asked for only with ``ahead=2``
     next_hours: list[tuple[int, int]] = field(default_factory=list)
     peak_hour: int | None = None
     peak_prob: int | None = None
@@ -319,11 +320,12 @@ class WeatherClient:
         return "weather", text, {"place": f.place, "days_ahead": ahead, "temp_min": lo,
                                  "temp_max": hi, "code": f.code, "rain_prob": f.rain_prob}
 
-    def rain(self, place: Place | None = None) -> RainOutlook:
+    def rain(self, place: Place | None = None, *, ahead: int = 0) -> RainOutlook:
         """Rain-focused outlook for ``place``: today's + tomorrow's max chance, and
-        the peak hour over the coming ``hourly_window_h`` (so Jessica can say WHEN)."""
+        the peak hour over the coming ``hourly_window_h`` (so Jessica can say WHEN).
+        ``ahead=2`` ("pojutrze") asks for one day more than ``forecast_days`` may give."""
         p = place or self.default_place
-        url = _RAIN.format(lat=p.latitude, lon=p.longitude, days=self._forecast_days)
+        url = _RAIN.format(lat=p.latitude, lon=p.longitude, days=max(self._forecast_days, ahead + 1))
         data = self._transport(url)
         cur = data.get("current") or {}
         daily = data.get("daily") or {}
@@ -361,6 +363,7 @@ class WeatherClient:
             place=p.name,
             today_max=_daymax(0),
             tomorrow_max=_daymax(1),
+            day_after_max=_daymax(2) if ahead >= 2 else None,
             next_hours=next_hours,
             peak_hour=peak_hour,
             peak_prob=peak_prob,

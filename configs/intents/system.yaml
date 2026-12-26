@@ -753,18 +753,26 @@ intents:
         # \bpad — bare "pad" must start the word, or ambient words like
         # "listopadzie" ("…zastosowano w listopadzie…") match and trigger an
         # unprompted forecast (seen live 2026-07-13).
+        # 2026-12-26: day AND place ("czy będzie padać pojutrze w Gdańsku") — before
+        # the place-only trigger, which would drop the day.
+        - "\\bpad\\w*.*\\b(?P<when>pojutrze|jutro)\\s+(?:w|we)\\s+(?P<place>[a-ząćęłńóśźż'’\\- ]+?)\\s*$"
+        - "\\b(?P<when>pojutrze|jutro)\\b.*\\bpad\\w*.*\\b(?:w|we)\\s+(?P<place>[a-ząćęłńóśźż'’\\- ]+?)\\s*$"
         - "(?:czy )?(?:b(ę|e)dzie )?\\bpad\\w*.*\\b(?:w|we)\\s+(?P<place>[a-ząćęłńóśźż'’\\- ]+?)\\s*$"
-        - "(?:czy )?(?P<when>jutro).*\\bpad\\w*"
-        - "\\bpad\\w*.*(?P<when>jutro)"
+        - "(?:czy )?(?P<when>pojutrze|jutro).*\\bpad\\w*"
+        - "\\bpad\\w*.*\\b(?P<when>pojutrze|jutro)"
         - "kiedy (b(ę|e)dzie )?\\bpad\\w*"
         - "czy (b(ę|e)dzie )?\\bpad\\w*"
-        - "(?P<when>jutro)\\s+(deszcz\\w*|opad\\w*)"
+        # 2026-12-26: a word between ("czy będzie dzisiaj padać", "czy dziś pada") —
+        # the verb itself, whole: not "padaczka", "padam".
+        - "\\bpada(?:ć|c|ło|lo|ł|l)?\\b"
+        - "(?P<when>pojutrze|jutro)\\s+(deszcz\\w*|opad\\w*)"
+        - "(deszcz\\w*|opad\\w*).*\\b(?P<when>pojutrze|jutro)\\b"
         - "\\bdeszcz\\w*|\\bopad\\w*|\\bparasol\\w*"
         - "czy (wzi(ą|a)(ć|c)|potrzebuj\\w*).*parasol\\w*"
       en:
         - "rain.*\\bin\\s+(?P<place>[a-z'’\\- ]+?)\\s*$"
-        - "(?P<when>tomorrow).*\\brain\\b"
-        - "\\brain\\b.*(?P<when>tomorrow)"
+        - "(?P<when>the day after tomorrow|tomorrow).*\\brain\\b"
+        - "\\brain\\b.*?(?P<when>the day after tomorrow|tomorrow)"
         - "when.*\\brain\\b"
         - "(will|is) it (going to )?rain\\w*|is it raining"
         - "\\brain\\b|\\bshower\\b|umbrella"

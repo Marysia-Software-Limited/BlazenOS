@@ -90,6 +90,27 @@ def test_rain_tomorrow_is_captured(q):
     assert _named("rain_forecast", q, "when") == "jutro", q
 
 
+@pytest.mark.parametrize(("q", "lang", "when"), [
+    ("czy pojutrze będzie padać", "pl", "pojutrze"), ("czy będzie padać pojutrze", "pl", "pojutrze"),
+    ("pojutrze deszcz", "pl", "pojutrze"), ("prognoza opadów na pojutrze", "pl", "pojutrze"),
+    ("will it rain the day after tomorrow", "en", "the day after tomorrow"),
+    ("will it rain tomorrow", "en", "tomorrow"),
+])
+def test_rain_the_day_after_is_captured(q, lang, when):
+    assert _named("rain_forecast", q, "when", lang) == when, q
+
+
+def test_rain_with_a_word_in_between_and_with_day_and_place():
+    for q in ("czy będzie dzisiaj padać", "czy dzisiaj będzie padać", "czy będzie dziś padało", "czy teraz pada"):
+        assert _matches("rain_forecast", q), q
+    for q in ("mam padaczkę", "padam z nóg"):
+        assert not _matches("rain_forecast", q), q
+    for q in ("czy będzie padać pojutrze w Gdańsku", "czy pojutrze będzie padać w Gdańsku"):
+        assert _named("rain_forecast", q, "when") == "pojutrze", q
+        assert _named("rain_forecast", q, "place") == "Gdańsku", q
+    assert _named("rain_forecast", "czy będzie padać w Gdańsku", "place") == "Gdańsku"
+
+
 def test_rain_place_is_captured():
     assert _named("rain_forecast", "czy będzie padać w Gdańsku", "place") == "Gdańsku"
     assert _named("rain_forecast", "will it rain in London", "place", "en") == "London"

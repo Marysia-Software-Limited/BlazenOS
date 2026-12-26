@@ -619,8 +619,9 @@ class Tools:
                 place = self.weather.geocode(place_name.strip(), lang)
             except WeatherError:
                 place = None
+        ahead = days_ahead(when)
         try:
-            o = self.weather.rain(place)
+            o = self.weather.rain(place, ahead=ahead)
         except WeatherError as e:
             log.warning("rain lookup failed (%s)", e)
             return ToolResult(
@@ -635,8 +636,13 @@ class Tools:
                 "error", {"reason": "rain_unavailable"},
             )
 
-        tomorrow = "tomorrow" in when.lower() or "jutro" in when.lower()
-        if tomorrow and o.tomorrow_max is not None:
+        if ahead == 2:  # "pojutrze": that day's chance or nothing — never today's as its answer
+            if o.day_after_max is None:
+                return ToolResult(False, msg("rain.unavailable", lang), "error", {"reason": "rain_no_data"})
+            text = msg("rain.day_after", lang, prob=o.day_after_max)
+            return ToolResult(True, text, "rain",
+                              {"when": "day_after", "place": o.place, "day_after": o.day_after_max})
+        if ahead == 1 and o.tomorrow_max is not None:
             text = msg("rain.tomorrow", lang, prob=o.tomorrow_max)
             return ToolResult(True, text, "rain",
                               {"when": "tomorrow", "place": o.place, "tomorrow": o.tomorrow_max})

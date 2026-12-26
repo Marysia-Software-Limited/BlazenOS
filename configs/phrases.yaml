@@ -429,6 +429,9 @@ messages:
   rain.tomorrow:
     pl: "Jutro szansa opadów {prob}%."
     en: "Tomorrow the chance of rain is {prob}%."
+  rain.day_after:
+    pl: "Pojutrze szansa opadów {prob}%."
+    en: "The day after tomorrow the chance of rain is {prob}%."
   rain.today:
     pl: "Szansa opadów dziś {prob}%."
     en: "Chance of rain today {prob}%."

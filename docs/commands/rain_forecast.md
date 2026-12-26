@@ -4,16 +4,16 @@
 
 ## Wyzwalacze (PL — runtime)
 
+- „bpadw.bP<when>pojutrzes+?:ws+P<place>[a-ząćęłńóśźż'’- ]+?s”
+- „bP<when>pojutrzeb.bpadw.b?:ws+P<place>[a-ząćęłńóśźż'’- ]+?s”
 - „?:czy ??:będzie ?bpadw.b?:ws+P<place>[a-ząćęłńóśźż'’- ]+?s”
-- „?:czy ?P<when>jutro.bpadw”
-- „bpadw.P<when>jutro”
-- „kiedy będzie ?bpadw”
+- „?:czy ?P<when>pojutrze.bpadw”
 
 ## Triggers (EN — asset, wyłączony w runtime)
 
 - "rain.bins+P<place>[a-z'’- ]+?s"
-- "P<when>tomorrow.brainb"
-- "brainb.P<when>tomorrow"
+- "P<when>the day after tomorrow.brainb"
+- "brainb.?P<when>the day after tomorrow"
 - "when.brainb"
 
 ## Parametry

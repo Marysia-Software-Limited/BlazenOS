@@ -142,6 +142,18 @@ def test_rain_ignores_past_hours():
     assert o.peak_hour == 12 and o.peak_prob == 45  # 99% at 10:00 is in the past
 
 
+def test_rain_asks_for_a_third_day_only_for_the_day_after():
+    urls: list[str] = []
+
+    def transport(url):
+        urls.append(url)
+        return {"current": {}, "daily": {"precipitation_probability_max": [76, 40, 15]}}
+
+    c = WeatherClient(transport=transport)
+    assert c.rain().day_after_max is None and "forecast_days=2" in urls[-1]
+    assert c.rain(ahead=2).day_after_max == 15 and "forecast_days=3" in urls[-1]
+
+
 def test_rain_handles_missing_daily():
     o = _rain_client(days_max=()).rain()
     assert o.today_max is None and o.tomorrow_max is None

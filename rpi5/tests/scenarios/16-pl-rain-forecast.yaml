@@ -23,5 +23,10 @@ turns:
     expect:
       assistant_says_contains: "Jutro"
       assistant_language: pl
+
+  - user: "czy pojutrze będzie padać"
+    expect:
+      assistant_says_contains: "Pojutrze"
+      assistant_language: pl
 postconditions:
   no_unit_restarts: true

@@ -305,6 +305,17 @@ def test_rain_forecast_tomorrow_when_asked() -> None:
     assert res.text == "Jutro szansa opadów 40%."
 
 
+def test_rain_forecast_the_day_after_tomorrow() -> None:
+    res = _tools(weather=_rain_weather(days_max=(76, 40, 15))).rain_forecast(None, "pojutrze", "pl")
+    assert res.ok and res.text == "Pojutrze szansa opadów 15%."
+    en = _tools(weather=_rain_weather(days_max=(76, 40, 15))).rain_forecast(
+        None, "the day after tomorrow", "en")
+    assert en.text == "The day after tomorrow the chance of rain is 15%."
+    # no number for that day → she says so, never today's chance in its place
+    none = _tools(weather=_rain_weather()).rain_forecast(None, "pojutrze", "pl")
+    assert not none.ok and none.text == "Nie mam dostępu do prognozy opadów."
+
+
 def test_rain_forecast_omits_peak_below_threshold() -> None:
     # All hours under the 40% peak threshold → no "najwięcej koło" clause.
     calm = (["2026-07-11T11:00", "2026-07-11T12:00"], [10, 20])
