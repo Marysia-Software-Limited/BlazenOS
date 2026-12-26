@@ -76,7 +76,7 @@ class JessicaCore private constructor(private val handle: Long) {
         }
 
     /**
-     * The day of a spoken reminder that names no hour ("na jutro"), for cancelling and
+     * The day of a spoken reminder that names no hour ("na jutro", "na jutro rano"), for cancelling and
      * listing; null when no day or also an hour was named. Rust only, like [parseReminder].
      */
     fun parseReminderDay(utterance: String, now: ZonedDateTime): ReminderDay? =

@@ -237,6 +237,13 @@ char *jessica_ffi_parse_reminder(const uint8_t *utterance_ptr,
  * ```json
  * {"day": "2026-12-31", "text": "o herbacie"}
  * ```
+ * With a part of the day ("na jutro rano", "tonight") also `part` (`morning`, `noon`,
+ * `afternoon`, `evening`, `night` or `tonight`) and the local times `from` and `to` that
+ * bound it; `to` is not included and is on the next day for a night:
+ * ```json
+ * {"day": "2026-12-31", "part": "night", "from": "2026-12-31T22:00:00",
+ *  "to": "2027-01-01T05:00:00", "text": "o herbacie"}
+ * ```
  */
 char *jessica_ffi_parse_reminder_day(const uint8_t *utterance_ptr,
                                      uintptr_t utterance_len,

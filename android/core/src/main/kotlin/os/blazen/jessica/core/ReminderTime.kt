@@ -31,11 +31,29 @@ data class ReminderTime(
     }
 }
 
-/** Mirror of `jessica_core::ReminderDay`: [day] is `YYYY-MM-DD`, [text] the words that do not name it. */
+/**
+ * Mirror of `jessica_core::ReminderDay`: [day] is `YYYY-MM-DD`, [text] the words that do not name it.
+ * For "jutro rano" [part] is the name of the part of the day, and [from] and [to] (not included)
+ * are its bounds as `YYYY-MM-DDTHH:MM:SS`; else all three are null.
+ */
 @Serializable
-data class ReminderDay(val day: String, val text: String) {
+data class ReminderDay(
+    val day: String,
+    val text: String,
+    val part: String? = null,
+    val from: String? = null,
+    val to: String? = null,
+) {
 
     val date: LocalDate get() = LocalDate.parse(day)
+
+    /** Whether [time] is on this day, and in the named part of it. */
+    operator fun contains(time: LocalDateTime): Boolean =
+        if (from != null && to != null) {
+            time >= LocalDateTime.parse(from) && time < LocalDateTime.parse(to)
+        } else {
+            time.toLocalDate() == date
+        }
 
     companion object {
         internal fun parse(json: String): ReminderDay = Json.decodeFromString(json)

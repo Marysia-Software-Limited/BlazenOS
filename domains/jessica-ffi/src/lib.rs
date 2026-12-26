@@ -377,6 +377,13 @@ pub unsafe extern "C" fn jessica_ffi_parse_reminder(
 /// ```json
 /// {"day": "2026-12-31", "text": "o herbacie"}
 /// ```
+/// With a part of the day ("na jutro rano", "tonight") also `part` (`morning`, `noon`,
+/// `afternoon`, `evening`, `night` or `tonight`) and the local times `from` and `to` that
+/// bound it; `to` is not included and is on the next day for a night:
+/// ```json
+/// {"day": "2026-12-31", "part": "night", "from": "2026-12-31T22:00:00",
+///  "to": "2027-01-01T05:00:00", "text": "o herbacie"}
+/// ```
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn jessica_ffi_parse_reminder_day(
     utterance_ptr: *const u8,
@@ -644,6 +651,12 @@ intents:
         assert_eq!(
             parse("na 31 grudnia o herbacie".as_bytes(), now).as_deref(),
             Some(r#"{"day":"2026-12-31","text":"o herbacie"}"#)
+        );
+        assert_eq!(
+            parse("na 31 grudnia w nocy o herbacie".as_bytes(), now).as_deref(),
+            Some(
+                r#"{"day":"2026-12-31","part":"night","from":"2026-12-31T22:00:00","to":"2027-01-01T05:00:00","text":"o herbacie"}"#
+            )
         );
         assert_eq!(parse(b"jutro o 8", now), None);
         assert_eq!(parse(b"o herbacie", now), None);

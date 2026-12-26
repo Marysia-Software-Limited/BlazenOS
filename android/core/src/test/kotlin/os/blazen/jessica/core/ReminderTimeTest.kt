@@ -1,9 +1,12 @@
 package os.blazen.jessica.core
 
 import java.time.LocalDate
+import java.time.LocalDateTime
 import java.time.ZonedDateTime
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
 
 /**
  * The JSON literals are those of the Rust tests `parse_reminder_returns_json_or_null`,
@@ -28,6 +31,23 @@ class ReminderTimeTest {
         val day = ReminderDay.parse("""{"day":"2026-12-31","text":"o herbacie"}""")
         assertEquals(LocalDate.of(2026, 12, 31), day.date)
         assertEquals("o herbacie", day.text)
+        assertEquals(null, day.part)
+        assertTrue(LocalDateTime.parse("2026-12-31T00:00:00") in day)
+        assertFalse(LocalDateTime.parse("2027-01-01T00:00:00") in day)
+    }
+
+    @Test
+    fun `a part of a day`() {
+        val night = ReminderDay.parse(
+            """{"day":"2026-12-31","part":"night","from":"2026-12-31T22:00:00",""" +
+                """"to":"2027-01-01T05:00:00","text":"o herbacie"}""",
+        )
+        assertEquals("night", night.part)
+        assertEquals("o herbacie", night.text)
+        assertFalse(LocalDateTime.parse("2026-12-31T21:59:00") in night)
+        assertTrue(LocalDateTime.parse("2026-12-31T22:00:00") in night)
+        assertTrue(LocalDateTime.parse("2027-01-01T04:59:00") in night)
+        assertFalse(LocalDateTime.parse("2027-01-01T05:00:00") in night)
     }
 
     @Test
