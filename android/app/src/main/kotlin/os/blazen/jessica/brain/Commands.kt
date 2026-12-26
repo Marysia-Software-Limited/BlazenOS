@@ -55,6 +55,11 @@ class Commands(
     private val now: () -> ZonedDateTime = ZonedDateTime::now,
     /** The day named without an hour, or a part of it; from Rust only, so tests bring their own. */
     private val dayIn: (String, ZonedDateTime) -> ReminderDay? = core::parseReminderDay,
+    /** The due time and the subject; from Rust, or from Kotlin (digits only) where the library is missing. */
+    private val timeIn: (String, ZonedDateTime) -> ReminderRequest? = { request, at ->
+        if (core.isNative) core.parseReminder(request, at)?.let { ReminderRequest(it.dueFrom(at), it.text) }
+        else ReminderPhrase.parse(request, at)
+    },
 ) {
 
     /** The catalogue intent of [utterance], or null. Has no side effects. */
@@ -126,7 +131,7 @@ class Commands(
     }
 
     private fun addReminder(request: String, language: String): Outcome {
-        val parsed = parseTime(request)
+        val parsed = timeIn(request, now())
             ?: return Outcome.Say(phrases.text(R.string.reply_reminder_when, language))
         val exact = reminders.add(parsed.text, parsed.due, language)
         val time = spokenTime(parsed.due, language)
@@ -136,13 +141,6 @@ class Commands(
             phrases.text(R.string.reply_reminder_set, language, time, parsed.text)
         }
         return Outcome.Say(if (exact) reply else reply + " " + phrases.text(R.string.reply_reminder_inexact, language))
-    }
-
-    /** The Rust parser, or the Kotlin one (digits only) where the library is missing. */
-    private fun parseTime(request: String): ReminderRequest? {
-        val now = now()
-        if (!core.isNative) return ReminderPhrase.parse(request, now)
-        return core.parseReminder(request, now)?.let { ReminderRequest(it.dueFrom(now), it.text) }
     }
 
     /** All of them, or those of the day named in [utterance]. */
@@ -166,7 +164,7 @@ class Commands(
         if (pending.isEmpty()) return Outcome.Say(phrases.text(R.string.reply_no_reminders, language))
         val request = match.params["text"].orEmpty().replaceFirst(MORE_KINDS, "")
         val day = dayIn(request, now())
-        val time = if (day == null) parseTime(request) else null
+        val time = if (day == null) timeIn(request, now()) else null
         val subject = day?.text ?: time?.text ?: request
         val words = core.reminderKeys(subject) ?: ReminderMatch.words(subject)
         val all = !match.params["all"].isNullOrEmpty()

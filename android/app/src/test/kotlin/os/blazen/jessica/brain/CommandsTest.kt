@@ -9,6 +9,7 @@ import os.blazen.jessica.FakeReminders
 import os.blazen.jessica.FakeVolume
 import os.blazen.jessica.catalogue
 import os.blazen.jessica.core.ReminderDay
+import os.blazen.jessica.core.ReminderTime
 import os.blazen.jessica.testCommands
 
 class CommandsTest {
@@ -257,6 +258,31 @@ class CommandsTest {
         assertTrue(say("skasuj budzik na dziś w nocy").startsWith("pl:reply_reminder_cancelled["))
         assertTrue(say("cancel the alarm for tomorrow morning", "en").startsWith("en:reply_reminder_cancelled["))
         assertEquals("pl:reply_reminders[1,$tea]", say("jakie mam przypomnienia"))
+    }
+
+    /** Rust gives the usual hour; the same words cancel by the bounds of the part. */
+    @Test
+    fun `a reminder is set for a part of the day`() {
+        val morning = ReminderDay("2026-12-25", "", "morning", "2026-12-25T05:00:00", "2026-12-25T12:00:00")
+        val times = mapOf(
+            "jutro rano o lekach" to ReminderTime("2026-12-25T08:00:00", text = "o lekach"),
+            "tonight about the tea" to ReminderTime("2026-12-24T20:00:00", text = "about the tea"),
+        )
+        val commands = testCommands(
+            dayIn = { if (it.trim() == "na jutro rano") morning else null },
+            timeIn = { request, now -> times[request.trim()]?.let { ReminderRequest(it.dueFrom(now), it.text) } },
+        )
+        fun say(text: String, language: String = "pl") =
+            (commands.run(commands.match(text, language), text, language) as Outcome.Say).text
+
+        assertEquals("pl:reply_reminder_set[pl:time_tomorrow[8:00],o lekach]", say("przypomnij mi jutro rano o lekach"))
+        assertEquals(
+            "en:reply_reminder_set[en:time_today[8:00 PM],about the tea]",
+            say("remind me tonight about the tea", "en"),
+        )
+        // "Today", and its hour has passed: Rust gives none.
+        assertEquals("pl:reply_reminder_when", say("przypomnij mi dziś rano o lekach"))
+        assertEquals("pl:reply_reminder_cancelled[$pills]", say("usuń przypomnienie na jutro rano"))
     }
 
     @Test
