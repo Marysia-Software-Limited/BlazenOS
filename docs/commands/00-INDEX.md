@@ -53,7 +53,7 @@ Komend: **104**.
 | [`list_commands`](list_commands.md) | Akcja: `tool_call`. |
 | [`list_languages`](list_languages.md) | Akcja: `tool_call`. |
 | [`list_notes`](list_notes.md) | Akcja: `tool_call`. |
-| [`list_reminders`](list_reminders.md) | Akcja: `tool_call`. |
+| [`list_reminders`](list_reminders.md) | Czyta przypomnienia i budziki od najbliższego: wszystkie albo z jednego dnia („na jutro”, „na piątek”) lub jego pory („na jutro rano”, „na dziś wieczorem”; godziny jak w `reminder_delete`). |
 | [`listen_pause`](listen_pause.md) | Akcja: `tool_call`. |
 | [`listen_resume`](listen_resume.md) | Akcja: `tool_call`. |
 | [`listen_status`](listen_status.md) | Akcja: `tool_call`. |
@@ -87,7 +87,7 @@ Komend: **104**.
 | [`remember_note`](remember_note.md) | Akcja: `tool_call`. |
 | [`remember_note`](remember_note.md) | Zapisuje notatkę (tekst + audio wypowiedzi, gdy klip jest świeży). |
 | [`reminder_create`](reminder_create.md) | Akcja: `tool_call`. |
-| [`reminder_delete`](reminder_delete.md) | Kasuje alarm lub przypomnienie: po godzinie („o 7”, „jutro o ósmej”, „31 grudnia o 9”), po dniu bez godziny („na jutro”, „na piątek”, „na 31 grudnia”; gdy nic wtedy nie ma, mówi to), po temacie („o herbacie”, odmiana bez znaczenia), wszystkie („usuń wszystkie moje przypomnienia”, razem z budzikami; „usuń wszystkie budziki” — tylko budziki), a bez tematu i godziny najbliższe (przy słowie „budzik” najbliższy budzik, jeśli jakiś jest). |
+| [`reminder_delete`](reminder_delete.md) | Kasuje alarm lub przypomnienie: po godzinie („o 7”, „jutro o ósmej”, „31 grudnia o 9”), po dniu bez godziny („na jutro”, „na piątek”, „na 31 grudnia”) albo po jego porze („na jutro rano”, „w piątek wieczorem”; „rano” i „przed południem” to 5–12, „w południe” 11–14, „po południu” 12–18, „wieczorem” 18–23, „w nocy” 22–5 następnego dnia; sama pora to dziś, a gdy już minęła, jutro; „w południe” bez dnia to godzina 12:00) — gdy nic wtedy nie ma, mówi to; po temacie („o herbacie”, odmiana bez znaczenia), wszystkie („usuń wszystkie moje przypomnienia”, razem z budzikami; „usuń wszystkie budziki” — tylko budziki), a bez tematu i godziny najbliższe (przy słowie „budzik” najbliższy budzik, jeśli jakiś jest). |
 | [`reminders`](reminders.md) | Ustawia i wylicza przypomnienia. |
 | [`repeat_last`](repeat_last.md) | Powtarza ostatnią odpowiedź. |
 | [`set_name`](set_name.md) | Akcja: `tool_call`. |

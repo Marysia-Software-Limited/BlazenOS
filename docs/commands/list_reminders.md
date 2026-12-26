@@ -1,6 +1,6 @@
 # Komenda: `list_reminders`
 
-> Akcja: `tool_call`.
+> Czyta przypomnienia i budziki od najbliższego: wszystkie albo z jednego dnia („na jutro”, „na piątek”) lub jego pory („na jutro rano”, „na dziś wieczorem”; godziny jak w `reminder_delete`). Gdy nic wtedy nie ma, mówi to. „W południe” bez dnia niczego nie zawęża.
 
 ## Wyzwalacze (PL — runtime)
 

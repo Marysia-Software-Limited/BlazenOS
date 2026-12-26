@@ -126,8 +126,10 @@ understand the time, she asks for it.
 
 To cancel: "usuń przypomnienie o herbacie", "skasuj budzik o 7", "anuluj budzik",
 "usuń wszystkie [moje] przypomnienia" (alarms included), "usuń wszystkie budziki"; by day
-"skasuj przypomnienie na 31 grudnia", "usuń wszystkie przypomnienia na jutro". "Jakie mam
-przypomnienia na jutro" reads those of one day. She says
+"skasuj przypomnienie na 31 grudnia", "usuń wszystkie przypomnienia na jutro"; by a part of
+a day "skasuj budzik na jutro rano", "cancel the reminder for tonight" (the hours are in
+[`docs/14-RUST-PYTHON-SPLIT.md`](../docs/14-RUST-PYTHON-SPLIT.md)). "Jakie mam
+przypomnienia na jutro" and "… na jutro rano" read only those. She says
 what she cancelled. Without a subject she cancels the only reminder there is; when
 several fit she reads them, cancels none and asks for a more precise command.
 

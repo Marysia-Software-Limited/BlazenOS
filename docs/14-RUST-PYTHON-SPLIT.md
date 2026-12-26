@@ -83,8 +83,31 @@ and on paul `blazend-nlu` calls them after matching `add_reminder` or
 `YYYY-MM-DDTHH:MM:SS`), `delay_s` (elapsed seconds; wins over `due`), `subject` and
 `keys` (stems, separated by spaces). A day without an hour ("usuń przypomnienia na
 jutro") comes from `jessica_core::parse_reminder_day` as `day` (`YYYY-MM-DD`, no `due`),
-for `reminder_delete` and `list_reminders` only. Update Python before `blazend-nlu`: one
-that does not know `day` takes such a command for one without a name. Python stores `keys` with the reminder and
+for `reminder_delete` and `list_reminders` only. With a part of the day ("na jutro rano")
+come also its name `part` (`morning`, `noon`, `afternoon`, `evening`, `night`, `tonight`)
+and the local times `from` and `to` (not included). Python and Kotlin compare with these
+and use `part` only to say it; the hours live in one table, `DayPart::hours`:
+
+| Part | Words | Hours |
+|---|---|---|
+| `morning` | rano, przed południem, in the morning | 05:00–11:59 |
+| `noon` | (jutro) w południe, at noon | 11:00–13:59 |
+| `afternoon` | po południu, in the afternoon | 12:00–17:59 |
+| `evening` | wieczorem, in the evening | 18:00–22:59 |
+| `night` | w nocy, at night | 22:00–04:59 of the next day |
+| `tonight` | tonight | 18:00–04:59 of the next day |
+
+They overlap on purpose: 22:30 is set both as "wieczorem" and as "w nocy", and a miss
+would be reported as "nothing set". A part without a day is today's while any of it is
+left, else tomorrow's. "Dziś rano" stays today even when it has passed; a weekday or a
+date moves on to its next occurrence, as before an hour. Until 05:00 "dziś w nocy" is the
+night that is ending. "W południe" without a day stays the hour 12:00. Known limits: a
+reminder set for "11 wieczorem" (23:00) is in the night, not the evening; one for "4 rano"
+is in the night before; "jutro o 2 w nocy" is 02:00 tomorrow, so it is in "dziś w nocy",
+not "jutro w nocy".
+
+Update Python before `blazend-nlu`: one that does not know `day` takes such a command for one without a name, and one that does
+not know `part` takes "jutro rano" for the whole day. Python stores `keys` with the reminder and
 cancels by set intersection. `keys` is always sent, even empty; without it Python
 falls back to `timeparse.py`, which knows digits only. That is the engine's own path
 and commands chosen by meaning. New forms go to the core.

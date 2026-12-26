@@ -153,9 +153,15 @@ DESC: dict[str, str] = {
                      "24-godzinnym (najbliższa). Bez godziny, także przy samej dacie, "
                      "i przy „w przyszłym tygodniu” bez dnia pyta „Na kiedy?”. "
                      "„Przypomnij mi o ósmej odwołaj alarm” to też przypomnienie."),
+    "list_reminders": ("Czyta przypomnienia i budziki od najbliższego: wszystkie albo z jednego dnia („na jutro”, "
+                       "„na piątek”) lub jego pory („na jutro rano”, „na dziś wieczorem”; godziny jak w "
+                       "`reminder_delete`). Gdy nic wtedy nie ma, mówi to. „W południe” bez dnia niczego nie zawęża."),
     "reminder_delete": ("Kasuje alarm lub przypomnienie: po godzinie („o 7”, „jutro o "
                         "ósmej”, „31 grudnia o 9”), po dniu bez godziny („na jutro”, „na piątek”, "
-                        "„na 31 grudnia”; gdy nic wtedy nie ma, mówi to), po temacie („o herbacie”, odmiana bez znaczenia), "
+                        "„na 31 grudnia”) albo po jego porze („na jutro rano”, „w piątek wieczorem”; „rano” i „przed południem” "
+                        "to 5–12, „w południe” 11–14, „po południu” 12–18, „wieczorem” 18–23, „w nocy” 22–5 następnego "
+                        "dnia; sama pora to dziś, a gdy już minęła, jutro; „w południe” bez dnia to godzina 12:00) — "
+                        "gdy nic wtedy nie ma, mówi to; po temacie („o herbacie”, odmiana bez znaczenia), "
                         "wszystkie („usuń wszystkie moje przypomnienia”, razem z "
                         "budzikami; „usuń wszystkie budziki” — tylko budziki), a bez "
                         "tematu i godziny najbliższe (przy słowie „budzik” najbliższy "

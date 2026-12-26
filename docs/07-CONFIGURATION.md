@@ -552,7 +552,9 @@ in `phrases.yaml`); and "usuń przypomnienie o herbacie" cancels by
 subject; when several fit she reads them and cancels none
 (`reminder.delete_which`, `reminder.delete_no_match` in `phrases.yaml`). "Usuń
 przypomnienia na jutro" and "jakie mam przypomnienia na jutro" mean that day
-(`reminder.for_*`, `reminder.none_for_day`, table `for_days`). Firing is atomic
+(`reminder.for_*`, `reminder.none_for_day`, table `for_days`); with a part of the day
+("na jutro rano", "co mam na dziś wieczorem", "tonight") only that part of it
+(`reminder.part_*`; the hours are in `DayPart::hours`, `jessica-core`). Firing is atomic
 (a restart can't double-ring; a Pi off past the due time rings once, late). A
 reminder due while a stream owns the Jabra stops the stream first — a budzik
 outranks the radio.
