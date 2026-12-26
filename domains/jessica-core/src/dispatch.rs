@@ -80,7 +80,12 @@ pub fn dispatch(intent: &str, params: &HashMap<String, String>) -> Dispatch {
         "radio_stop" => Dispatch::Tool(ToolCall::new("radio.stop", json!({}))),
         "list_notes" => Dispatch::Tool(ToolCall::new("context.recall", json!({}))),
         "list_reminders" => {
-            let args = arg("day").map_or_else(|| json!({}), |day| json!({ "day": day }));
+            // The day and the part of it; see `parse_reminder_day`.
+            let args = ["day", "part", "from", "to"]
+                .into_iter()
+                .filter_map(|key| Some((key.to_string(), json!(arg(key)?))))
+                .collect::<serde_json::Map<_, _>>();
+            let args = serde_json::Value::Object(args);
             Dispatch::Tool(ToolCall::new("context.recall_reminders", args))
         }
         _ => Dispatch::None,
@@ -147,6 +152,24 @@ mod tests {
             Dispatch::Tool(ToolCall::new(
                 "context.recall_reminders",
                 json!({"day": "2026-12-25"})
+            ))
+        );
+        let morning = [
+            ("day", "2026-12-25"),
+            ("part", "morning"),
+            ("from", "2026-12-25T05:00:00"),
+            ("to", "2026-12-25T12:00:00"),
+        ];
+        assert_eq!(
+            dispatch("list_reminders", &params(&morning)),
+            Dispatch::Tool(ToolCall::new(
+                "context.recall_reminders",
+                json!({
+                    "day": "2026-12-25",
+                    "part": "morning",
+                    "from": "2026-12-25T05:00:00",
+                    "to": "2026-12-25T12:00:00"
+                })
             ))
         );
     }

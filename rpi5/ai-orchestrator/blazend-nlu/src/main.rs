@@ -9,8 +9,8 @@
 //! the LLM `brain`.
 //!
 //! For `add_reminder` and `reminder_delete` the params also carry what the shared
-//! core made of the words: `due`, `delay_s`, `day`, `subject` and `keys`; for
-//! `list_reminders` only `day` (see [`enrich`]).
+//! core made of the words: `due`, `delay_s`, `day` (with `part`, `from` and `to`),
+//! `subject` and `keys`; for `list_reminders` only the day (see [`enrich`]).
 //!
 //! This is the **appliance's consumer of the shared Rust core**: the exact
 //! same `IntentRouter` that powers the iOS/Android apps via `jessica-ffi`.
@@ -23,7 +23,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use blazend_ipc::{runtime_dir, Event, EventEnvelope, Publisher, Subscriber};
 use clap::Parser;
 use jessica_core::{
-    parse_reminder, parse_reminder_day, reminder_keys, IntentRouter, LocalDateTime,
+    parse_reminder, parse_reminder_day, reminder_keys, IntentRouter, LocalDateTime, ReminderDay,
 };
 
 #[derive(Parser, Debug)]
@@ -80,17 +80,20 @@ fn route(
 /// * `delay_s` — elapsed seconds ("za 10 minut"); wins over `due`,
 /// * `day` — `YYYY-MM-DD`: a day without an hour, to cancel or list what is due on it; then
 ///   there is no `due`. Not for `add_reminder`: she asks for the hour,
+/// * `part`, `from`, `to` — next to `day` when a part of it was named ("jutro rano"): its
+///   name (see [`jessica_core::DayPart`]) and the local times that bound it; `to` is not
+///   included, and for a night it is on the next day,
 /// * `subject` — the words that are not the time,
 /// * `keys` — word stems of the subject, separated by spaces. Always set, so that its
 ///   absence tells the orchestrator that nobody has parsed the text.
 ///
 /// "wszystkie alarmy i przypomnienia" means both, so there the captured `kind` is dropped.
 ///
-/// `list_reminders` captures no text, so its `day` comes from the whole `utterance`.
+/// `list_reminders` captures no text, so its day comes from the whole `utterance`.
 fn enrich(intent: &str, params: &mut HashMap<String, String>, utterance: &str, now: LocalDateTime) {
     if intent == "list_reminders" {
         if let Some(named) = parse_reminder_day(utterance, now) {
-            params.insert("day".into(), named.day);
+            name_day(params, &named);
         }
         return;
     }
@@ -109,7 +112,7 @@ fn enrich(intent: &str, params: &mut HashMap<String, String>, utterance: &str, n
         .then(|| parse_reminder_day(text, now))
         .flatten();
     if let Some(named) = day {
-        params.insert("day".into(), named.day);
+        name_day(params, &named);
         params.insert("keys".into(), reminder_keys(&named.text).join(" "));
         params.insert("subject".into(), named.text);
         return;
@@ -128,6 +131,15 @@ fn enrich(intent: &str, params: &mut HashMap<String, String>, utterance: &str, n
     };
     params.insert("keys".into(), reminder_keys(&subject).join(" "));
     params.insert("subject".into(), subject);
+}
+
+fn name_day(params: &mut HashMap<String, String>, named: &ReminderDay) {
+    params.insert("day".into(), named.day.clone());
+    if let Some(window) = named.window {
+        params.insert("part".into(), window.part.name().into());
+        params.insert("from".into(), window.from.to_string());
+        params.insert("to".into(), window.to.to_string());
+    }
 }
 
 /// "(wszystkie alarmy) i przypomnienia" names a second kind, not a subject.
@@ -413,6 +425,41 @@ intents:
     }
 
     #[test]
+    fn a_part_of_a_day_is_for_cancelling() {
+        check(
+            "pl",
+            "usuń przypomnienie o lekach na jutro rano",
+            &[
+                ("day", "2026-12-25"),
+                ("from", "2026-12-25T05:00:00"),
+                ("keys", "lek"),
+                ("part", "morning"),
+                ("subject", "o lekach"),
+                ("to", "2026-12-25T12:00:00"),
+            ],
+        );
+        check(
+            "en",
+            "delete all reminders for tonight",
+            &[
+                ("all", "all"),
+                ("day", "2026-12-24"),
+                ("from", "2026-12-24T18:00:00"),
+                ("keys", ""),
+                ("part", "tonight"),
+                ("subject", ""),
+                ("to", "2026-12-25T05:00:00"),
+            ],
+        );
+        // Not for adding: she asks for the hour.
+        check(
+            "pl",
+            "przypomnij mi jutro rano o lekach",
+            &[("keys", "jutr ran lek"), ("subject", "jutro rano o lekach")],
+        );
+    }
+
+    #[test]
     fn a_list_may_be_of_one_day() {
         let day = |text: &str| {
             let mut params = HashMap::new();
@@ -428,6 +475,16 @@ intents:
             (Some("2026-12-25".into()), 0)
         );
         assert_eq!(day("jakie mam przypomnienia"), (None, 0));
+        let mut params = HashMap::new();
+        let now = noon().unwrap();
+        enrich("list_reminders", &mut params, "co mam na dziś w nocy", now);
+        let expected = [
+            ("day", "2026-12-24"),
+            ("part", "night"),
+            ("from", "2026-12-24T22:00:00"),
+            ("to", "2026-12-25T05:00:00"),
+        ];
+        assert_eq!(params, expected.map(|(k, v)| (k.into(), v.into())).into());
     }
 
     #[test]
