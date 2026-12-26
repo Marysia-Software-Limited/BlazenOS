@@ -548,7 +548,7 @@ Since 2026-12-25 times may be words ("o siódmej trzydzieści", "w piątek o 9",
 tydzień o 8", "za tydzień w piątek o 9" or "w przyszłym tygodniu w piątek o 9" for the
 Friday of the next calendar week) and
 dates ("31 grudnia o 9", "pierwszego stycznia na ósmą", "3.02 o 8", "pierwszego o 9": the next one unless
-the year is said; a day without an hour is asked about); a reminder for another day is read with its day ("jutro o 09:00", "w
+the year is said; a day without an hour is asked about, but a part of it has a usual one: "jutro rano" 08:00, "w południe" 12:00, "po południu" 15:00, "wieczorem" 19:00, "w nocy" 22:00, "tonight" 20:00); a reminder for another day is read with its day ("jutro o 09:00", "w
 piątek o 09:00", "31 grudnia o 09:00": `reminder.at_*`, tables `on_days` and `months`
 in `phrases.yaml`); and "usuń przypomnienie o herbacie" cancels by
 subject; when several fit she reads them and cancels none
@@ -556,7 +556,7 @@ subject; when several fit she reads them and cancels none
 przypomnienia na jutro" and "jakie mam przypomnienia na jutro" mean that day
 (`reminder.for_*`, `reminder.none_for_day`, table `for_days`); with a part of the day
 ("na jutro rano", "co mam na dziś wieczorem", "tonight") only that part of it
-(`reminder.part_*`; the hours are in `DayPart::hours`, `jessica-core`). Firing is atomic
+(`reminder.part_*`; the hours are in `DayPart`, `jessica-core`). Firing is atomic
 (a restart can't double-ring; a Pi off past the due time rings once, late). A
 reminder due while a stream owns the Jabra stops the stream first — a budzik
 outranks the radio.

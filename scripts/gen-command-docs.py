@@ -150,7 +150,10 @@ DESC: dict[str, str] = {
                      "taka data, chyba że padnie rok), „za dziesięć minut”. Potwierdza godziną, a gdy to "
                      "nie dziś, także dniem: „jutro”, „pojutrze”, „w piątek”, „31 "
                      "grudnia”. Bez „rano”/„wieczorem” godzina jest na zegarze "
-                     "24-godzinnym (najbliższa). Bez godziny, także przy samej dacie, "
+                     "24-godzinnym (najbliższa). Sama pora dnia ma swoją godzinę: „rano” i "
+                     "„przed południem” 8:00, „w południe” 12:00, „po południu” 15:00, "
+                     "„wieczorem” 19:00, „w nocy” 22:00 („jutro rano o lekach”; bez dnia najbliższa taka). "
+                     "Bez godziny i pory, także przy samej dacie, gdy pora „dziś” już minęła, "
                      "i przy „w przyszłym tygodniu” bez dnia pyta „Na kiedy?”. "
                      "„Przypomnij mi o ósmej odwołaj alarm” to też przypomnienie."),
     "list_reminders": ("Czyta przypomnienia i budziki od najbliższego: wszystkie albo z jednego dnia („na jutro”, "

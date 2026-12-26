@@ -118,8 +118,9 @@ digits or words: "o siódmej trzydzieści", "o wpół do ósmej", "za kwadrans �
 tydzień w piątek o 9" or "w przyszłym tygodniu w piątek o 9" (the Friday of the next
 calendar week), "31 grudnia o 9", "pierwszego o 9" (the next 1st of a month),
 "pierwszego stycznia o ósmej", "3.02 o 8", "on February 3rd at 6 pm" (the next such
-date, unless you say the year). A day without an hour is not enough: she asks for the
-time. She names the day in her answer:
+date, unless you say the year). A part of the day without an hour is its usual one: "jutro
+rano" 8:00, "w południe" 12:00, "po południu" 15:00, "wieczorem" 19:00, "w nocy" 22:00,
+"tonight" 20:00; she says which. A day alone is not enough: she asks for the time. She names the day in her answer:
 "dziś", "jutro", "pojutrze", the weekday within six days, else the date. An hour without "rano" or "wieczorem" is
 read on the 24-hour clock ("o ósmej" is 8:00, today or tomorrow). If she does not
 understand the time, she asks for it.

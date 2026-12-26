@@ -86,16 +86,17 @@ jutro") comes from `jessica_core::parse_reminder_day` as `day` (`YYYY-MM-DD`, no
 for `reminder_delete` and `list_reminders` only. With a part of the day ("na jutro rano")
 come also its name `part` (`morning`, `noon`, `afternoon`, `evening`, `night`, `tonight`)
 and the local times `from` and `to` (not included). Python and Kotlin compare with these
-and use `part` only to say it; the hours live in one table, `DayPart::hours`:
+and use `part` only to say it; the hours live in two tables side by side,
+`DayPart::hours` and `DayPart::default_hour`:
 
-| Part | Words | Hours |
-|---|---|---|
-| `morning` | rano, przed południem, in the morning | 05:00–11:59 |
-| `noon` | (jutro) w południe, at noon | 11:00–13:59 |
-| `afternoon` | po południu, in the afternoon | 12:00–17:59 |
-| `evening` | wieczorem, in the evening | 18:00–22:59 |
-| `night` | w nocy, at night | 22:00–04:59 of the next day |
-| `tonight` | tonight | 18:00–04:59 of the next day |
+| Part | Words | Hours (cancel, list) | Set for |
+|---|---|---|---|
+| `morning` | rano, przed południem, in the morning | 05:00–11:59 | 08:00 |
+| `noon` | (jutro) w południe, at noon | 11:00–13:59 | 12:00 |
+| `afternoon` | po południu, in the afternoon | 12:00–17:59 | 15:00 |
+| `evening` | wieczorem, in the evening | 18:00–22:59 | 19:00 |
+| `night` | w nocy, at night | 22:00–04:59 of the next day | 22:00 |
+| `tonight` | tonight | 18:00–04:59 of the next day | 20:00 |
 
 They overlap on purpose: 22:30 is set both as "wieczorem" and as "w nocy", and a miss
 would be reported as "nothing set". A part without a day is today's while any of it is
@@ -105,6 +106,16 @@ night that is ending. "W południe" without a day stays the hour 12:00. Known li
 reminder set for "11 wieczorem" (23:00) is in the night, not the evening; one for "4 rano"
 is in the night before; "jutro o 2 w nocy" is 02:00 tomorrow, so it is in "dziś w nocy",
 not "jutro w nocy".
+
+Setting a reminder for a part of the day without an hour ("jutro rano o lekach") takes
+the hour of the last column (owner decision, 2026-12-26): `parse_reminder` returns it as
+`due`, no `part` is sent, and her confirmation says the hour. A named hour wins ("jutro
+rano o 7"). A part alone is its next such hour ("w nocy", said at one at night, is 22:00
+of that day); "dziś rano" or "tonight" after its hour gives no `due`, and she asks; a weekday or a date
+moves on as before an hour. She also asks when an hour is there that the parser does not
+take ("jutro 7 rano", without "o"). A part at the end of the sentence is the time, even in
+"kupić syrop na noc". A day without a part still has no hour. This needs no change in
+Python: any version that knows `due` stores it.
 
 Update Python before `blazend-nlu`: one that does not know `day` takes such a command for one without a name, and one that does
 not know `part` takes "jutro rano" for the whole day. Python stores `keys` with the reminder and
