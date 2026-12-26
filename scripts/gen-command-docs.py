@@ -171,6 +171,8 @@ DESC: dict[str, str] = {
                         "budzik, jeśli jakiś jest). Gdy pasuje kilka, czyta je i nie kasuje "
                         "żadnego; gdy temat do niczego nie pasuje, mówi to i też nic "
                         "nie kasuje."),
+    "weather_query": ("Mówi pogodę: teraz albo na „jutro” / „pojutrze” (szansa opadów, niebo, najniższa i najwyższa "
+                      "temperatura), dla podanej miejscowości lub domyślnej. Gdy prognozy na ten dzień nie ma, mówi to."),
     "voice_learn": "Uczy się głosu właściciela (5 próbek + imię). Zasila profil głosu (voice-ID) i model wake.",
 }
 

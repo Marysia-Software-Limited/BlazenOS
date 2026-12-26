@@ -25,6 +25,17 @@ turns:
       assistant_says_contains: "Kraków"
       assistant_language: pl
 
+  # 2026-12-26: jutro → prognoza na jutro, nie „Teraz …”.
+  - user: "jaka będzie pogoda jutro"
+    expect:
+      assistant_says_contains: "jutro"
+      assistant_language: pl
+
+  - user: "ile stopni będzie jutro w Gdańsku"
+    expect:
+      assistant_says_contains: "jutro"
+      assistant_language: pl
+
   - user: "co w wiadomościach"
     expect:
       assistant_language: pl

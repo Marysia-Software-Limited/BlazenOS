@@ -772,6 +772,67 @@ intents:
             .match_intent("pogoda w Gdańsku", "pl")
             .expect("weather w/ city");
         assert_eq!(m.params.get("place").map(String::as_str), Some("Gdańsku"));
+        // Another day than today, with and without a place; rain stays rain.
+        for (text, language, name, when, place) in [
+            (
+                "jaka będzie pogoda jutro",
+                "pl",
+                "weather_query",
+                "jutro",
+                None,
+            ),
+            (
+                "Jaka pogoda jutro w Gdańsku?",
+                "pl",
+                "weather_query",
+                "jutro",
+                Some("Gdańsku"),
+            ),
+            (
+                "pogoda w Gdańsku jutro",
+                "pl",
+                "weather_query",
+                "jutro",
+                Some("Gdańsku"),
+            ),
+            (
+                "czy będzie jutro mróz",
+                "pl",
+                "weather_query",
+                "jutro",
+                None,
+            ),
+            (
+                "weather in London the day after tomorrow",
+                "en",
+                "weather_query",
+                "the day after tomorrow",
+                Some("London"),
+            ),
+            (
+                "how cold will it be tomorrow",
+                "en",
+                "weather_query",
+                "tomorrow",
+                None,
+            ),
+            (
+                "czy jutro będzie padać",
+                "pl",
+                "rain_forecast",
+                "jutro",
+                None,
+            ),
+        ] {
+            let m = router.match_intent(text, language).expect(text);
+            assert_eq!(m.name, name, "{text}");
+            assert_eq!(
+                m.params.get("when").map(String::as_str),
+                Some(when),
+                "{text}"
+            );
+            assert_eq!(m.params.get("place").map(String::as_str), place, "{text}");
+        }
         // Memory writes capture their slots and out-rank the broad radio trigger.
         let r = router
             .match_intent("zapamiętaj że radio gra fajnie", "pl")

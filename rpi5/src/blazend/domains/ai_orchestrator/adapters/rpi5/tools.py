@@ -52,6 +52,7 @@ from blazend.domains.ai_orchestrator.adapters.rpi5.assistant.semantic import Sem
 from blazend.domains.ai_orchestrator.adapters.rpi5.assistant.weather import (
     WeatherClient,
     WeatherError,
+    days_ahead,
     describe_code,
 )
 from blazend.domains.ai_orchestrator.core.cloud_spend import openai_client
@@ -285,7 +286,7 @@ class Tools:
             return self.delete_reminder(str(args.get("text", "")), lang, every=bool(args.get("all")),
                                         spoken=SpokenReminder.of(args), kind=str(args.get("kind") or ""))
         if tool == "weather.query":
-            return self.weather_now(args.get("place"), lang)
+            return self.weather_now(args.get("place"), lang, str(args.get("when") or ""))
         if tool == "rain.forecast":
             return self.rain_forecast(args.get("place"), str(args.get("when", "")), lang)
         if tool == "news.brief":
@@ -572,13 +573,17 @@ class Tools:
         )
 
     # -- weather -----------------------------------------------------------
-    def weather_now(self, place_name: str | None, lang: str) -> ToolResult:
+    def weather_now(self, place_name: str | None, lang: str, when: str = "") -> ToolResult:
+        """Now, or the forecast of the day ``when`` names ("jutro", "pojutrze")."""
         place = None
         if place_name and place_name.strip():
             try:
                 place = self.weather.geocode(place_name.strip(), lang)
             except WeatherError:
                 place = None
+        if ahead := days_ahead(when):
+            action, text, payload = self.weather.say_day(ahead, place, lang)
+            return ToolResult(action != "error", text, action, payload)
         try:
             c = self.weather.current(place)
         except WeatherError as e:

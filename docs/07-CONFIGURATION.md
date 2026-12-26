@@ -964,6 +964,11 @@ Two explicit, user-initiated web lookups (Polish-first):
   (`metric`|`imperial`) flips °C/km/h ↔ °F/mph. The answer **leads with and
   focuses on the chance of rain** (*"Szansa opadów N%. Teraz T°C, {sky}, od X do
   Y°C."*) — wind and feels-like are dropped so the rain number isn't buried.
+  "Jutro" / "pojutrze" ("tomorrow" / "the day after tomorrow"), with or without
+  a place, gets that day's forecast instead: *"Kraków, jutro: szansa opadów N%,
+  {sky}, od X do Y°C."*; the request always covers the asked day, whatever
+  `forecast_days` (a rain setting) says. No data for that day → *"Nie mam
+  prognozy pogody na jutro."*, never today's numbers.
   Answered locally — never the chat model. (`blazend/assistant/weather.py`.)
 - **Rain forecast (`weather.yaml`, same file)** — a **dedicated** intent for
   "czy będzie padać?" / "kiedy?" / "czy wziąć parasol?" / "a jutro?" (and the

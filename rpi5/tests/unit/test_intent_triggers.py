@@ -126,6 +126,76 @@ def test_weather_without_the_word_and_without_a_place():
     assert not _matches("weather_query", "is it hot in the oven", "en")
 
 
+def _first(text: str, lang: str) -> tuple[str, dict[str, str]]:
+    """The intent and slots of the first match over the whole file, as the router does."""
+    data = yaml.safe_load(INTENTS.read_text(encoding="utf-8"))
+    for intent in data["intents"]:
+        for p in (intent.get("triggers") or {}).get(lang) or []:
+            if m := re.search(p, text, re.IGNORECASE):
+                return intent["name"], {k: v for k, v in m.groupdict().items() if v}
+    return "", {}
+
+
+@pytest.mark.parametrize(("q", "lang", "slots"), [
+    ("jaka będzie pogoda jutro", "pl", {"when": "jutro"}),
+    ("Jaka jutro pogoda?", "pl", {"when": "jutro"}),
+    ("czy będzie jutro mróz", "pl", {"when": "jutro"}),
+    ("czy jutro będzie zimno", "pl", {"when": "jutro"}),
+    ("czy będzie ciepło jutro", "pl", {"when": "jutro"}),
+    ("ile stopni będzie jutro", "pl", {"when": "jutro"}),
+    ("ile będzie jutro stopni", "pl", {"when": "jutro"}),
+    ("ile jutro będzie stopni", "pl", {"when": "jutro"}),
+    ("jak będzie jutro na dworze", "pl", {"when": "jutro"}),
+    ("jak jest jutro na zewnątrz", "pl", {"when": "jutro"}),
+    ("jaka będzie aura jutro", "pl", {"when": "jutro"}),
+    ("jaka będzie pogoda pojutrze", "pl", {"when": "pojutrze"}),
+    ("jaka pogoda jutro w Gdańsku", "pl", {"when": "jutro", "place": "Gdańsku"}),
+    ("Jaka jutro pogoda w Gdańsku?", "pl", {"when": "jutro", "place": "Gdańsku"}),
+    ("jaka pogoda w Gdańsku jutro", "pl", {"when": "jutro", "place": "Gdańsku"}),
+    ("pogoda w Nowym Sączu na jutro", "pl", {"when": "jutro", "place": "Nowym Sączu"}),
+    ("jaka będzie jutro w Gdańsku pogoda", "pl", {"when": "jutro", "place": "Gdańsku"}),
+    ("ile stopni będzie jutro w Gdańsku", "pl", {"when": "jutro", "place": "Gdańsku"}),
+    ("czy będzie jutro mróz w Gdańsku", "pl", {"when": "jutro", "place": "Gdańsku"}),
+    ("pogoda w Gdańsku pojutrze", "pl", {"when": "pojutrze", "place": "Gdańsku"}),
+    ("what's the weather tomorrow", "en", {"when": "tomorrow"}),
+    ("what's tomorrow's weather", "en", {"when": "tomorrow"}),
+    ("how cold will it be tomorrow", "en", {"when": "tomorrow"}),
+    ("will it be cold tomorrow?", "en", {"when": "tomorrow"}),
+    ("how many degrees tomorrow", "en", {"when": "tomorrow"}),
+    ("will it snow tomorrow", "en", {"when": "tomorrow"}),
+    ("what's the weather the day after tomorrow", "en", {"when": "the day after tomorrow"}),
+    ("what's the weather tomorrow in London", "en", {"when": "tomorrow", "place": "London"}),
+    ("what's the weather in London tomorrow?", "en", {"when": "tomorrow", "place": "London"}),
+    ("tomorrow's weather in London", "en", {"when": "tomorrow", "place": "London"}),
+    ("how cold will it be in London tomorrow", "en", {"when": "tomorrow", "place": "London"}),
+    ("weather in London the day after tomorrow", "en",
+     {"when": "the day after tomorrow", "place": "London"}),
+    # today: no day, the place as before
+    ("jaka pogoda w Gdańsku", "pl", {"place": "Gdańsku"}),
+    ("ile jest stopni", "pl", {}),
+    ("what's the weather in London", "en", {"place": "London"}),
+    ("how cold is it", "en", {}),
+])
+def test_weather_carries_the_day_and_the_place(q, lang, slots):
+    assert _first(q, lang) == ("weather_query", slots)
+
+
+@pytest.mark.parametrize(("q", "lang"), [
+    ("czy jutro będzie padać", "pl"), ("czy będzie jutro deszcz", "pl"),
+    ("czy jutro będzie padać w Gdańsku", "pl"), ("jaka pogoda jutro, czy będzie padać", "pl"),
+    ("will it rain tomorrow", "en"), ("do I need an umbrella tomorrow", "en"),
+])
+def test_rain_tomorrow_stays_rain(q, lang):
+    assert _first(q, lang)[0] == "rain_forecast"
+
+
+def test_talk_about_tomorrow_is_not_weather():
+    for q in ("jutro idziemy na dworzec", "jutro będziemy na dworze", "co robimy jutro"):
+        assert not _matches("weather_query", q), q
+    for q in ("remind me tomorrow", "see you in London tomorrow"):
+        assert not _matches("weather_query", q, "en"), q
+
+
 # -- news: "jakie wieści?" fell through to LLM chat (2026-07-13) --------------
 @pytest.mark.parametrize("q", [
     "Jessica? Jakie wieści?",            # the exact live transcript that missed

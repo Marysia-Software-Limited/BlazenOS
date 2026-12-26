@@ -43,6 +43,7 @@ from blazend.domains.ai_orchestrator.adapters.rpi5.assistant.weather import (
     Place,
     WeatherClient,
     WeatherError,
+    days_ahead,
     describe_code,
 )
 from blazend.domains.context.adapters.rpi5.embeddings import EmbedderError, EmbedderLike
@@ -1121,8 +1122,12 @@ class Assistant:
         )
 
     def _weather(self, text: str, lang: str) -> Reply:
-        """Current conditions via Open-Meteo. Default location is Kraków."""
+        """Current conditions, or the forecast of a coming day the question
+        names, via Open-Meteo. Default location is Kraków."""
         place = self._weather_place(text, lang)
+        if ahead := days_ahead(text):
+            action, out, payload = self.weather.say_day(ahead, place, lang)
+            return Reply(out, lang, action, payload)
         try:
             c = self.weather.current(place)
         except WeatherError as e:
@@ -1147,7 +1152,8 @@ class Assistant:
             return None
         city = _tidy(m.group(1))
         # Drop trailing time words so "pogoda w Krakowie dziś" still resolves.
-        city = re.sub(r"\s+(dziś|dzis|dzisiaj|teraz|today|now)$", "", city, flags=re.IGNORECASE)
+        city = re.sub(r"(\s+na)?\s+(dziś|dzis|dzisiaj|teraz|jutro|pojutrze|today|now|"
+                      r"(the\s+)?day\s+after\s+tomorrow|tomorrow)$", "", city, flags=re.IGNORECASE)
         if not city or city.lower() in {"dziś", "dzis", "dzisiaj", "teraz", "today", "now"}:
             return None
         try:

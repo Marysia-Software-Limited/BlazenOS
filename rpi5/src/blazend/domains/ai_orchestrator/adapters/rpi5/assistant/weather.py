@@ -13,6 +13,8 @@ fully offline and deterministically (mirrors :mod:`blazend.domains.ai_orchestrat
 from __future__ import annotations
 
 import json
+import logging
+import re
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -23,11 +25,13 @@ from typing import Any
 from blazend.config import load
 from blazend.i18n import msg, table
 
+log = logging.getLogger(__name__)
+
 _FORECAST = (
     "https://api.open-meteo.com/v1/forecast?latitude={lat}&longitude={lon}"
     "&current=temperature_2m,apparent_temperature,weather_code,wind_speed_10m"
     "&daily=precipitation_probability_max,temperature_2m_max,temperature_2m_min,weather_code"
-    "&forecast_days=1&wind_speed_unit={wind}&temperature_unit={temp}&timezone=auto"
+    "&forecast_days={days}&wind_speed_unit={wind}&temperature_unit={temp}&timezone=auto"
 )
 # Rain-focused query: daily max probability across `days`, plus an hourly
 # probability track so Jessica can say WHEN it will rain ("koło 15:00"). `current`
@@ -42,6 +46,13 @@ _RAIN = (
 )
 _GEOCODE = "https://geocoding-api.open-meteo.com/v1/search?name={q}&count=1&language={lang}&format=json"
 
+# "pogoda jutro w nocy", "tomorrow in the morning": a time after "w"/"in", never
+# a city to look up.
+_NOT_A_PLACE = re.compile(
+    r"(nocy|dzie(ń|n)|po(ł|l)udnie|ci(ą|a)gu dnia|weekend|(the )?(morning|afternoon|evening))",
+    re.IGNORECASE,
+)
+
 # A transport takes a URL and returns parsed JSON (GET only — Open-Meteo).
 Transport = Callable[[str], dict[str, Any]]
 
@@ -50,6 +61,14 @@ def describe_code(code: int, lang: str) -> str:
     (``tables.weather_codes``; unknown codes → ``weather.unknown_conditions``)."""
     return table("weather_codes", code, lang,
                  default=msg("weather.unknown_conditions", lang))
+
+
+def days_ahead(text: str) -> int:
+    """Which day a weather question is about: 0 today, 1 "jutro" / "tomorrow",
+    2 "pojutrze" / "the day after tomorrow"."""
+    if re.search(r"\bpojutrze\b|\bday after tomorrow\b", text, re.IGNORECASE):
+        return 2
+    return 1 if re.search(r"\bjutro\b|\btomorrow\b", text, re.IGNORECASE) else 0
 
 
 class WeatherError(RuntimeError):
@@ -70,6 +89,18 @@ class Conditions:
     rain_prob: int | None = None   # today's max precipitation probability, %
     temp_max: float | None = None  # today's high
     temp_min: float | None = None  # today's low
+
+
+@dataclass
+class DayForecast:
+    """The forecast for one coming day, from the daily data alone."""
+
+    place: str
+    code: int
+    temp_min: float
+    temp_max: float
+    units_temp: str = "°C"
+    rain_prob: int | None = None   # the day's max precipitation probability, %
 
 
 @dataclass
@@ -141,7 +172,7 @@ class WeatherClient:
 
     def geocode(self, place: str, lang: str = "pl") -> Place | None:
         """Resolve a city name → coordinates (or ``None`` if not found/disabled)."""
-        if not self._allow_geocoding or not place.strip():
+        if not self._allow_geocoding or not place.strip() or _NOT_A_PLACE.fullmatch(place.strip()):
             return None
         url = _GEOCODE.format(q=urllib.parse.quote(place.strip()), lang=lang)
         data = self._transport(url)
@@ -151,13 +182,16 @@ class WeatherClient:
         top = results[0]
         return Place(str(top.get("name", place)), float(top["latitude"]), float(top["longitude"]))
 
+    def _fetch(self, p: Place, *, days: int) -> dict[str, Any]:
+        temp_unit = "celsius" if self._metric else "fahrenheit"
+        wind_unit = "kmh" if self._metric else "mph"
+        return self._transport(_FORECAST.format(
+            lat=p.latitude, lon=p.longitude, wind=wind_unit, temp=temp_unit, days=days))
+
     def current(self, place: Place | None = None) -> Conditions:
         """Fetch current conditions for ``place`` (default location if None)."""
         p = place or self.default_place
-        temp_unit = "celsius" if self._metric else "fahrenheit"
-        wind_unit = "kmh" if self._metric else "mph"
-        url = _FORECAST.format(lat=p.latitude, lon=p.longitude, wind=wind_unit, temp=temp_unit)
-        data = self._transport(url)
+        data = self._fetch(p, days=1)
         cur = data.get("current") or {}
         daily = data.get("daily") or {}
 
@@ -184,6 +218,52 @@ class WeatherClient:
             )
         except (KeyError, TypeError, ValueError) as e:
             raise WeatherError(f"unexpected weather response: {data!r}"[:200]) from e
+
+    def day(self, ahead: int, place: Place | None = None) -> DayForecast | None:
+        """The forecast ``ahead`` days from today, or ``None`` when the service
+        has no sky or no temperatures for that day — never another day's numbers."""
+        p = place or self.default_place
+        daily = self._fetch(p, days=ahead + 1).get("daily") or {}
+
+        def _at(key: str) -> float | None:
+            seq = daily.get(key) or []
+            try:
+                return float(seq[ahead])
+            except (IndexError, TypeError, ValueError):
+                return None
+
+        code, low, high = _at("weather_code"), _at("temperature_2m_min"), _at("temperature_2m_max")
+        if code is None or low is None or high is None:
+            return None
+        rain = _at("precipitation_probability_max")
+        return DayForecast(
+            place=p.name,
+            code=int(code),
+            units_temp="°C" if self._metric else "°F",
+            rain_prob=int(rain) if rain is not None else None,
+            temp_min=low,
+            temp_max=high,
+        )
+
+    def say_day(self, ahead: int, place: Place | None, lang: str) -> tuple[str, str, dict[str, Any]]:
+        """The spoken forecast ``ahead`` days from today, as ``(action, text,
+        payload)`` — one answer for the tools and the engine."""
+        try:
+            f = self.day(ahead, place)
+        except WeatherError as e:
+            log.warning("weather lookup failed (%s)", e)
+            return "error", msg("weather.unavailable", lang), {"reason": "weather_failed"}
+        day = table("forecast_days", ahead, lang)
+        if f is None:
+            return "error", msg("weather.day_unavailable", lang, day=day), {"reason": "no_forecast"}
+        lo, hi = round(f.temp_min), round(f.temp_max)
+        rain = (msg("weather.day_rain_prefix", lang, prob=f.rain_prob)
+                if f.rain_prob is not None else "")
+        text = msg("weather.day", lang, place=f.place, day=day, rain=rain,
+                   desc=describe_code(f.code, lang),
+                   rng=msg("weather.range_suffix", lang, lo=lo, hi=hi, units=f.units_temp))
+        return "weather", text, {"place": f.place, "days_ahead": ahead, "temp_min": lo,
+                                 "temp_max": hi, "code": f.code, "rain_prob": f.rain_prob}
 
     def rain(self, place: Place | None = None) -> RainOutlook:
         """Rain-focused outlook for ``place``: today's + tomorrow's max chance, and
@@ -236,8 +316,10 @@ class WeatherClient:
 __all__ = [
     "WeatherClient",
     "Conditions",
+    "DayForecast",
     "RainOutlook",
     "Place",
     "WeatherError",
+    "days_ahead",
     "describe_code",
 ]

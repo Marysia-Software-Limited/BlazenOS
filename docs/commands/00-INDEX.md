@@ -109,7 +109,7 @@ Komend: **104**.
 | [`wake_ack`](wake_ack.md) | Krótkie potwierdzenie obecności po wake wordzie. |
 | [`wake_up`](wake_up.md) | Przywraca nasłuch. |
 | [`weather`](weather.md) | Prognoza pogody. |
-| [`weather_query`](weather_query.md) | Akcja: `tool_call`. |
+| [`weather_query`](weather_query.md) | Mówi pogodę: teraz albo na „jutro” / „pojutrze” (szansa opadów, niebo, najniższa i najwyższa temperatura), dla podanej miejscowości lub domyślnej. |
 | [`web_read_page`](web_read_page.md) | Akcja: `tool_call`. |
 | [`what_can_you_do`](what_can_you_do.md) | Akcja: `say`. |
 | [`what_date`](what_date.md) | Akcja: `tool_call`. |

@@ -4,6 +4,7 @@ from __future__ import annotations
 from blazend.domains.ai_orchestrator.adapters.rpi5.assistant.weather import (
     Place,
     WeatherClient,
+    days_ahead,
     describe_code,
 )
 
@@ -98,6 +99,52 @@ def test_rain_ignores_past_hours():
 def test_rain_handles_missing_daily():
     o = _rain_client(days_max=()).rain()
     assert o.today_max is None and o.tomorrow_max is None
+
+
+def _daily_client(urls, **daily):
+    def transport(url):
+        urls.append(url)
+        return {"current": {"temperature_2m": 4.0, "weather_code": 0},
+                "daily": {"precipitation_probability_max": [10, 60, 80],
+                          "temperature_2m_max": [5.0, 7.4, 9.0],
+                          "temperature_2m_min": [1.0, -2.2, 3.0],
+                          "weather_code": [0, 61, 3], **daily}}
+    return WeatherClient(transport=transport)
+
+
+def test_day_reads_the_asked_day():
+    urls: list[str] = []
+    c = _daily_client(urls)
+    f = c.day(1, Place("Gdańsk", 54.35, 18.65))
+    assert f is not None and f.place == "Gdańsk"
+    assert (f.code, f.rain_prob, f.temp_min, f.temp_max) == (61, 60, -2.2, 7.4)
+    assert "forecast_days=2&" in urls[-1]          # the request covers tomorrow
+    after = c.day(2)
+    assert after is not None and (after.code, after.temp_max) == (3, 9.0)
+    assert "forecast_days=3&" in urls[-1]
+
+
+def test_day_is_none_when_the_day_is_missing():
+    assert _client().day(1) is None                                   # no daily data
+    assert _daily_client([], temperature_2m_max=[5.0]).day(1) is None  # today only
+    assert _daily_client([], weather_code=[0, None]).day(1) is None
+
+
+def test_day_without_rain_data_still_answers():
+    f = _daily_client([], precipitation_probability_max=[10, None]).day(1)
+    assert f is not None and f.rain_prob is None
+
+
+def test_days_ahead():
+    for text, n in (("", 0), ("dziś", 0), ("jutro", 1), ("tomorrow", 1),
+                    ("pojutrze", 2), ("the day after tomorrow", 2)):
+        assert days_ahead(text) == n, text
+
+
+def test_a_part_of_the_day_is_not_looked_up_as_a_city():
+    c = _client(geo=[{"name": "Nocy", "latitude": 1.0, "longitude": 1.0}])
+    for text in ("nocy", "południe", "the morning"):
+        assert c.geocode(text) is None, text
 
 
 def test_imperial_units_when_configured(monkeypatch, tmp_path):

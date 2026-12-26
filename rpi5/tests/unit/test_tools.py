@@ -244,6 +244,38 @@ def test_weather_focuses_on_rain_probability() -> None:
     assert "wiatr" not in res.text and "Odczuwalna" not in res.text         # trimmed
 
 
+_TWO_DAYS = {"precipitation_probability_max": [70, 40], "weather_code": [3, 61],
+             "temperature_2m_max": [24.0, 7.4], "temperature_2m_min": [15.0, 2.0]}
+
+
+@pytest.mark.parametrize(("when", "lang", "text"), [
+    ("jutro", "pl", "Kraków, jutro: szansa opadów 40%, lekki deszcz, od 2 do 7°C."),
+    ("tomorrow", "en", "Kraków, tomorrow: chance of rain 40%, light rain, 2 to 7°C."),
+])
+def test_weather_tomorrow(when: str, lang: str, text: str) -> None:
+    res = _tools(weather=_weather(_TWO_DAYS)).run(
+        "weather.query", {"place": None, "when": when}, lang)
+    assert res.ok and res.action == "weather" and res.text == text
+
+
+@pytest.mark.parametrize(("when", "lang", "text"), [
+    ("jutro", "pl", "Nie mam prognozy pogody na jutro."),
+    ("pojutrze", "pl", "Nie mam prognozy pogody na pojutrze."),
+    ("tomorrow", "en", "I don't have a weather forecast for tomorrow."),
+])
+def test_weather_tomorrow_missing_is_not_today(when: str, lang: str, text: str) -> None:
+    today_only = {k: v[:1] for k, v in _TWO_DAYS.items()}
+    res = _tools(weather=_weather(today_only)).weather_now(None, lang, when)
+    assert not res.ok and res.text == text
+
+
+def test_weather_without_a_day_is_still_now() -> None:
+    # The Rust mind sends absent slots as null.
+    res = _tools(weather=_weather(_TWO_DAYS)).run(
+        "weather.query", {"place": None, "when": None}, "pl")
+    assert "Teraz 15°C" in res.text and "jutro" not in res.text
+
+
 def _rain_weather(*, days_max=(76, 40), now="2026-07-11T11:00", hourly=None) -> WeatherClient:
     times = ["2026-07-11T11:00", "2026-07-11T12:00", "2026-07-11T13:00"]
     probs = [30, 80, 50]

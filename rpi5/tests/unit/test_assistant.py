@@ -9,6 +9,7 @@ from __future__ import annotations
 from datetime import datetime, timedelta
 from pathlib import Path
 
+import pytest
 from llm_gate.llm.localllm import LocalLlm
 from llm_gate.llm.openai import OpenAiClient
 
@@ -281,6 +282,32 @@ def test_engine_weather_named_city_geocoded_en(tmp_path):
     r = a.route("what's the weather in London", now=NOW)
     assert r.action == "weather" and r.language == "en"
     assert "London" in r.text and "rain" in r.text.lower()
+
+
+@pytest.mark.parametrize(("text", "said"), [
+    ("jaka pogoda jutro", "Kraków, jutro: szansa opadów 40%, lekki deszcz, od 2 do 7°C."),
+    ("jaka pogoda w Gdańsku jutro", "Gdańsk, jutro: szansa opadów 40%, lekki deszcz, od 2 do 7°C."),
+    ("what's the weather in Gdansk tomorrow",
+     "Gdańsk, tomorrow: chance of rain 40%, light rain, 2 to 7°C."),
+])
+def test_engine_weather_tomorrow(tmp_path, text, said):
+    from blazend.domains.ai_orchestrator.adapters.rpi5.assistant.weather import WeatherClient
+
+    def transport(url):
+        if "geocoding-api" in url:
+            assert "name=Gda%C5%84sku&" in url or "name=Gdansk&" in url, url  # the day is not in the name
+            return {"results": [{"name": "Gdańsk", "latitude": 54.35, "longitude": 18.65}]}
+        return {"current": {"temperature_2m": 15.0, "weather_code": 3},
+                "daily": {"precipitation_probability_max": [70, 40], "weather_code": [3, 61],
+                          "temperature_2m_max": [24.0, 7.4], "temperature_2m_min": [15.0, 2.0]}}
+
+    a = Assistant(
+        memory=MemoryStore(tmp_path / "m.json"), gemini=GeminiClient(api_key=""),
+        weather=WeatherClient(transport=transport),
+    )
+    a.awake = True
+    r = a.route(text, now=NOW)
+    assert r.action == "weather" and r.text == said
 
 
 def test_engine_weather_does_not_reach_llm(tmp_path):

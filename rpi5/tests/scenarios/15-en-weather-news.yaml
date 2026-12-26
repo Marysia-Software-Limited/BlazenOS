@@ -25,6 +25,17 @@ turns:
       assistant_says_contains: "Kraków"
       assistant_language: en
 
+  # 2026-12-26: tomorrow → tomorrow's forecast, not "Now …".
+  - user: "what's the weather tomorrow"
+    expect:
+      assistant_says_contains: "tomorrow"
+      assistant_language: en
+
+  - user: "how cold will it be in London tomorrow"
+    expect:
+      assistant_says_contains: "London, tomorrow"
+      assistant_language: en
+
   - user: "what's in the news"
     expect:
       assistant_language: en

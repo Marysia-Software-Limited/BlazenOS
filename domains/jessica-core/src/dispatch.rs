@@ -46,10 +46,14 @@ pub enum Dispatch {
 pub fn dispatch(intent: &str, params: &HashMap<String, String>) -> Dispatch {
     let arg = |key: &str| params.get(key).cloned();
     match intent {
-        "weather_query" => Dispatch::Tool(ToolCall::new(
-            "weather.query",
-            json!({ "place": arg("place") }),
-        )),
+        "weather_query" => {
+            let mut args = json!({ "place": arg("place") });
+            // Another day than today ("jutro", "the day after tomorrow").
+            if let Some(when) = arg("when") {
+                args["when"] = when.into();
+            }
+            Dispatch::Tool(ToolCall::new("weather.query", args))
+        }
         "news_brief" => Dispatch::Tool(ToolCall::new("news.brief", json!({}))),
         "remember_note" => Dispatch::Tool(ToolCall::new(
             "context.remember",
@@ -109,6 +113,21 @@ mod tests {
         assert_eq!(
             d,
             Dispatch::Tool(ToolCall::new("weather.query", json!({"place": "Gdańsk"})))
+        );
+    }
+
+    #[test]
+    fn weather_carries_the_day_when_named() {
+        let d = dispatch(
+            "weather_query",
+            &params(&[("place", "Gdańsk"), ("when", "jutro")]),
+        );
+        assert_eq!(
+            d,
+            Dispatch::Tool(ToolCall::new(
+                "weather.query",
+                json!({"place": "Gdańsk", "when": "jutro"})
+            ))
         );
     }
 

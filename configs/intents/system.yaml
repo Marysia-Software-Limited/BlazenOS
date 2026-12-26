@@ -775,6 +775,14 @@ intents:
   - name: weather_query
     triggers:
       pl:
+        # 2026-12-26: another day than today → <when>, with or without a place.
+        # They come first: the triggers below would take "Gdańsku jutro" as the
+        # place, or drop the day.
+        - "(?:pogod\\w*|temperatur\\w*|(?:ś|s)nieg\\w*|\\baur[aęy]\\b|\\bile (?:jest |mamy |b(?:ę|e)dzie )?stopni|\\b(?:jak|co) (?:jest |tam |b(?:ę|e)dzie )?(?:na dworze|na zewn(?:ą|a)trz)|\\bczy b(?:ę|e)dzie (?:zimno|ciep(?:ł|l)o|gor(?:ą|a)co|mr(?:ó|o)z|mro(?:ź|z)no)).*\\b(?:w|we)\\s+(?P<place>[a-ząćęłńóśźż'’\\- ]+?)(?:\\s+(?:na|b(?:ę|e)dzie))?\\s+(?P<when>pojutrze|jutro)\\b"
+        - "\\b(?P<when>pojutrze|jutro)\\b\\s+(?:b(?:ę|e)dzie\\s+)?(?:w|we)\\s+(?P<place>[a-ząćęłńóśźż'’\\- ]+?)\\s+(?:b(?:ę|e)dzie\\s+)?(?:pogod\\w*|temperatur\\w*|(?:ś|s)nieg\\w*|aura\\b)"
+        - "(?:pogod\\w*|temperatur\\w*|(?:ś|s)nieg\\w*|\\baur[aęy]\\b|\\bile (?:jest |mamy |b(?:ę|e)dzie )?stopni|\\b(?:jak|co) (?:jest |tam |b(?:ę|e)dzie )?(?:na dworze|na zewn(?:ą|a)trz)|\\bczy b(?:ę|e)dzie (?:zimno|ciep(?:ł|l)o|gor(?:ą|a)co|mr(?:ó|o)z|mro(?:ź|z)no)).*?\\b(?P<when>pojutrze|jutro)\\b(?:.*\\b(?:w|we)\\s+(?P<place>[a-ząćęłńóśźż'’\\- ]+?)\\s*[.?!]*\\s*$)?"
+        - "\\b(?P<when>pojutrze|jutro)\\b.*?(?:pogod\\w*|temperatur\\w*|(?:ś|s)nieg\\w*|\\baur[aęy]\\b|\\bile (?:jest |mamy |b(?:ę|e)dzie )?stopni|\\b(?:jak|co) (?:jest |tam |b(?:ę|e)dzie )?(?:na dworze|na zewn(?:ą|a)trz)|\\bczy b(?:ę|e)dzie (?:zimno|ciep(?:ł|l)o|gor(?:ą|a)co|mr(?:ó|o)z|mro(?:ź|z)no))(?:.*\\b(?:w|we)\\s+(?P<place>[a-ząćęłńóśźż'’\\- ]+?)\\s*[.?!]*\\s*$)?"
+        - "\\b(?:ile|jak|co|czy)\\s+(?:(?:tam|jest|mamy|b(?:ę|e)dzie)\\s+)*\\b(?P<when>pojutrze|jutro)\\b\\s+(?:(?:tam|jest|mamy|b(?:ę|e)dzie)\\s+)*(?:stopni|(?:na dworze|na zewn(?:ą|a)trz)|(?:zimno|ciep(?:ł|l)o|gor(?:ą|a)co|mr(?:ó|o)z|mro(?:ź|z)no))\\b(?:.*\\b(?:w|we)\\s+(?P<place>[a-ząćęłńóśźż'’\\- ]+?)\\s*[.?!]*\\s*$)?"
         - "pogod\\w*.*\\b(?:w|we)\\s+(?P<place>[a-ząćęłńóśźż'’\\- ]+?)\\s*$"
         - "pogod\\w*|jaka (jest )?aura|(ś|s)nieg\\w*|temperatur\\w*"
         # 2026-12-26 (night review): the question without the word "pogoda" and
@@ -785,6 +793,9 @@ intents:
         - "(jak|co) (jest |tam |b(ę|e)dzie )?(dzi(ś|s) |dzisiaj |teraz |jutro )?(na dworze|na zewn(ą|a)trz)"
         - "czy (jest|b(ę|e)dzie) (dzi(ś|s) |dzisiaj |teraz |jutro )?(zimno|ciep(ł|l)o|gor(ą|a)co|mr(ó|o)z|mro(ź|z)no)"
       en:
+        - "(?:weather|forecast|temperatur\\w*|\\bsnow\\b|how (?:cold|warm|hot|freezing) (?:is|will) it|how many degrees|what(?:'?s| is| will) it (?:be )?like outside|\\b(?:is|will) it (?:going to )?(?:be )?(?:cold|warm|hot|freezing)\\b).*\\bin\\s+(?P<place>[a-z'’\\- ]+?)(?:\\s+(?:for|be))?\\s+(?P<when>(?:the )?day after tomorrow|tomorrow)\\b"
+        - "(?:weather|forecast|temperatur\\w*|\\bsnow\\b|how (?:cold|warm|hot|freezing) (?:is|will) it|how many degrees|what(?:'?s| is| will) it (?:be )?like outside|\\b(?:is|will) it (?:going to )?(?:be )?(?:cold|warm|hot|freezing)\\b).*?\\b(?P<when>(?:the )?day after tomorrow|tomorrow)\\b(?:.*\\bin\\s+(?P<place>[a-z'’\\- ]+?)\\s*[.?!]*\\s*$)?"
+        - "\\b(?P<when>(?:the )?day after tomorrow|tomorrow)\\b.*?(?:weather|forecast|temperatur\\w*|\\bsnow\\b|how (?:cold|warm|hot|freezing) (?:is|will) it|how many degrees|what(?:'?s| is| will) it (?:be )?like outside|\\b(?:is|will) it (?:going to )?(?:be )?(?:cold|warm|hot|freezing)\\b)(?:.*\\bin\\s+(?P<place>[a-z'’\\- ]+?)\\s*[.?!]*\\s*$)?"
         - "(?:weather|forecast|temperatur\\w*).*\\bin\\s+(?P<place>[a-z'’\\- ]+?)\\s*$"
         - "weather|forecast|temperatur\\w*|\\bsnow\\b|is it (going to )?snow"
         - "how (cold|warm|hot) (is|will) it|how many degrees|what('?s| is) it like outside|is it (cold|warm|hot|freezing)( outside| today| now)?\\s*$"
