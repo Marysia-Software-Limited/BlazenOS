@@ -76,7 +76,8 @@ fn route(
 
 /// Add the time and the subject of a reminder command to its params, all optional:
 ///
-/// * `due` — local `YYYY-MM-DDTHH:MM:SS`; absent when no time was recognised,
+/// * `due` — local `YYYY-MM-DDTHH:MM:SS`; absent when no time was recognised. To add for
+///   "jutro rano" it is the usual hour of that part of the day,
 /// * `delay_s` — elapsed seconds ("za 10 minut"); wins over `due`,
 /// * `day` — `YYYY-MM-DD`: a day without an hour, to cancel or list what is due on it; then
 ///   there is no `due`. Not for `add_reminder`: she asks for the hour,
@@ -451,11 +452,33 @@ intents:
                 ("to", "2026-12-25T05:00:00"),
             ],
         );
-        // Not for adding: she asks for the hour.
+    }
+
+    #[test]
+    fn a_part_of_a_day_sets_its_usual_hour() {
         check(
             "pl",
             "przypomnij mi jutro rano o lekach",
-            &[("keys", "jutr ran lek"), ("subject", "jutro rano o lekach")],
+            &[
+                ("due", "2026-12-25T08:00:00"),
+                ("keys", "lek"),
+                ("subject", "o lekach"),
+            ],
+        );
+        check(
+            "en",
+            "remind me tonight about the tea",
+            &[
+                ("due", "2026-12-24T20:00:00"),
+                ("keys", "tea"),
+                ("subject", "about the tea"),
+            ],
+        );
+        // Today's morning is over: she asks for the hour.
+        check(
+            "pl",
+            "przypomnij mi dziś rano o lekach",
+            &[("keys", "dzi ran lek"), ("subject", "dziś rano o lekach")],
         );
     }
 
@@ -829,6 +852,25 @@ intents:
                 "set an alarm for half past seven",
                 "en",
                 "2026-12-25T07:30:00",
+                "",
+            ),
+            ("obudź mnie jutro rano", "pl", "2026-12-25T08:00:00", ""),
+            (
+                "ustaw budzik na jutro rano",
+                "pl",
+                "2026-12-25T08:00:00",
+                "",
+            ),
+            (
+                "przypomnij mi wieczorem o herbacie",
+                "pl",
+                "2026-12-24T19:00:00",
+                "o herbacie",
+            ),
+            (
+                "wake me up tomorrow morning",
+                "en",
+                "2026-12-25T08:00:00",
                 "",
             ),
             (
