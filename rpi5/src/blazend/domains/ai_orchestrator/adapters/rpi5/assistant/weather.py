@@ -72,14 +72,34 @@ _LOCATIVE: tuple[tuple[str, tuple[str, ...]], ...] = (
 )
 
 
+_ADJECTIVE: tuple[tuple[str, str], ...] = (  # "Nowym Sączu", "Zielonej Górze", "Tarnowskich Górach"
+    ("ym", "y"), ("im", "i"), ("ej", "a"), ("ych", "e"), ("ich", "ie"),
+)
+_LAST_WORD: tuple[tuple[str, tuple[str, ...]], ...] = (("rze", ("ra", "r")), *_LOCATIVE)  # Górze → Góra
+
+
+def _basic(word: str, table: tuple[tuple[str, tuple[str, ...]], ...]) -> list[str]:
+    low = word.lower()
+    for ending, swaps in table:
+        if low.endswith(ending) and len(word) > len(ending) + 1:
+            return [word[: -len(ending)] + swap for swap in swaps]
+    return []
+
+
 def nominatives(place: str) -> list[str]:
-    """``place`` and, for one word, what it may be the Polish locative of."""
+    """``place`` and what it may be the Polish locative of: one word by its ending,
+    two words as adjective + noun. At most five names."""
     out = [place]
-    if " " not in place and len(place) > 4:
+    words = place.split()
+    if len(words) == 1 and len(place) > 4:
         low = place.lower()
         for ending, swaps in _LOCATIVE:
             if low.endswith(ending):
                 out += [place[: -len(ending)] + swap for swap in swaps]
+    elif len(words) == 2:
+        first = _basic(words[0], tuple((e, (s,)) for e, s in _ADJECTIVE))
+        if first:
+            out += [f"{first[0]} {last}" for last in _basic(words[1], _LAST_WORD)]
     return list(dict.fromkeys(out))[:5]
 
 

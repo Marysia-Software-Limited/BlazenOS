@@ -778,6 +778,10 @@ intents:
         # 2026-12-26: another day than today → <when>, with or without a place.
         # They come first: the triggers below would take "Gdańsku jutro" as the
         # place, or drop the day.
+        # "prognoza na jutro (w Gdańsku)" — without the word "pogoda". A rain
+        # forecast ("prognoza opadów") is rain_forecast's, which is tried first.
+        - "\\bprognoz\\w*.*?\\b(?P<when>pojutrze|jutro)\\b\\s+(?:w|we)\\s+(?P<place>[a-ząćęłńóśźż'’\\- ]+?)\\s*$"
+        - "\\bprognoz\\w*.*?\\b(?P<when>pojutrze|jutro)\\b"
         - "(?:pogod\\w*|temperatur\\w*|(?:ś|s)nieg\\w*|\\baur[aęy]\\b|\\bile (?:jest |mamy |b(?:ę|e)dzie )?stopni|\\b(?:jak|co) (?:jest |tam |b(?:ę|e)dzie )?(?:na dworze|na zewn(?:ą|a)trz)|\\bczy b(?:ę|e)dzie (?:zimno|ciep(?:ł|l)o|gor(?:ą|a)co|mr(?:ó|o)z|mro(?:ź|z)no)).*\\b(?:w|we)\\s+(?P<place>[a-ząćęłńóśźż'’\\- ]+?)(?:\\s+(?:na|b(?:ę|e)dzie))?\\s+(?P<when>pojutrze|jutro)\\b"
         - "\\b(?P<when>pojutrze|jutro)\\b\\s+(?:b(?:ę|e)dzie\\s+)?(?:w|we)\\s+(?P<place>[a-ząćęłńóśźż'’\\- ]+?)\\s+(?:b(?:ę|e)dzie\\s+)?(?:pogod\\w*|temperatur\\w*|(?:ś|s)nieg\\w*|aura\\b)"
         - "(?:pogod\\w*|temperatur\\w*|(?:ś|s)nieg\\w*|\\baur[aęy]\\b|\\bile (?:jest |mamy |b(?:ę|e)dzie )?stopni|\\b(?:jak|co) (?:jest |tam |b(?:ę|e)dzie )?(?:na dworze|na zewn(?:ą|a)trz)|\\bczy b(?:ę|e)dzie (?:zimno|ciep(?:ł|l)o|gor(?:ą|a)co|mr(?:ó|o)z|mro(?:ź|z)no)).*?\\b(?P<when>pojutrze|jutro)\\b(?:.*\\b(?:w|we)\\s+(?P<place>[a-ząćęłńóśźż'’\\- ]+?)\\s*[.?!]*\\s*$)?"
@@ -792,6 +796,7 @@ intents:
         - "ile (jest |mamy |b(ę|e)dzie )?(dzi(ś|s) |dzisiaj |teraz |jutro )?stopni"
         - "(jak|co) (jest |tam |b(ę|e)dzie )?(dzi(ś|s) |dzisiaj |teraz |jutro )?(na dworze|na zewn(ą|a)trz)"
         - "czy (jest|b(ę|e)dzie) (dzi(ś|s) |dzisiaj |teraz |jutro )?(zimno|ciep(ł|l)o|gor(ą|a)co|mr(ó|o)z|mro(ź|z)no)"
+        - "\\bprognoz[aęy]\\b"
       en:
         - "(?:weather|forecast|temperatur\\w*|\\bsnow\\b|how (?:cold|warm|hot|freezing) (?:is|will) it|how many degrees|what(?:'?s| is| will) it (?:be )?like outside|\\b(?:is|will) it (?:going to )?(?:be )?(?:cold|warm|hot|freezing)\\b).*\\bin\\s+(?P<place>[a-z'’\\- ]+?)(?:\\s+(?:for|be))?\\s+(?P<when>(?:the )?day after tomorrow|tomorrow)\\b"
         - "(?:weather|forecast|temperatur\\w*|\\bsnow\\b|how (?:cold|warm|hot|freezing) (?:is|will) it|how many degrees|what(?:'?s| is| will) it (?:be )?like outside|\\b(?:is|will) it (?:going to )?(?:be )?(?:cold|warm|hot|freezing)\\b).*?\\b(?P<when>(?:the )?day after tomorrow|tomorrow)\\b(?:.*\\bin\\s+(?P<place>[a-z'’\\- ]+?)\\s*[.?!]*\\s*$)?"

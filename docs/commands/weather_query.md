@@ -4,10 +4,10 @@
 
 ## Wyzwalacze (PL — runtime)
 
+- „bprognozw.?bP<when>pojutrzebs+?:ws+P<place>[a-ząćęłńóśźż'’- ]+?s”
+- „bprognozw.?bP<when>pojutrzeb”
 - „?:pogodwniegw|baur[aęy]b|bile ?:jest dzie stopni|b?:jak ?:jest dzie ??:na dworzetrz|bczy b?:ędzie ?:zimnoo|gor?:ąco|mr?:óz|mro?:źno.b?:ws+P<place>[a-ząćęłńóśźż'’- ]+??:s+?:nadzie?s+P<when>pojutrzeb”
 - „bP<when>pojutrzebs+?:b?:ędzies+??:ws+P<place>[a-ząćęłńóśźż'’- ]+?s+?:b?:ędzies+??:pogodwniegw|aurab”
-- „?:pogodwniegw|baur[aęy]b|bile ?:jest dzie stopni|b?:jak ?:jest dzie ??:na dworzetrz|bczy b?:ędzie ?:zimnoo|gor?:ąco|mr?:óz|mro?:źno.?bP<when>pojutrzeb?:.b?:ws+P<place>[a-ząćęłńóśźż'’- ]+?s[.?!]s?”
-- „bP<when>pojutrzeb.??:pogodwniegw|baur[aęy]b|bile ?:jest dzie stopni|b?:jak ?:jest dzie ??:na dworzetrz|bczy b?:ędzie ?:zimnoo|gor?:ąco|mr?:óz|mro?:źno?:.b?:ws+P<place>[a-ząćęłńóśźż'’- ]+?s[.?!]s?”
 
 ## Triggers (EN — asset, wyłączony w runtime)
 

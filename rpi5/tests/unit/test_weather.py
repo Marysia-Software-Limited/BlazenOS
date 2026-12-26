@@ -79,7 +79,10 @@ def test_a_city_after_w_is_found_by_its_name():
 
 def test_the_asked_name_wins_and_english_is_left_alone():
     assert nominatives("Gdańsku")[0] == "Gdańsku" and "Gdańsk" in nominatives("Gdańsku")
-    assert nominatives("Nowym Sączu") == ["Nowym Sączu"]  # one word only
+    assert nominatives("Nowym Sączu") == ["Nowym Sączu", "Nowy Sącz"]
+    assert "Zielona Góra" in nominatives("Zielonej Górze")
+    assert "Tarnowskie Góry" in nominatives("Tarnowskich Górach")
+    assert nominatives("New York") == ["New York"] and nominatives("Nowy Sącz") == ["Nowy Sącz"]
     asked: list[str] = []
 
     def transport(url: str) -> dict:

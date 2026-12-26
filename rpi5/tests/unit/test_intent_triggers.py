@@ -123,6 +123,16 @@ def test_weather_without_the_word_and_without_a_place():
         assert _matches("weather_query", q, "en"), q
     # not weather: a word that only contains "aur"; heat somewhere that is not outside
     assert not _matches("weather_query", "restauracja jest otwarta")
+
+
+def test_a_forecast_without_the_word_pogoda():
+    for q in ("jaka prognoza na jutro", "prognoza na pojutrze", "jaka jest prognoza"):
+        assert _matches("weather_query", q), q
+        assert not _matches("rain_forecast", q), q
+    assert _named("weather_query", "prognoza na jutro w Gdańsku", "place") == "Gdańsku"
+    assert _named("weather_query", "prognoza na jutro w Gdańsku", "when") == "jutro"
+    assert _named("weather_query", "jaka prognoza na pojutrze", "when") == "pojutrze"
+    assert _matches("rain_forecast", "prognoza opadów na jutro")  # rain stays rain
     assert not _matches("weather_query", "is it hot in the oven", "en")
 
 
