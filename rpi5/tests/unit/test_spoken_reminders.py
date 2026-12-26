@@ -327,6 +327,72 @@ def test_the_list_of_one_day(tools) -> None:
     assert said("en", datetime.now()) == "You have nothing set for today."
 
 
+# -- a part of a day --------------------------------------------------------------
+def _part(part: str, day: datetime, start: int, end: int) -> dict[str, str]:
+    """As blazend-nlu sends it; the hours count from midnight."""
+    midnight = day.replace(hour=0, minute=0, second=0, microsecond=0)
+    return {"day": _day(day), "part": part, "from": _iso(midnight + timedelta(hours=start)),
+            "to": _iso(midnight + timedelta(hours=end))}
+
+
+def test_a_part_of_a_day_is_cancelled(tools) -> None:
+    morning = _part("morning", TOMORROW, 5, 12)
+    evening = _part("evening", TOMORROW, 18, 23)
+    _add(tools, "o lekach", "lek", TOMORROW)
+    _add(tools, "o praniu", "pran", TOMORROW + timedelta(hours=1))
+    _add(tools, "o kolacji", "kolacj", TOMORROW + timedelta(hours=11))
+    # Several in the morning: read, none cancelled.
+    res = _cancel(tools, **morning)
+    assert res.payload["cancelled"] == 0 and len(res.payload["matches"]) == 2
+    assert "Niczego nie skasowałam" in res.text and "o kolacji" not in res.text
+    # One in the evening.
+    assert _cancel(tools, **evening).text == "Skasowałam: jutro o 19:00 — o kolacji."
+    assert _cancel(tools, **evening).text == "Nie masz nic ustawionego na jutro wieczorem."
+    # A subject narrows it, and "wszystkie" takes the rest.
+    text = "Żadne przypomnienie na jutro rano nie pasuje do słów „o basenie”. Niczego nie skasowałam."
+    assert _cancel(tools, subject="o basenie", keys="basen", **morning).text == text
+    text = "You have no alarm for tomorrow in the morning."
+    assert _cancel(tools, "en", kind="alarm", all="all", **morning).text == text
+    assert _cancel(tools, all="wszystkie", **morning).payload["cancelled"] == 2
+
+
+def test_a_night_goes_on_after_midnight(tools) -> None:
+    night = _part("night", TOMORROW, 22, 29)
+    midnight = TOMORROW.replace(hour=0)
+    _add(tools, "za wcześnie", "wczesn", midnight + timedelta(hours=21, minutes=59))
+    _add(tools, "o pociągu", "pociag", midnight + timedelta(hours=26))
+    _add(tools, "za późno", "pozn", midnight + timedelta(hours=29))
+    assert _cancel(tools, **night).text == "Skasowałam: pojutrze o 02:00 — o pociągu."
+    assert _left(tools) == {"za wcześnie", "za późno"}
+    assert _cancel(tools, "en", **night).text == "You have nothing set for tomorrow at night."
+
+
+def test_the_list_of_a_part_of_a_day(tools) -> None:
+    def said(lang: str, params: dict[str, str]) -> str:
+        return str(tools.run("context.recall_reminders", params, lang).text)
+
+    _add(tools, "o lekach", "lek", TOMORROW)
+    _add(tools, "o kolacji", "kolacj", TOMORROW + timedelta(hours=11))
+    assert said("pl", _part("morning", TOMORROW, 5, 12)) == "Twoje przypomnienia: jutro o 08:00 — o lekach."
+    assert said("pl", _part("afternoon", TOMORROW, 12, 18)) == "Nie masz nic ustawionego na jutro po południu."
+    assert said("en", _part("afternoon", TOMORROW, 12, 18)) == "You have nothing set for tomorrow in the afternoon."
+    assert said("en", _part("tonight", datetime.now(), 18, 24)) == "You have nothing set for tonight."
+
+
+@pytest.mark.parametrize(("part", "pl", "en"), [
+    ("morning", "na jutro rano", "for tomorrow in the morning"),
+    ("noon", "na jutro w południe", "for tomorrow at noon"),
+    ("afternoon", "na jutro po południu", "for tomorrow in the afternoon"),
+    ("evening", "na jutro wieczorem", "for tomorrow in the evening"),
+    ("night", "na jutro w nocy", "for tomorrow at night"),
+])
+def test_what_a_part_of_a_day_is_called(part, pl, en) -> None:
+    today = date(2026, 12, 24)
+    day = today + timedelta(days=1)
+    assert spoken_for_day(day, today, "pl", part=part) == pl
+    assert spoken_for_day(day, today, "en", part=part) == en
+
+
 def test_a_day_does_not_answer_when_to_remind(tools) -> None:
     res = tools.run("context.add_reminder", {"text": "jutro o lekach", "subject": "jutro o lekach",
                                              "keys": "jutr lek", "day": _day(TOMORROW)}, "pl")

@@ -97,6 +97,27 @@ turns:
       assistant_says_contains: "You have nothing set for"
       assistant_language: en
 
+  # A part of a day: nothing in the morning, one in the evening (2026-12-26).
+  - user: "remind me next week on Friday at seven in the evening about the theatre"
+    expect:
+      assistant_says_contains: "at 19:00: the theatre"
+      assistant_language: en
+
+  - user: "cancel the reminder for next Friday morning"
+    expect:
+      assistant_says_contains: "You have nothing set for"
+      assistant_language: en
+
+  - user: "what reminders do I have next Friday evening"
+    expect:
+      assistant_says_contains: "at 19:00 — the theatre"
+      assistant_language: en
+
+  - user: "cancel the reminder for next Friday evening"
+    expect:
+      assistant_says_contains: "at 19:00 — the theatre"
+      assistant_language: en
+
   # Cancel everything at once (2026-12-24).
   - user: "remind me in an hour about the laundry"
     expect:

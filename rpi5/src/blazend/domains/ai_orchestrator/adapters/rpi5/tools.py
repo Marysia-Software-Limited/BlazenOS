@@ -19,7 +19,7 @@ import os
 import re
 from collections.abc import Sequence
 from dataclasses import dataclass, field
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -154,13 +154,33 @@ class ToolResult:
     payload: dict[str, Any] = field(default_factory=dict)
 
 
-def _named_day(args: dict[str, Any]) -> date | None:
-    """The ``day`` blazend-nlu found; None without one and from an older NLU."""
-    return date.fromisoformat(str(args["day"])) if args.get("day") else None
+@dataclass(frozen=True)
+class NamedDay:
+    """A day blazend-nlu found without an hour ("na jutro"), or a part of it ("na jutro
+    rano"). ``start`` and ``end`` (not included) bound what is meant; the bounds of a part
+    come from the shared core, and a night ends on the next day."""
 
+    day: date
+    start: datetime
+    end: datetime
+    part: str = ""  # "morning" …, as in the messages reminder.part_*
 
-def _due_on(reminders: Sequence[Reminder], day: date) -> list[Reminder]:
-    return [r for r in reminders if datetime.fromisoformat(r.due).date() == day]
+    @classmethod
+    def of(cls, args: dict[str, Any]) -> NamedDay | None:
+        """None without a ``day`` and from an older NLU."""
+        if not args.get("day"):
+            return None
+        midnight = datetime.fromisoformat(str(args["day"]))
+        if args.get("part"):
+            return cls(midnight.date(), datetime.fromisoformat(str(args["from"])),
+                       datetime.fromisoformat(str(args["to"])), str(args["part"]))
+        return cls(midnight.date(), midnight, midnight + timedelta(days=1))
+
+    def among(self, reminders: Sequence[Reminder]) -> list[Reminder]:
+        return [r for r in reminders if self.start <= datetime.fromisoformat(r.due) < self.end]
+
+    def spoken(self, today: date, lang: str) -> str:
+        return spoken_for_day(self.day, today, lang, part=self.part)
 
 
 @dataclass
@@ -171,7 +191,7 @@ class SpokenReminder:
     keys: list[str]
     due: str = ""  # local ISO time; empty when no time was said
     delay_s: int | None = None  # elapsed time ("za 10 minut"); wins over ``due``
-    day: date | None = None  # a day without an hour ("na jutro"), for cancelling; no ``due`` then
+    day: NamedDay | None = None  # a day without an hour ("na jutro"), for cancelling; no ``due`` then
 
     @classmethod
     def of(cls, args: dict[str, Any]) -> SpokenReminder | None:
@@ -182,7 +202,7 @@ class SpokenReminder:
         delay = args.get("delay_s")
         return cls(subject=str(args.get("subject") or ""), keys=str(args["keys"]).split(),
                    due=str(args.get("due") or ""), delay_s=None if delay is None else int(delay),
-                   day=_named_day(args))
+                   day=NamedDay.of(args))
 
     def when(self, now: datetime) -> datetime | None:
         if self.delay_s is not None:
@@ -253,7 +273,7 @@ class Tools:
         if tool == "context.delete_last":
             return self.delete_last_memory(lang)
         if tool == "context.recall_reminders":
-            return self.recall_reminders(lang, day=_named_day(args))
+            return self.recall_reminders(lang, day=NamedDay.of(args))
         if tool == "context.remember":
             return self.remember(str(args.get("text", "")), lang)
         if tool == "context.set_name":
@@ -429,16 +449,16 @@ class Tools:
             True, msg("memory.deleted", lang, label=label),
             "recall", {"deleted": item.id, "kind": item.kind})
 
-    def recall_reminders(self, lang: str, *, day: date | None = None) -> ToolResult:
+    def recall_reminders(self, lang: str, *, day: NamedDay | None = None) -> ToolResult:
         """Read the pending reminders, those of ``day`` when one was named."""
         now = datetime.now()
         pend = sorted(self.memory.pending(), key=lambda r: r.due)  # soonest first
         if not pend:
             return ToolResult(True, msg("reminder.none", lang), "recall")
         if day:
-            pend = _due_on(pend, day)
+            pend = day.among(pend)
             if not pend:
-                text = msg("reminder.none_for_day", lang, day=spoken_for_day(day, now.date(), lang))
+                text = msg("reminder.none_for_day", lang, day=day.spoken(now.date(), lang))
                 return ToolResult(True, text, "recall", {"count": 0})
         return ToolResult(
             True, msg("reminder.list", lang, items=_spoken_items(pend[:10], now, lang)),
@@ -514,7 +534,7 @@ class Tools:
     def delete_reminder(self, text: str, lang: str, *, every: bool = False,
                         spoken: SpokenReminder | None = None, kind: str = "") -> ToolResult:
         """Cancel an alarm/reminder by its time ("skasuj alarm o siódmej trzydzieści"),
-        by its day ("usuń przypomnienie na jutro") or subject ("… o herbacie"), else the
+        by its day ("usuń przypomnienie na jutro", "… na jutro rano") or subject ("… o herbacie"), else the
         next upcoming one, or all of them with ``every`` ("usuń wszystkie"). ``kind`` is the trigger's own
         word: "usuń wszystkie budziki" leaves the reminders alone. Speaks exactly what was
         cancelled (verbose-state); when several fit it reads them and cancels none."""
@@ -525,12 +545,13 @@ class Tools:
             at, keys = (parse_when(text, now) if text.strip() else None), []
         day = spoken.day if spoken else None
         category = "alarm" if _ALARM_HINT.fullmatch(kind) else None
-        found = self.memory.cancel_reminders(at=at, on=day, every=every, keys=keys, category=category, now=now)
+        within = (day.start, day.end) if day else None
+        found = self.memory.cancel_reminders(at=at, within=within, every=every, keys=keys, category=category, now=now)
         if not found:
             text = msg("reminder.delete_none", lang)
             if spoken and day:
-                named = spoken_for_day(day, now.date(), lang)
-                if not _due_on(self.memory.pending(), day):
+                named = day.spoken(now.date(), lang)
+                if not day.among(self.memory.pending()):
                     text = msg("reminder.none_for_day", lang, day=named)
                 elif keys:
                     text = msg("reminder.delete_no_match_day", lang, day=named, subject=spoken.subject)

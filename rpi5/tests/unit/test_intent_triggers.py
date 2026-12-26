@@ -453,6 +453,11 @@ def test_a_reminder_to_cancel_something_cancels_nothing(q, lang):
     ("jakie mam przypomnienia na jutro", "pl"),
     ("co mam zaplanowane na piątek", "pl"),
     ("what reminders do I have for tomorrow", "en"),
+    ("jakie mam przypomnienia na jutro rano", "pl"),
+    ("co mam na dziś wieczorem", "pl"),
+    ("what reminders do I have tomorrow evening", "en"),
+    ("what reminders do I have this afternoon", "en"),
+    ("what alarms do I have tonight", "en"),
 ])
 def test_asking_for_my_reminders_lists_them(q, lang):
     assert _routed(q, lang)[0] == "list_reminders"
@@ -538,6 +543,14 @@ def test_add_reminder_names_what_is_added(q, lang, kind):
     ("skasuj budzik na piątek", "pl", "reminder_delete", "na piątek"),
     ("usuń wszystkie przypomnienia na jutro", "pl", "reminder_delete", "na jutro"),
     ("skasuj przypomnienie na jutro o lekach", "pl", "reminder_delete", "na jutro o lekach"),
+    ("skasuj budzik na jutro rano", "pl", "reminder_delete", "na jutro rano"),
+    ("usuń przypomnienie na jutro wieczorem", "pl", "reminder_delete", "na jutro wieczorem"),
+    ("skasuj przypomnienie na dziś po południu", "pl", "reminder_delete", "na dziś po południu"),
+    ("skasuj przypomnienie w piątek rano", "pl", "reminder_delete", "w piątek rano"),
+    ("skasuj przypomnienie w nocy", "pl", "reminder_delete", "w nocy"),
+    ("cancel the alarm for tomorrow morning", "en", "reminder_delete", "for tomorrow morning"),
+    ("cancel the reminder this afternoon", "en", "reminder_delete", "this afternoon"),
+    ("cancel all reminders for tonight", "en", "reminder_delete", "for tonight"),
     ("delete the reminders for tomorrow", "en", "reminder_delete", "for tomorrow"),
     ("cancel the alarm on Friday", "en", "reminder_delete", "on Friday"),
     ("delete all reminders for tomorrow", "en", "reminder_delete", "for tomorrow"),

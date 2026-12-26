@@ -352,6 +352,25 @@ messages:
   reminder.for_date:
     pl: "na {day} {month}"
     en: "for {day} {month}"
+  # A part of that day; {day} is one of the for_* above. "tonight" is always today's.
+  reminder.part_morning:
+    pl: "{day} rano"
+    en: "{day} in the morning"
+  reminder.part_noon:
+    pl: "{day} w południe"
+    en: "{day} at noon"
+  reminder.part_afternoon:
+    pl: "{day} po południu"
+    en: "{day} in the afternoon"
+  reminder.part_evening:
+    pl: "{day} wieczorem"
+    en: "{day} in the evening"
+  reminder.part_night:
+    pl: "{day} w nocy"
+    en: "{day} at night"
+  reminder.part_tonight:
+    pl: "na dzisiejszy wieczór i noc"
+    en: "for tonight"
   # Nothing is due on the named day (cancelling and listing).
   reminder.none_for_day:
     pl: "Nie masz nic ustawionego {day}."

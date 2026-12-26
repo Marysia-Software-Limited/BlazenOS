@@ -102,6 +102,27 @@ turns:
       assistant_says_contains: "Nie masz nic ustawionego na"
       assistant_language: pl
 
+  # A part of a day: nothing in the morning, one in the evening (2026-12-26).
+  - user: "przypomnij mi w przyszłym tygodniu w piątek o siódmej wieczorem o teatrze"
+    expect:
+      assistant_says_contains: "o 19:00: o teatrze"
+      assistant_language: pl
+
+  - user: "skasuj przypomnienie na przyszły piątek rano"
+    expect:
+      assistant_says_contains: "Nie masz nic ustawionego na"
+      assistant_language: pl
+
+  - user: "jakie mam przypomnienia na przyszły piątek wieczorem"
+    expect:
+      assistant_says_contains: "o 19:00 — o teatrze"
+      assistant_language: pl
+
+  - user: "skasuj przypomnienie na przyszły piątek wieczorem"
+    expect:
+      assistant_says_contains: "o 19:00 — o teatrze"
+      assistant_language: pl
+
   # Cancel everything at once (2026-12-24).
   - user: "przypomnij mi za godzinę o praniu"
     expect:

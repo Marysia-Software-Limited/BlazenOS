@@ -13,7 +13,7 @@ import os
 import re
 from collections.abc import Sequence
 from dataclasses import asdict, dataclass, field
-from datetime import UTC, date, datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -486,14 +486,15 @@ class MemoryStore:
         return [Reminder(**r) for r in self._db.reminders if not r.get("fired")]
 
     def cancel_reminders(
-        self, *, at: datetime | None = None, on: date | None = None, every: bool = False,
-        keys: Sequence[str] = (), category: str | None = None, now: datetime | None = None,
+        self, *, at: datetime | None = None, within: tuple[datetime, datetime] | None = None,
+        every: bool = False, keys: Sequence[str] = (), category: str | None = None, now: datetime | None = None,
     ) -> list[Reminder]:
         """Cancel pending reminders ("skasuj alarm o 7:00", "usuń przypomnienie o
         herbacie") and return them, marked fired so that the firing loop skips them.
 
         ``at`` picks those due at that minute, else at that hour of any day when ``at``
-        is just its next occurrence. ``on`` picks those of that day. ``keys`` picks those
+        is just its next occurrence. ``within`` picks those due from its first moment until
+        just before its second, as on a day or a part of it. ``keys`` picks those
         that share the most word stems. With none of these, the next upcoming one is
         meant, or all of them with ``every``.
         ``category`` ("alarm") limits ``every`` to that category; otherwise it is only
@@ -507,8 +508,8 @@ class MemoryStore:
         def of_category(reminders: list[dict[str, Any]]) -> list[dict[str, Any]]:
             return [r for r in reminders if r.get("category") == category]
 
-        if on is not None:
-            pend = [r for r in pend if datetime.fromisoformat(r["due"]).date() == on]
+        if within is not None:
+            pend = [r for r in pend if within[0] <= datetime.fromisoformat(r["due"]) < within[1]]
         if category and every:
             pend = of_category(pend)
         hits = pend
@@ -530,7 +531,7 @@ class MemoryStore:
                 hits = [r for r in hits if at is not None and r.get("keys") is None]
         if category:
             hits = of_category(hits) or hits
-        if at is None and on is None and not keys and not every:
+        if at is None and within is None and not keys and not every:
             hits = hits[:1]
         if hits and (every or len(hits) == 1):
             for r in hits:

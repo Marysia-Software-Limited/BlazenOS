@@ -26,9 +26,11 @@ def spoken_due(due: datetime, now: datetime, lang: str) -> str:
     return msg("reminder.at_date", lang, day=due.day, month=table("months", due.month, lang), time=clock)
 
 
-def spoken_for_day(day: date, today: date, lang: str) -> str:
+def spoken_for_day(day: date, today: date, lang: str, *, part: str = "") -> str:
     """The same day without an hour, as what something is set for: "na jutro", "na
-    piątek", "na 31 grudnia"."""
+    piątek", "na 31 grudnia"; with a ``part`` ("morning") "na jutro rano"."""
+    if part:
+        return msg(f"reminder.part_{part}", lang, day=spoken_for_day(day, today, lang))
     days = (day - today).days
     near = {0: "reminder.for_today", 1: "reminder.for_tomorrow", 2: "reminder.for_day_after_tomorrow"}
     if days in near:
