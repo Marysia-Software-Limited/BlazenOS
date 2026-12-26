@@ -53,6 +53,36 @@ _NOT_A_PLACE = re.compile(
     re.IGNORECASE,
 )
 
+# "w Gdańsku", "w Warszawie": after "w" a Polish city stands in the locative, which
+# the geocoder does not know (2026-12-26: every such question was answered for the
+# default place). Endings → what to try in their place, the likeliest first.
+_LOCATIVE: tuple[tuple[str, tuple[str, ...]], ...] = (
+    ("owie", ("ów", "owo")),      # Krakowie → Kraków, Wejherowie → Wejherowo
+    ("awiu", ("aw",)),            # Wrocławiu → Wrocław
+    ("niu", ("ń", "nie")),        # Poznaniu → Poznań, Zakopaniu
+    ("ach", ("e", "y", "i")),     # Katowicach → Katowice, Tychach → Tychy
+    ("odzi", ("ódź",)),           # Łodzi → Łódź
+    ("cie", ("t", "ta")),         # Sopocie → Sopot
+    ("nie", ("n", "no", "na")),   # Londynie → Londyn, Gnieźnie, Gdyni(e)
+    ("ie", ("a", "", "o")),       # Warszawie → Warszawa, Rzymie → Rzym, Lublinie
+    ("em", ("e",)),               # Zakopanem → Zakopane
+    ("ni", ("nia",)),             # Gdyni → Gdynia
+    ("y", ("", "a")),             # Bydgoszczy → Bydgoszcz
+    ("u", ("",)),                 # Gdańsku → Gdańsk
+)
+
+
+def nominatives(place: str) -> list[str]:
+    """``place`` and, for one word, what it may be the Polish locative of."""
+    out = [place]
+    if " " not in place and len(place) > 4:
+        low = place.lower()
+        for ending, swaps in _LOCATIVE:
+            if low.endswith(ending):
+                out += [place[: -len(ending)] + swap for swap in swaps]
+    return list(dict.fromkeys(out))[:5]
+
+
 # A transport takes a URL and returns parsed JSON (GET only — Open-Meteo).
 Transport = Callable[[str], dict[str, Any]]
 
@@ -174,13 +204,17 @@ class WeatherClient:
         """Resolve a city name → coordinates (or ``None`` if not found/disabled)."""
         if not self._allow_geocoding or not place.strip() or _NOT_A_PLACE.fullmatch(place.strip()):
             return None
-        url = _GEOCODE.format(q=urllib.parse.quote(place.strip()), lang=lang)
-        data = self._transport(url)
-        results = data.get("results") or []
-        if not results:
-            return None
-        top = results[0]
-        return Place(str(top.get("name", place)), float(top["latitude"]), float(top["longitude"]))
+        # The geocoder also matches by prefix ("Krakowie" → Krakowiec), so a result
+        # with exactly the asked name wins over the first result of an earlier form.
+        first: Place | None = None
+        for name in nominatives(place.strip()) if lang == "pl" else [place.strip()]:
+            url = _GEOCODE.format(q=urllib.parse.quote(name), lang=lang)
+            for r in self._transport(url).get("results") or []:
+                found = Place(str(r.get("name", name)), float(r["latitude"]), float(r["longitude"]))
+                if found.name.casefold() == name.casefold():
+                    return found
+                first = first or found
+        return first
 
     def _fetch(self, p: Place, *, days: int) -> dict[str, Any]:
         temp_unit = "celsius" if self._metric else "fahrenheit"

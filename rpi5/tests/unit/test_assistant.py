@@ -295,7 +295,8 @@ def test_engine_weather_tomorrow(tmp_path, text, said):
 
     def transport(url):
         if "geocoding-api" in url:
-            assert "name=Gda%C5%84sku&" in url or "name=Gdansk&" in url, url  # the day is not in the name
+            # the day is not in the name; "Gdańsk" is the geocoder's try at the basic form
+            assert any(f"name={n}&" in url for n in ("Gda%C5%84sku", "Gda%C5%84sk", "Gdansk")), url
             return {"results": [{"name": "Gdańsk", "latitude": 54.35, "longitude": 18.65}]}
         return {"current": {"temperature_2m": 15.0, "weather_code": 3},
                 "daily": {"precipitation_probability_max": [70, 40], "weather_code": [3, 61],

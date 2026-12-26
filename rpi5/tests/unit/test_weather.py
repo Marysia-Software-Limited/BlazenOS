@@ -6,6 +6,7 @@ from blazend.domains.ai_orchestrator.adapters.rpi5.assistant.weather import (
     WeatherClient,
     days_ahead,
     describe_code,
+    nominatives,
 )
 
 
@@ -48,6 +49,48 @@ def test_geocode_resolves_named_city():
 
 def test_geocode_returns_none_when_not_found():
     assert _client(geo=[]).geocode("Xyzzy") is None
+
+
+def _atlas(*towns: str) -> WeatherClient:
+    """A geocoder that, like Open-Meteo, also matches by prefix."""
+    from urllib.parse import parse_qs, urlparse
+
+    def transport(url: str) -> dict:
+        q = parse_qs(urlparse(url).query)["name"][0].casefold()
+        return {"results": [{"name": t, "latitude": 1.0, "longitude": 2.0}
+                            for t in towns if t.casefold().startswith(q)]}
+
+    return WeatherClient(transport=transport)
+
+
+def test_a_city_after_w_is_found_by_its_name():
+    """26.12: "pogoda w Gdańsku" was answered for the default place."""
+    c = _atlas("Gdańsk", "Warszawa", "Krakowiec", "Kraków", "Łodzia", "Łódź", "Zakopane",
+               "Katowice", "Poznań", "Wrocław", "Sopot", "Gdynia", "Bydgoszcz", "Londyn")
+    for said, name in (("Gdańsku", "Gdańsk"), ("Warszawie", "Warszawa"), ("Krakowie", "Kraków"),
+                       ("Łodzi", "Łódź"), ("Zakopanem", "Zakopane"), ("Katowicach", "Katowice"),
+                       ("Poznaniu", "Poznań"), ("Wrocławiu", "Wrocław"), ("Sopocie", "Sopot"),
+                       ("Gdyni", "Gdynia"), ("Bydgoszczy", "Bydgoszcz"), ("Londynie", "Londyn"),
+                       ("Gdańsk", "Gdańsk"), ("Kraków", "Kraków")):
+        place = c.geocode(said, "pl")
+        assert place is not None and place.name == name, said
+    assert c.geocode("Xyzzyqwu", "pl") is None
+
+
+def test_the_asked_name_wins_and_english_is_left_alone():
+    assert nominatives("Gdańsku")[0] == "Gdańsku" and "Gdańsk" in nominatives("Gdańsku")
+    assert nominatives("Nowym Sączu") == ["Nowym Sączu"]  # one word only
+    asked: list[str] = []
+
+    def transport(url: str) -> dict:
+        asked.append(url)
+        return {"results": []}
+
+    assert WeatherClient(transport=transport).geocode("Bury", "en") is None
+    assert len(asked) == 1  # no Polish endings tried in English
+    # no exact name anywhere → the first result, as before
+    only = WeatherClient(transport=lambda _u: {"results": [{"name": "Krakowiec", "latitude": 1, "longitude": 2}]})
+    assert only.geocode("Krakowie", "pl").name == "Krakowiec"
 
 
 def test_describe_code_is_bilingual():
