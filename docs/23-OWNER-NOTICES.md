@@ -90,13 +90,13 @@ described above.
 |---|---|
 | the gate takes the answer (`ok`) | says the gate's sentence, closes |
 | `ok`, and the session goes on (`done: false`) | says the sentence, listens again |
-| `retry` | says the sentence, listens again; after `max_retries` in a row she gives up and says so |
+| `retry` ("say it again", or "<value> — tak?" before a date or a form is stored) | says the sentence, listens again; after `max_retries` in a row she gives up and says so |
 | `later`, `cancel`, `no_answer` | says the sentence, closes |
 | `not_answer` | closes; the utterance runs as an ordinary command and the question stays open |
 | the owner says only „stop", „przestań", „anuluj", „cicho"… / "stop", "cancel", "enough"… | closes and releases the session (`release(…, "stop")`), whatever was asked |
 | the owner says only „później" / "later" | the gate records it; should the gate insist, she closes anyway |
 | another person's voice | the soft blip; it is not an answer, and she keeps listening |
-| silence for `window_s` | reports an empty answer once, closes |
+| silence for `window_s` | closes and tells the gate (`release(…, "silence")`); says its sentence, if any |
 | the gate fails or takes too long | „Nie mam potwierdzenia, że odpowiedź dotarła." |
 | an item with `"interrupt": true` and `"priority": "high"` | closes the window without answering, says the item; the gate resumes the conversation (its `lead_in` sentence is spoken like a notice) |
 | any other item | waits until the window is closed |
@@ -108,9 +108,11 @@ described above.
   floor and voice check; only the lexicon repair is off, so free text reaches
   the gate as it was heard. The transcript is not written to the orchestrator's
   log.
-- After every item, and after each sentence that asks again, Jessica calls
-  `spoken(<id>)`: the item's `id`, else its file name; for a repeated question
-  the question or session id.
+- After every item, and before she listens again within a conversation, Jessica
+  calls `spoken(<id>)`: the item's `id`, else its file name (with `.json`); for
+  a sentence that asks again the `item` of the gate's reply, else the question
+  or session id. The gate takes no answer before that call. Closing sentences
+  are not reported.
 - While the window is open the marker `<runtime>/answer-pending` keeps the brain
   out of the turn. What was not an answer returns to it as an `nlu.miss` on the
   orchestrator's socket.
