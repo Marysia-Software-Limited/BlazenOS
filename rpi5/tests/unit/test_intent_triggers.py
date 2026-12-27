@@ -663,6 +663,109 @@ def test_rain_place_wherever_it_stands(q, lang, place, when):
     assert got.get("place") == place and got.get("when") == when, (q, got)
 
 
+_WEEKDAY_QUESTIONS = [
+    # rain, the day alone
+    ("czy w sobotę będzie padać", "pl", "rain_forecast", None, "sobotę"),
+    ("Czy będzie padać w piątek?", "pl", "rain_forecast", None, "piątek"),
+    ("czy będzie w sobotę padało", "pl", "rain_forecast", None, "sobotę"),
+    ("czy we wtorek pada", "pl", "rain_forecast", None, "wtorek"),
+    ("czy bedzie padac w srode", "pl", "rain_forecast", None, "srode"),
+    ("czy będzie padać w tę sobotę", "pl", "rain_forecast", None, "sobotę"),
+    ("czy będzie padać sobota", "pl", "rain_forecast", None, "sobota"),
+    ("prognoza opadów na niedzielę", "pl", "rain_forecast", None, "niedzielę"),
+    ("czy w poniedziałek wziąć parasol", "pl", "rain_forecast", None, "poniedziałek"),
+    ("czy będzie deszcz w czwartek", "pl", "rain_forecast", None, "czwartek"),
+    # rain, the day and the city in every order
+    ("czy w sobotę w Gdańsku będzie padać", "pl", "rain_forecast", "Gdańsku", "sobotę"),
+    ("czy w Gdańsku w sobotę będzie padać", "pl", "rain_forecast", "Gdańsku", "sobotę"),
+    ("czy w Gdańsku będzie w sobotę padać", "pl", "rain_forecast", "Gdańsku", "sobotę"),
+    ("czy w sobotę będzie w Nowym Sączu padać", "pl", "rain_forecast", "Nowym Sączu", "sobotę"),
+    ("czy w sobotę będzie padać w Gdańsku", "pl", "rain_forecast", "Gdańsku", "sobotę"),
+    ("czy w Gdańsku będzie padać w sobotę", "pl", "rain_forecast", "Gdańsku", "sobotę"),
+    ("czy będzie padać w Gdańsku w niedzielę", "pl", "rain_forecast", "Gdańsku", "niedzielę"),
+    ("czy będzie padać w niedzielę w Zielonej Górze?", "pl", "rain_forecast", "Zielonej Górze", "niedzielę"),
+    ("czy będzie padać w Gdańsku w niedzielę rano", "pl", "rain_forecast", "Gdańsku", "niedzielę"),
+    # weather
+    ("jaka pogoda w piątek", "pl", "weather_query", None, "piątek"),
+    ("jaka w piątek będzie pogoda", "pl", "weather_query", None, "piątek"),
+    ("ile stopni będzie w niedzielę", "pl", "weather_query", None, "niedzielę"),
+    ("ile będzie w niedzielę stopni", "pl", "weather_query", None, "niedzielę"),
+    ("czy w środę będzie zimno", "pl", "weather_query", None, "środę"),
+    ("jak będzie w sobotę na dworze", "pl", "weather_query", None, "sobotę"),
+    ("prognoza na sobotę", "pl", "weather_query", None, "sobotę"),
+    ("jaka będzie pogoda w sobotę w Gdańsku", "pl", "weather_query", "Gdańsku", "sobotę"),
+    ("jaka pogoda w Gdańsku w sobotę?", "pl", "weather_query", "Gdańsku", "sobotę"),
+    ("pogoda w Nowym Sączu na wtorek", "pl", "weather_query", "Nowym Sączu", "wtorek"),
+    ("prognoza na sobotę w Gdańsku", "pl", "weather_query", "Gdańsku", "sobotę"),
+    ("jaka w sobotę w Gdańsku będzie pogoda", "pl", "weather_query", "Gdańsku", "sobotę"),
+    ("jaka w Gdańsku w sobotę będzie pogoda", "pl", "weather_query", "Gdańsku", "sobotę"),
+    ("jaka w Gdańsku będzie pogoda w sobotę", "pl", "weather_query", "Gdańsku", "sobotę"),
+    ("w sobotę jaka będzie pogoda w Gdańsku", "pl", "weather_query", "Gdańsku", "sobotę"),
+    ("ile w sobotę będzie stopni w Gdańsku", "pl", "weather_query", "Gdańsku", "sobotę"),
+    ("ile w sobotę w Gdańsku będzie stopni", "pl", "weather_query", "Gdańsku", "sobotę"),
+    ("ile w Gdańsku w sobotę będzie stopni", "pl", "weather_query", "Gdańsku", "sobotę"),
+    ("czy w Gdańsku będzie zimno w sobotę", "pl", "weather_query", "Gdańsku", "sobotę"),
+    # English
+    ("will it rain on Saturday", "en", "rain_forecast", None, "Saturday"),
+    ("on Saturday will it rain", "en", "rain_forecast", None, "Saturday"),
+    ("do I need an umbrella on Monday", "en", "rain_forecast", None, "Monday"),
+    ("will it rain in Gdansk on Friday", "en", "rain_forecast", "Gdansk", "Friday"),
+    ("will it rain in New York this Friday?", "en", "rain_forecast", "New York", "Friday"),
+    ("will it rain on Friday in Gdansk", "en", "rain_forecast", "Gdansk", "Friday"),
+    ("on Friday in Gdansk will it rain", "en", "rain_forecast", "Gdansk", "Friday"),
+    ("in Gdansk on Friday will it rain", "en", "rain_forecast", "Gdansk", "Friday"),
+    ("in Gdansk will it rain on Friday", "en", "rain_forecast", "Gdansk", "Friday"),
+    ("on Friday will it rain in Gdansk", "en", "rain_forecast", "Gdansk", "Friday"),
+    ("what's the weather on Friday", "en", "weather_query", None, "Friday"),
+    ("what's Friday's weather", "en", "weather_query", None, "Friday"),
+    ("how cold will it be on Wednesday", "en", "weather_query", None, "Wednesday"),
+    ("weather in London on Sunday", "en", "weather_query", "London", "Sunday"),
+    ("how cold will it be in London on Tuesday", "en", "weather_query", "London", "Tuesday"),
+    ("what's the weather on Sunday in London?", "en", "weather_query", "London", "Sunday"),
+    ("on Sunday in London what's the weather", "en", "weather_query", "London", "Sunday"),
+    ("in London on Sunday what's the weather", "en", "weather_query", "London", "Sunday"),
+    ("in London what's the weather on Sunday", "en", "weather_query", "London", "Sunday"),
+    ("Thursday's weather in London", "en", "weather_query", "London", "Thursday"),
+    # "jutro" is the asked day, whatever else is planned for the weekday
+    ("czy jutro będzie padać bo w sobotę jadę", "pl", "rain_forecast", None, "jutro"),
+    ("czy będzie padać jutro bo w sobotę jadę", "pl", "rain_forecast", None, "jutro"),
+    ("will it rain tomorrow because on Friday I drive", "en", "rain_forecast", None, "tomorrow"),
+    ("tomorrow will it rain or on Friday", "en", "rain_forecast", None, "tomorrow"),
+    ("what's the weather tomorrow because on Friday I drive", "en", "weather_query", None, "tomorrow"),
+]
+
+
+@pytest.mark.parametrize(("q", "lang", "intent", "place", "when"), _WEEKDAY_QUESTIONS)
+def test_a_weekday_is_carried_with_and_without_a_place(q, lang, intent, place, when):
+    name, slots = _first(q, lang)
+    assert (name, slots.get("place"), slots.get("when")) == (intent, place, when)
+
+
+def test_a_time_next_to_the_weekday_is_no_city():
+    from blazend.domains.ai_orchestrator.adapters.rpi5.assistant.weather import names_a_place
+    for q in ("czy w sobotę w nocy będzie padać", "czy będzie padać w sobotę w nocy",
+              "czy będzie padać w nocy w sobotę", "czy będzie padać w sobotę i w niedzielę",
+              "jaka pogoda w sobotę i w niedzielę"):
+        slots = _first(q, "pl")[1]
+        assert slots["when"] in ("sobotę", "niedzielę") and not names_a_place(slots.get("place")), (q, slots)
+    slots = _first("jaka pogoda jutro bo w sobotę jadę", "pl")[1]
+    assert slots["when"] == "jutro" and not names_a_place(slots.get("place")), slots
+
+
+@pytest.mark.parametrize(("q", "lang"), [
+    ("w sobotę jedziemy do babci", "pl"), ("w piątek w pracy był wypadek", "pl"),
+    ("w sobotę w Gdańsku jest koncert", "pl"), ("co robimy w sobotę", "pl"), ("czy w sobotę jest mecz", "pl"),
+    ("ile w sobotę będzie osób", "pl"), ("w niedzielę będziemy na dworze", "pl"),
+    ("co w sobotę robimy na dworze", "pl"), ("jak w sobotę będzie ciepło to pojedziemy", "pl"),
+    ("w listopadzie w sobotę byliśmy w Warszawie", "pl"), ("sobota", "pl"), ("w środę na zewnątrz stał rower", "pl"),
+    ("on Friday we met", "en"), ("see you in London on Friday", "en"), ("what are we doing on Saturday", "en"),
+    ("on Friday we take the train", "en"), ("is it Friday", "en"), ("Sunday", "en"),
+])
+def test_a_weekday_alone_is_no_weather_question(q, lang):
+    assert not _matches("weather_query", q, lang), q
+    assert not _matches("rain_forecast", q, lang), q
+
+
 # The words after the command reach the time parser whole (blazend-nlu, 2026-12-25).
 @pytest.mark.parametrize(("q", "lang", "intent", "text"), [
     ("przypomnij mi 31 grudnia o dziewiątej o lekach", "pl", "add_reminder", "31 grudnia o dziewiątej o lekach"),

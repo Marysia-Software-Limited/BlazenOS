@@ -33,5 +33,16 @@ turns:
     expect:
       assistant_says_contains: "Gdańsk: Jutro"
       assistant_language: pl
+
+  # 2026-12-27: dzień tygodnia. W sam wtorek odpowiedź brzmi „Szansa opadów dziś …”.
+  - user: "czy we wtorek będzie padać"
+    expect:
+      assistant_says_contains: "szansa opadów"
+      assistant_language: pl
+
+  - user: "czy w sobotę w Gdańsku będzie padać"
+    expect:
+      assistant_says_contains: "Gdańsk: "
+      assistant_language: pl
 postconditions:
   no_unit_restarts: true

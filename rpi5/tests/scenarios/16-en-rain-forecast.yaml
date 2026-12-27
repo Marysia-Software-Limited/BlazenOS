@@ -33,5 +33,16 @@ turns:
     expect:
       assistant_says_contains: "Tomorrow the chance of rain"
       assistant_language: en
+
+  # 2026-12-27: a weekday. On a Tuesday itself the answer is "Chance of rain today …".
+  - user: "will it rain on Tuesday"
+    expect:
+      assistant_says_contains: "chance of rain"
+      assistant_language: en
+
+  - user: "will it rain in Gdansk on Saturday"
+    expect:
+      assistant_says_contains: "Gdańsk: "
+      assistant_language: en
 postconditions:
   no_unit_restarts: true

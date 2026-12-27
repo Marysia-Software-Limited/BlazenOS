@@ -36,6 +36,17 @@ turns:
       assistant_says_contains: "London, tomorrow"
       assistant_language: en
 
+  # 2026-12-27: a weekday, with a city and without.
+  - user: "what's the weather on Friday"
+    expect:
+      assistant_says_contains: "Kraków"
+      assistant_language: en
+
+  - user: "weather in London on Sunday"
+    expect:
+      assistant_says_contains: "London"
+      assistant_language: en
+
   - user: "what's in the news"
     expect:
       assistant_language: en

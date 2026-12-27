@@ -969,6 +969,10 @@ Two explicit, user-initiated web lookups (Polish-first):
   {sky}, od X do Y°C."*; the request always covers the asked day, whatever
   `forecast_days` (a rain setting) says. No data for that day → *"Nie mam
   prognozy pogody na jutro."*, never today's numbers.
+  A **weekday** ("w piątek", "na sobotę" / "on Friday"), before or after the
+  place, gets the forecast of the next such day, named the way it was asked:
+  *"Kraków, w sobotę: szansa opadów N%, …"*; no data → *"Nie mam prognozy pogody
+  na sobotę."*. Today's own weekday is today, answered as today.
   Answered locally — never the chat model. (`blazend/assistant/weather.py`.)
 - **Rain forecast (`weather.yaml`, same file)** — a **dedicated** intent for
   "czy będzie padać?" / "kiedy?" / "czy wziąć parasol?" / "a jutro?" (and the
@@ -977,7 +981,8 @@ Two explicit, user-initiated web lookups (Polish-first):
   rain-first: *"Szansa opadów dziś N%. Najwięcej koło H:00. Jutro M%."*
   When the question names a city, the reply starts with the city it is for
   (*"Gdańsk: Jutro szansa opadów N%."*) — also when the city was not found and
-  the default place answered.
+  the default place answered. A weekday works as in the weather above:
+  *"W sobotę szansa opadów N%."*, on as many forecast days as it takes.
   `forecast_days` (default 2) covers today + tomorrow so "a jutro?" is
   answerable; `hourly_window_h` (default 8) is how far ahead the peak-hour is
   scanned; `rain_peak_threshold` (default 40 %) is the chance below which the

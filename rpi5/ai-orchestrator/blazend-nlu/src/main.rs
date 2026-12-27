@@ -823,6 +823,50 @@ intents:
                 "jutro",
                 None,
             ),
+            // A weekday, alone and with a city in either order.
+            (
+                "Czy w sobotę będzie padać?",
+                "pl",
+                "rain_forecast",
+                "sobotę",
+                None,
+            ),
+            (
+                "czy w sobotę w Gdańsku będzie padać",
+                "pl",
+                "rain_forecast",
+                "sobotę",
+                Some("Gdańsku"),
+            ),
+            (
+                "czy będzie padać w Gdańsku w niedzielę",
+                "pl",
+                "rain_forecast",
+                "niedzielę",
+                Some("Gdańsku"),
+            ),
+            (
+                "Jaka będzie pogoda w sobotę w Gdańsku?",
+                "pl",
+                "weather_query",
+                "sobotę",
+                Some("Gdańsku"),
+            ),
+            ("prognoza na środę", "pl", "weather_query", "środę", None),
+            (
+                "will it rain in Gdansk on Friday",
+                "en",
+                "rain_forecast",
+                "Friday",
+                Some("Gdansk"),
+            ),
+            (
+                "weather in London on Sunday",
+                "en",
+                "weather_query",
+                "Sunday",
+                Some("London"),
+            ),
         ] {
             let m = router.match_intent(text, language).expect(text);
             assert_eq!(m.name, name, "{text}");
