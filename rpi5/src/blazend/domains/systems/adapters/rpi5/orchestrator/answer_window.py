@@ -247,7 +247,9 @@ class AnswerWindow:
         if verdict.status == "error":
             await self._fail(turn)
             return
-        if verdict.status == "retry":
+        if verdict.status == "retry" and verdict.confirm:
+            turn.retries = 0  # she understood, and asks whether she did
+        elif verdict.status == "retry":
             turn.retries += 1
             if turn.retries > self._setting("max_retries"):
                 log.warning("owner answer %s: too many retries", turn.ref)

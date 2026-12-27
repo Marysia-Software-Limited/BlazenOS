@@ -199,6 +199,15 @@ def test_nas_default_indexes_documents_only(tmp_path: Path) -> None:
     assert sorted(p.name for _r, p in iter_files(nas)) == ["SKAN.PDF", "a.odt", "umowa.docx"]
 
 
+def test_a_confirmation_is_worded_as_llm_gate_ships_it() -> None:
+    """Said back to the owner, then heard by the microphone: llm-gate tests that
+    no piece of its sentences reads as a yes. Ours must be those sentences."""
+    ours = yaml.safe_load((CONFIGS / "phrases.yaml").read_text(encoding="utf-8"))
+    package = yaml.safe_load((PACKAGE_DEFAULTS / "phrases.yaml").read_text(encoding="utf-8"))
+    for key in ("proxy.confirm_value", "proxy.confirm_yes_no", "proxy.confirm_again"):
+        assert ours["messages"][key] == package["messages"][key], key
+
+
 def test_blazens_phrases_name_the_wake_word() -> None:
     from llm_gate import i18n
 

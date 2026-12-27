@@ -90,7 +90,7 @@ described above.
 |---|---|
 | the gate takes the answer (`ok`) | says the gate's sentence, closes |
 | `ok`, and the session goes on (`done: false`) | says the sentence, listens again |
-| `retry` ("say it again", or "<value> — tak?" before a date or a form is stored) | says the sentence, listens again; after `max_retries` in a row she gives up and says so |
+| `retry` ("say it again", or "<value>. Czy to się zgadza?" before a number, a date, a text or a form is stored — that turn has `confirm: true` and is not counted) | says the sentence, listens again; after `max_retries` in a row she gives up and says so |
 | `later`, `cancel`, `no_answer` | says the sentence, closes |
 | `not_answer` | closes; the utterance runs as an ordinary command and the question stays open |
 | the owner says only „stop", „przestań", „anuluj", „cicho"… / "stop", "cancel", "enough"… | closes and releases the session (`release(…, "stop")`), whatever was asked |

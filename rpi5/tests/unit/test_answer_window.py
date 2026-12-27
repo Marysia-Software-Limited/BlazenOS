@@ -227,6 +227,19 @@ async def test_endless_retries_stop_at_the_local_cap(site: Path, tmp_path: Path)
     assert room.spoken[-1] == "Nie mam potwierdzenia, że odpowiedź dotarła."
 
 
+async def test_saying_a_value_back_is_no_failed_try(site: Path, tmp_path: Path) -> None:
+    again = Verdict("retry", "Jeszcze raz.", done=False, item="q1.x")
+    back = Verdict("retry", "Siódma. Czy to się zgadza?", done=False, item="q1.y",
+                   confirm=True)
+    gate = FakeDialog(*[again] * 5, back, *[again] * 5, back, Verdict("ok", "Zapisane."))
+    room = Room(tmp_path, gate)
+    await room.ask()
+    for _ in range(13):
+        await room.hear("hm")
+    assert room.closed and gate.released == [] and room.spoken[-1] == "Zapisane."
+    assert gate.said[-2:] == ["q1.x", "q1.y"]  # the gate's own ids, passed back as they came
+
+
 @pytest.mark.parametrize("said", ["Później.", "Dżesika, później"])
 async def test_later_is_the_gates_word(site: Path, tmp_path: Path, said: str) -> None:
     gate = FakeDialog(Verdict("later", "Wrócę do tego."))
@@ -478,6 +491,10 @@ async def test_an_old_gate_opens_no_window_and_answers_as_today(
         old_gate: Any, tmp_path: Path) -> None:
     room = Room(tmp_path, LlmGateDialog(lambda: "pl"))
     q = old_gate.ask("Wdrożyć bramkę?")
+    for f in room.spool.glob("*.json"):  # the old gate wrote no `expects`
+        item = json.loads(f.read_text(encoding="utf-8"))
+        item.pop("expects", None)
+        f.write_text(json.dumps(item), encoding="utf-8")
     await room.poll()
     assert len(room.spoken) == 1 and room.closed  # no `expects` → the wake word, as before
     room.orch._awake_until = asyncio.get_running_loop().time() + 5

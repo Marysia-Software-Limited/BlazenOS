@@ -35,6 +35,7 @@ class Verdict:
     lang: str = ""
     done: bool = True
     item: str = ""  # what ``spoken`` is to be told once ``say`` was said
+    confirm: bool = False  # ``say`` says a value back and asks whether it is right
 
 
 @dataclass(frozen=True)
@@ -99,6 +100,7 @@ class LlmGateDialog:
             str(raw.get("lang") or ""),
             bool(raw.get("done", True)),
             str(raw.get("item") or ""),
+            raw.get("confirm") is True,
         )
 
     def _closed_answer(self, transcript: str, ref: str) -> Verdict:

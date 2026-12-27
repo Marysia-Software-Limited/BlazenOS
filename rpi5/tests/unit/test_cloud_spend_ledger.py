@@ -55,7 +55,8 @@ class Site:
         (self.root / "llm.yaml").write_text(json.dumps({"budget": {
             "monthly_usd": monthly, "headroom_usd": 50, "ledger": str(self.ledger)}}))
 
-    def _openai(self, url: str, _headers: Any, _body: Any) -> dict[str, Any]:
+    def _openai(self, url: str, _headers: Any, _body: Any,
+                _timeout: Any = None) -> dict[str, Any]:
         self.calls.append("openai")
         return RESEARCH if url.endswith("/responses") else CHAT
 

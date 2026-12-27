@@ -150,12 +150,19 @@ def test_a_question_tells_how_to_answer_jessica(node: Path) -> None:
 
 @pytest.mark.parametrize(("said", "expected"), [
     ("Tak.", "yes"), ("Dżesika, tak", "yes"), ("Dzesika tak", "yes"), ("Yes", "yes"),
-    ("Jessica, yes.", "yes"), ("Dziesika, nie", "no"), ("Nie", "no"), ("no", "no"),
+    ("Jessica, yes.", "yes"), ("Dziesika, nie", "no"), ("Nie", "no"),
+    ("no", None),  # alone it is "well" in Polish, the language of this test
     ("Później", n.LATER), ("not now", n.LATER),
     ("włącz radio", None), ("what time is it", None), ("", None),
 ])
 def test_spoken_yes_no_pl_and_en(said: str, expected: str | None) -> None:
     assert n.classify_answer(said, {"options": []}) == expected
+
+
+def test_a_bare_no_is_an_answer_in_english(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(n, "current_language", lambda: "en")
+    assert n.classify_answer("no", {"options": []}) == "no"
+    assert n.classify_answer("No.", {"options": []}) == "no"
 
 
 @pytest.mark.parametrize(("said", "expected"), [

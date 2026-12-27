@@ -939,6 +939,7 @@ reference are llm-gate's `llm_gate.owner` and
 |---|---|---|
 | `enabled` | `false` | Master switch. Off on the appliance; the owner's desktop sets `true`. Off = nothing is queued, the HTTP doors answer 404 and the MCP tools are not listed. |
 | `max_chars` | `300` | Longest spoken notice. |
+| `question_max_chars` | `400` | Longest question with its options, or value said back. Never cut: a longer question is refused at the door. |
 | `dedupe_s` | `600` | The same sentence within this time is dropped. |
 | `rate.max_per_hour` | `12` | Limit for low and normal notices. |
 | `quiet_hours.start` / `.end` | `22:00` / `08:00` | Low and normal notices are held, then read as one summary. |
@@ -946,8 +947,12 @@ reference are llm-gate's `llm_gate.owner` and
 | `questions.voice_answers` | `true` | Allow „Dżesika, tak / nie / opcja druga / później”. |
 | `questions.max_options` | `4` | Most options a question may carry. |
 | `questions.wake_words` | `["d[żz]esik", "dziesik", "jessic", "jessik", "jesik"]` (package default `[]`) | Regular expressions matched inside each word of a spoken answer; matching words are dropped, so „Dżesika, tak” counts as „tak”. Formerly hard-coded. |
+| `questions_keep_days` | `7` | A closed question is deleted after so many days. |
+| `cloud_max_per_day` | `50` | Calls of cloud levels a day, interpreter and answers together; `0` = none. |
+| `interpreter.enabled` / `.model` / `.timeout_s` / `.max_chars` / `.min_chars` / `.cloud` | `false` / `""` / `8` / `200` / `60` / `[]` | llm-gate rewrites a notice into a short spoken sentence in the current language. `model` is a local backend of `llm.yaml`; `cloud` lists further backends, tried in order for text marked `shareable` only. Questions, failures and high-priority notices are spoken as they came; on any fault the text is spoken as it came. Off by default. |
+| `answers.enabled` / `.model` / `.timeout_s` / `.window_s` / `.retries` / `.cloud` | `false` / `""` / `10` / `30` / `2` / `[]` | Spoken answers to questions with a form (number, date, time, text, fields). The built-in rules need no model; `model` reads what they do not understand, `cloud` only for questions marked `shareable`. A value is said back and stored only after a clear yes. Off by default. |
 | `voice_dialog.window_s` | `20` | How long Jessica listens without the wake word after a question that expects an answer; then it counts as silence. A capture under way is finished first. |
-| `voice_dialog.max_retries` | `6` | "Say it again" in a row before she gives up. The gate owns the real limit, and it also confirms a date or a form this way ("<value> — tak?"); this is only the safety net. |
+| `voice_dialog.max_retries` | `6` | "Say it again" in a row before she gives up. The gate owns the real limit; this is only the safety net. The turn that says a value back ("<value>. Czy to się zgadza?") is not counted. |
 | `voice_dialog.interpret_timeout_s` | `20` | How long the gate may take to read one answer. Passed on as `timeout_s`, which the gate keeps itself; Jessica gives up 5 s later as a safety net. |
 | `speak.spool_dir` | `''` = `<runtime>/announce` | Where notices are queued for the orchestrator to speak. |
 | `speak.language_file` | `''` = `<runtime>/language` | The current-language marker the orchestrator keeps. |
