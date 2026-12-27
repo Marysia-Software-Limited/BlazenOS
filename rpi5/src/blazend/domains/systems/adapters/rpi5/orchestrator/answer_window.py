@@ -200,7 +200,7 @@ class AnswerWindow:
         if is_later(text) and verdict.status in ("retry", "not_answer", "error"):
             # "później" always gets the owner out.
             self._close()
-            say = await self._call(self.dialog.release, turn.ref, "stop")
+            say = await self._call(self.dialog.release, turn.session or turn.ref, "stop")
             await self._say(say or Say(msg("proxy.answer_later", turn.lang)), turn.lang)
             return True
         if verdict.status == "not_answer":
@@ -271,7 +271,9 @@ class AnswerWindow:
         if verdict.say:
             await self._orch._wait_speech_done()
         # Even with nothing to say: the gate takes no answer before this call.
-        await self.spoken(verdict.item or turn.ref)
+        # Not after "stop" while she spoke: that conversation is released.
+        if self.turn is turn:
+            await self.spoken(verdict.item or turn.ref)
         await self.listen(turn)
 
     async def _stopped(self, turn: Turn) -> bool:

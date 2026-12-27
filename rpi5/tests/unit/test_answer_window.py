@@ -275,6 +275,29 @@ async def test_stop_while_she_is_still_asking(site: Path, tmp_path: Path) -> Non
     assert room.closed and not (tmp_path / "followup-capture-hot").exists()
 
 
+async def test_stop_while_she_asks_again_tells_the_gate_nothing_was_said(
+        site: Path, tmp_path: Path) -> None:
+    gate = FakeDialog(Verdict("retry", "Nie zrozumiałam, powtórz."),
+                      farewell=Say("Kończymy."))
+    room = Room(tmp_path, gate)
+    await room.ask()
+    said_before = list(gate.said)
+
+    async def stop_during_speech() -> None:
+        room.orch._wait_speech_done = _nothing  # type: ignore[method-assign]
+        room.orch._awake_until = asyncio.get_running_loop().time() + 5
+        await room.orch._on_envelope("nlu", Envelope(
+            topic="nlu.intent", source="blazend-nlu",
+            data={"transcript": "stop", "language": "pl",
+                  "intent": "stop_talking", "params": {}}))
+
+    room.orch._wait_speech_done = stop_during_speech  # type: ignore[method-assign]
+    await room.hear("yyy")  # awaits the task that asks again
+    assert gate.released == [("q1", "stop")] and room.closed
+    assert gate.said == said_before  # a released question opens no new window
+    assert room.spoken[-1] == "Kończymy."
+
+
 async def _nothing() -> None:
     return None
 
