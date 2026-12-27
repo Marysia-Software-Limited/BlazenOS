@@ -370,7 +370,10 @@ async def _capture_followup(
     result = await asyncio.to_thread(
         transcriber.transcribe, pcm, ring.sample_rate)  # type: ignore[attr-defined]
     text = result.text
-    if text and lexicon is not None:
+    # An answer to a program's question (2026-12-27) stays verbatim, like a
+    # dictation: the lexicon would bend free text towards commands and titles.
+    answering = (runtime_dir() / "answer-pending").exists()
+    if text and lexicon is not None and not answering:
         text, hits = lexicon.correct(text, fuzzy_ratio=lex_ratio)  # type: ignore[attr-defined]
         if hits:
             log.info("asr corrected (follow-up): %s", "; ".join(hits))

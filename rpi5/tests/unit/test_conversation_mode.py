@@ -607,3 +607,24 @@ def test_the_orchestrator_logs_a_miss_with_its_text():
     assert miss_text({"action": "not_understood", "payload": {"transcript": "zrób coś"}}) == "zrób coś"
     assert miss_text({"action": "not_understood", "payload": None}) == ""
     assert miss_text({"action": "not_understood"}) == ""
+
+
+def test_an_answer_to_a_program_stays_verbatim(tmp_path, monkeypatch):
+    """The lexicon bends commands towards the vocabulary; free text of an answer
+    (the ``answer-pending`` marker) must reach the gate as it was heard."""
+    class _Lexicon:
+        def correct(self, text, *, fuzzy_ratio):
+            return "włącz Trójkę", ["changed"]
+
+    monkeypatch.setenv("BLAZEN_RUNTIME_DIR", str(tmp_path))
+    heard = []
+    for answering in (False, True):
+        if answering:
+            (tmp_path / "answer-pending").touch()
+        pub = _FakePub()
+        asyncio.run(_capture_followup(
+            pub, _FakeRing(speech_s=2), _FakeTranscriber(), _Lexicon(), 0.78,
+            tmp_path / "clips", speech_rms=200.0, max_s=12.0, silence_s=1.2,
+            lead_in_s=5.0))
+        heard.append(pub.published[0].data["text"])
+    assert heard == ["włącz Trójkę", "a co z kotami perskimi?"]
