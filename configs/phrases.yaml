@@ -799,6 +799,9 @@ messages:
   proxy.answer_cli_only:
     pl: "Na to pytanie odpowiesz tylko przy komputerze."
     en: "That question can only be answered at the computer."
+  proxy.answer_failed:
+    pl: "Nie mam potwierdzenia, że odpowiedź dotarła."
+    en: "I have no confirmation that your answer got through."
   proxy.held_summary:
     pl: "Wiadomości z nocy od asystenta kodowania: {count}."
     en: "Overnight messages from the coding assistant: {count}."

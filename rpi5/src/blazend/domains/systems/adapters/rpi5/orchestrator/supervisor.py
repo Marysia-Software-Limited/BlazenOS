@@ -44,6 +44,9 @@ from blazend.events import Envelope, system_event
 from blazend.i18n import msg, table
 from blazend.ipc import Publisher, Subscriber, runtime_dir
 
+from .answer_window import AnswerWindow
+from .owner_dialog import LlmGateDialog
+
 log = logging.getLogger("blazend.domains.systems.adapters.rpi5.orchestrator")
 
 # How the orchestrator starts/stops blazend-audio-out for the half-duplex
@@ -594,6 +597,8 @@ class Orchestrator:
         self._volume_pct = self._volume_base
         self._ducked = False
         self._duck_task: asyncio.Task[None] | None = None
+        # The wake-less window after a spoken question of a program (2026-12-27).
+        self._answers = AnswerWindow(self, LlmGateDialog(lambda: self._lang))
 
     @staticmethod
     def _load_attention() -> tuple[bool, float, float]:
@@ -1032,6 +1037,8 @@ class Orchestrator:
         # Stale activity-listen (crash while a stream played) would leave the
         # VAD free-running over an idle room until the reconciler's first tick.
         self._activity_listen.unlink(missing_ok=True)
+        # A crash inside an answer window would leave the brain ignoring everything.
+        (self._runtime_dir / "answer-pending").unlink(missing_ok=True)
 
         # Own audio-out for half-duplex (keeps the Jabra mic un-ducked while idle).
         asyncio.create_task(self._speaker_manager())
@@ -1202,6 +1209,12 @@ class Orchestrator:
             # Audible state: from here Jessica is WORKING (capture → whisper →
             # route). Tick softly every few seconds until something answers.
             self._start_heartbeat()
+        # An open question of a program owns the next utterance (2026-12-27).
+        if env.topic in ("nlu.intent", "nlu.miss") and await self._answers.on_utterance(env):
+            patch["last_command"] = {
+                "intent": env.data.get("intent"), "result": "owner_answer"}
+            await self._state.update(patch)
+            return
         # The fast-path router answers promptly (or its playback IS the answer),
         # and a miss hands over to the brain — which re-arms the ticker via its
         # `thinking` cue only when it will actually engage. Either way this
@@ -1474,7 +1487,8 @@ class Orchestrator:
             # unrelated babble (= no confirmation → cancel). The brain is
             # gated by the confirm-pending marker, so no double reply.
             await self._resolve_confirmation(env)
-        if env.topic == "error" and env.data.get("code") == "asr.followup_empty":
+        if (env.topic == "error" and env.data.get("code") == "asr.followup_empty"
+                and not await self._answers.on_empty(env)):
             # Silence after the reply — the exchange is over. Close quietly:
             # nagging "Słucham?" after every answer would be noise.
             self._followup_until = 0.0
@@ -2261,7 +2275,7 @@ class Orchestrator:
         await self._wait_speech_done()
         self._open_memo_window()
 
-    async def _arm_followup(self, *, hot: bool = False) -> None:
+    async def _arm_followup(self, *, hot: bool = False, wait: bool = True) -> None:
         """Open the conversation follow-up window once the spoken reply has
         actually played out: soft chime ("I'm still listening"), then the
         followup-capture marker for the ASR. Blind-first: the chime is the
@@ -2270,9 +2284,11 @@ class Orchestrator:
         ``hot`` (2026-09-08): the LLM reply ends in a question / invitation —
         it AWAITS the user. Listen longer (the user is composing an answer)
         and tell the ASR to capture more sensitively (hot marker: lower
-        confidence floor, longer lead-in)."""
+        confidence floor, longer lead-in). ``wait=False``: the caller already
+        waited for the speech to end."""
         try:
-            await self._wait_speech_done()
+            if wait:
+                await self._wait_speech_done()
             if self._radio.playing:
                 return  # a stream took the speaker meanwhile — no follow-up
             if self._wake_chime_armed():
@@ -2314,6 +2330,7 @@ class Orchestrator:
     async def _process_announcements(self, spool: Path) -> None:
         """Speak and consume every queued announcement, oldest first."""
         await asyncio.to_thread(owner_notify.release_held)
+        await self._answers.tick(in_call=self._in_call())
         for f in sorted(spool.glob("*.json")):
             try:
                 req = json.loads(f.read_text(encoding="utf-8"))
@@ -2325,20 +2342,25 @@ class Orchestrator:
                 f.unlink(missing_ok=True)
                 continue
             priority = str(req.get("priority", "normal"))
-            in_call = (self._call_incoming is not None or (
-                self._call_task is not None and not self._call_task.done()))
-            if in_call or (priority == "low" and self._radio.playing):
+            if (self._in_call() or (priority == "low" and self._radio.playing)
+                    or self._answers.holds(req)):
                 # Never talk over a call; a low-priority notice (2026-12-23)
-                # waits for the radio or the audiobook instead of stopping it.
+                # waits for the radio or the audiobook instead of stopping it;
+                # an open answer window (2026-12-27) is not talked over either.
                 continue
             f.unlink(missing_ok=True)  # consume FIRST — a crash must not replay it
+            item_id = str(req.get("id") or f.name)
             if req.get("set_language"):
                 await self._set_language_request(str(req["set_language"]))
+                await self._answers.spoken(item_id)
                 continue
             text = str(req.get("text", "")).strip()[:_ANNOUNCE_MAX_CHARS]
             if not text:
+                await self._answers.spoken(item_id)  # nothing to say: the voice is free
                 continue
+            self._answers.interrupt()
             lang = str(req.get("lang", "") or self._lang or "pl")
+            turn = await self._answers.begin(req, lang)
             log.info("announce: speaking %d chars from %s", len(text), f.name)
             if self._radio.playing:
                 # Same bookkeeping as a user stop, so the book watcher doesn't
@@ -2360,9 +2382,19 @@ class Orchestrator:
                     await self._set_volume(vol)
                 await self._speak(text, lang)
                 await self._wait_speech_done()
+            except Exception:
+                self._answers.drop(turn)
+                raise
             finally:
                 if vol is not None:
                     await self._set_volume(prev)
+                await self._answers.spoken(item_id)
+            if turn is not None:
+                await self._answers.listen(turn)
+
+    def _in_call(self) -> bool:
+        return self._call_incoming is not None or (
+            self._call_task is not None and not self._call_task.done())
 
     async def _set_language_request(self, code: str) -> None:
         """``jessica lang en`` — the same switch as the voice command, spoken

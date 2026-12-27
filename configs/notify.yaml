@@ -21,6 +21,10 @@ questions:
   # The wake word, dropped from a spoken answer (regular expressions matched
   # inside each word): Dżesika and how whisper writes it.
   wake_words: ["d[żz]esik", "dziesik", "jessic", "jessik", "jesik"]
+voice_dialog:             # after a question that expects an answer: no wake word needed
+  window_s: 20            # how long she keeps listening before it counts as silence
+  max_retries: 3          # "say it again" in a row; the gate counts too, this is the net
+  interpret_timeout_s: 20 # the longest wait for the gate to read one answer
 speak:
   spool_dir: ""           # '' = <runtime>/announce, watched by the orchestrator
   language_file: ""       # '' = <runtime>/language, kept by the orchestrator
