@@ -81,3 +81,40 @@ async def test_asr_final_routes_through_brain(tmp_path):
         stop.set()
         await asyncio.wait_for(server, timeout=3.0)
         await nlu.close()
+
+
+@pytest.mark.asyncio
+async def test_an_answer_window_owns_the_turn_until_it_is_handed_back(tmp_path):
+    """While ``answer-pending`` exists the brain leaves an nlu.miss alone; the
+    orchestrator hands back on its own socket what was not an answer, and the
+    NLU subscription survives that."""
+    rt = tmp_path
+    engine = Assistant(memory=MemoryStore(tmp_path / "mem.json"),
+                       gemini=GeminiClient(api_key=""), always_awake=True)
+    nlu, orch = Publisher(rt / "nlu.sock"), Publisher(rt / "orchestrator.sock")
+    await nlu.bind()
+    await orch.bind()
+
+    def miss(source: str, text: str) -> Envelope:
+        return Envelope(topic="nlu.miss", source=source,
+                        data={"language": "pl", "transcript": text})
+
+    stop = asyncio.Event()
+    server = asyncio.create_task(serve(engine, runtime_dir_=rt, stop=stop))
+    try:
+        brain_sub = await _connect(rt / "brain.sock")
+        await asyncio.sleep(0.5)
+        (rt / "answer-pending").touch()
+        await nlu.publish(miss("blazend-nlu", "zapamiętaj że kod to 1111"))
+        with pytest.raises(TimeoutError):
+            await _next_reply(brain_sub, timeout=0.5)
+        await orch.publish(miss("blazend-orchestrator", "zapamiętaj że kod to 2222"))
+        assert "2222" in (await _next_reply(brain_sub)).data["text"]
+        (rt / "answer-pending").unlink()
+        await nlu.publish(miss("blazend-nlu", "zapamiętaj że kod to 3333"))
+        assert "3333" in (await _next_reply(brain_sub)).data["text"]
+    finally:
+        stop.set()
+        await asyncio.wait_for(server, timeout=3.0)
+        await nlu.close()
+        await orch.close()

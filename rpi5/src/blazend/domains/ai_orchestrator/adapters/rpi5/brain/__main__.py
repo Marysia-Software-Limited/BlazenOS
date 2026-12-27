@@ -103,6 +103,25 @@ async def _watch_wake(engine: Assistant, rt: Path, stop: asyncio.Event) -> None:
         await sub.close()
 
 
+async def _watch_handed_back(
+    engine: Assistant, rt: Path, stop: asyncio.Event, handed: asyncio.Queue[Envelope]
+) -> None:
+    """``nlu.miss`` on the ORCHESTRATOR's socket: an utterance caught in the
+    answer window of a program's question that turned out not to be an answer
+    (2026-12-27). It runs like any other; the window had no wake word, so it
+    counts as one."""
+    while not stop.is_set():
+        sub = await _connect_sock(rt / "orchestrator.sock")
+        while not stop.is_set():
+            env = await sub.next()
+            if env is None:  # orchestrator restarted — reconnect
+                break
+            if env.topic == "nlu.miss":
+                engine.notify_wake(datetime.now())
+                handed.put_nowait(env)
+        await sub.close()
+
+
 async def _reminder_ticker(engine: Assistant, pub: Publisher, stop: asyncio.Event) -> None:
     while not stop.is_set():
         for reply in engine.due_reminders(datetime.now()):
@@ -127,26 +146,41 @@ async def serve(
 
     ticker = asyncio.create_task(_reminder_ticker(engine, pub, stop))
     wake_watch = asyncio.create_task(_watch_wake(engine, rt, stop))
+    handed: asyncio.Queue[Envelope] = asyncio.Queue()
+    handed_watch = asyncio.create_task(_watch_handed_back(engine, rt, stop, handed))
     try:
         speaker_enforce = bool(load("speaker-id").get("enforce", False))
     except Exception:  # noqa: BLE001 — unreadable config = trust every voice
         speaker_enforce = False
     sub = await _connect_nlu(rt)
     log.info("brain subscribed to nlu.miss")
+    next_task: asyncio.Future[Envelope | None] | None = None
     try:
         while not stop.is_set():
             # Race the next ASR frame against a stop signal so shutdown is
             # prompt even while we're blocked waiting for the next utterance.
-            next_task = asyncio.ensure_future(sub.next())
+            # `next_task` outlives a handed-back utterance: cancelling it could
+            # lose a frame that is half read.
+            if next_task is None:
+                next_task = asyncio.ensure_future(sub.next())
+            handed_task = asyncio.ensure_future(handed.get())
             stop_task = asyncio.ensure_future(stop.wait())
-            done, pending = await asyncio.wait(
-                {next_task, stop_task}, return_when=asyncio.FIRST_COMPLETED
-            )
-            for t in pending:
-                t.cancel()
+            waiting: set[asyncio.Future[Any]] = {next_task, handed_task, stop_task}
+            done, _pending = await asyncio.wait(
+                waiting, return_when=asyncio.FIRST_COMPLETED)
+            stop_task.cancel()
             if stop.is_set():
+                handed_task.cancel()
+                next_task.cancel()
                 break
-            env = next_task.result()
+            env: Envelope | None
+            handed_back = handed_task in done
+            if handed_back:
+                env = handed_task.result()
+            else:
+                handed_task.cancel()
+                env = next_task.result()
+                next_task = None
             if env is None:
                 # NLU restarted (its socket rebound) → this subscription hit
                 # EOF. RECONNECT instead of exiting: a clean exit here left
@@ -165,6 +199,11 @@ async def serve(
                 if (rt / "confirm-pending").exists():
                     log.info("confirm pending — leaving %r to the orchestrator",
                              text[:40])
+                    continue
+                # A program's question is open (2026-12-27): the utterance is
+                # its answer. The orchestrator hands it back when it is not.
+                if (rt / "answer-pending").exists() and not handed_back:
+                    log.info("answer window open — leaving the turn to the orchestrator")
                     continue
                 # An incoming call is ringing: whatever was said is an answer
                 # attempt ("Halo, czy mnie słyszysz?") — the orchestrator
@@ -226,6 +265,7 @@ async def serve(
         stop.set()
         ticker.cancel()
         wake_watch.cancel()
+        handed_watch.cancel()
         await sub.close()
         await pub.close()
 
