@@ -233,6 +233,10 @@ bypass the pipeline with raw `aplay`; this is the sanctioned path. It is an
 operator/remote surface — the voice-first UX (wake, discovery, recovery) is
 unaffected.
 
+A program's question (`"expects": "answer"`) additionally opens a wake-less
+answer window: the next utterance goes to llm-gate instead of the intent router.
+See [`23-OWNER-NOTICES.md`](23-OWNER-NOTICES.md) §3.1.
+
 ## Intercom — calls between Jessica nodes (`scripts/call.py`)
 
 Full-duplex voice between two nodes (e.g. paul ↔ jessica-ts), MVP 2026-09-22.

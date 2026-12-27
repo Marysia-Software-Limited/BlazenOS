@@ -946,6 +946,9 @@ reference are llm-gate's `llm_gate.owner` and
 | `questions.voice_answers` | `true` | Allow „Dżesika, tak / nie / opcja druga / później”. |
 | `questions.max_options` | `4` | Most options a question may carry. |
 | `questions.wake_words` | `["d[żz]esik", "dziesik", "jessic", "jessik", "jesik"]` (package default `[]`) | Regular expressions matched inside each word of a spoken answer; matching words are dropped, so „Dżesika, tak” counts as „tak”. Formerly hard-coded. |
+| `voice_dialog.window_s` | `20` | How long Jessica listens without the wake word after a question that expects an answer; then it counts as silence. A capture under way is finished first. |
+| `voice_dialog.max_retries` | `3` | "Say it again" in a row before she gives up. The gate counts too; this is the safety net. |
+| `voice_dialog.interpret_timeout_s` | `20` | The longest wait for the gate to read one answer (passed on as `timeout_s`). |
 | `speak.spool_dir` | `''` = `<runtime>/announce` | Where notices are queued for the orchestrator to speak. |
 | `speak.language_file` | `''` = `<runtime>/language` | The current-language marker the orchestrator keeps. |
 

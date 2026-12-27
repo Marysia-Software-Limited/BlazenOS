@@ -1,0 +1,25 @@
+id: 25-pl-spoken-answer
+language: pl
+description: >
+  Swobodna odpowiedź na pytanie programu (2026-12-27): po pytaniu Jessica słucha
+  bez słowa wybudzającego, a całe zdanie jest odpowiedzią, także gdy brzmi jak
+  komenda. To samo zdanie poza oknem odpowiedzi, po słowie wybudzającym, jest
+  komendą.
+tags: [proxy, notify, answer, pl]
+preconditions:
+  notify.enabled: true
+turns:
+  - inject: owner_question
+    params: {text: "Co mam zrobić o siódmej?", form: text}
+    expect:
+      assistant_says_contains: "Co mam zrobić o siódmej?"
+  - user: "włącz radio"
+    expect:
+      state: {last_command.result: owner_answer}
+      assistant_says_contains: "Zapisałam"
+      radio_playing: false
+  - user: "dżesika, włącz radio"
+    expect:
+      radio_playing: true
+postconditions:
+  no_unit_restarts: true

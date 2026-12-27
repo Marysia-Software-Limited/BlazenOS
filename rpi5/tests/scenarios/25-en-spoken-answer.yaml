@@ -1,0 +1,25 @@
+id: 25-en-spoken-answer
+language: en
+description: >
+  A free answer to a program's question (2026-12-27): after the question Jessica
+  listens without the wake word, and the whole sentence is the answer, even when
+  it sounds like a command. Outside the answer window, after the wake word, the
+  same sentence is a command.
+tags: [proxy, notify, answer, en]
+preconditions:
+  notify.enabled: true
+turns:
+  - inject: owner_question
+    params: {text: "What should I do at seven?", form: text}
+    expect:
+      assistant_says_contains: "What should I do at seven?"
+  - user: "play the radio"
+    expect:
+      state: {last_command.result: owner_answer}
+      assistant_says_contains: "Noted"
+      radio_playing: false
+  - user: "jessica, play the radio"
+    expect:
+      radio_playing: true
+postconditions:
+  no_unit_restarts: true
