@@ -1,0 +1,21 @@
+# /etc/blazen/textdoor.yaml
+#
+# Text-command door (blazend-textdoor, 2026-12-27): a typed sentence sent over
+# the network runs like a spoken command, e.g. from a Siri Shortcut on the
+# owner's Mac. The answer goes back to the sender and is spoken at home.
+# See docs/04-VOICE-PIPELINE.md, "Typed commands". Off on the appliance; the
+# owner's desktop turns it on in its site config.
+#
+# Whoever holds the token can do everything the voice can: only the owner's full
+# gateway token (BLAZEN_GATEWAY_TOKEN in secrets.env) opens the door. Without
+# it the unit does not start.
+
+version: 1
+enabled: false
+listen: [127.0.0.1]                 # addresses to bind; one that can't be bound is skipped
+port: 18110
+allow_from: [127.0.0.0/8, "::1"]    # who may connect at all; empty = nobody
+max_chars: 500                      # a longer sentence is refused, not cut
+timeout_s: 45                       # how long the sender waits, a busy Jessica included
+rate:
+  max_per_minute: 20                # commands from all senders together

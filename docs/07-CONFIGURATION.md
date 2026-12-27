@@ -957,6 +957,28 @@ reference are llm-gate's `llm_gate.owner` and
 | `speak.spool_dir` | `''` = `<runtime>/announce` | Where notices are queued for the orchestrator to speak. |
 | `speak.language_file` | `''` = `<runtime>/language` | The current-language marker the orchestrator keeps. |
 
+### Typed commands (`textdoor.yaml`, 2026-12-27)
+
+`blazend-textdoor`: a typed sentence over HTTP runs like a spoken command
+([`04-VOICE-PIPELINE.md`](04-VOICE-PIPELINE.md), "Typed commands"). The unit is
+installed but not enabled.
+
+| Key | Default | Meaning |
+|---|---|---|
+| `enabled` | `false` | Master switch, read at start by the door and by the orchestrator. |
+| `listen` | `[127.0.0.1]` | Addresses to bind; one that can't be bound is skipped. |
+| `port` | `18110` | TCP port. |
+| `allow_from` | `[127.0.0.0/8, "::1"]` | Addresses and networks that may connect, checked before the token. Empty = nobody. A malformed entry stops the unit. |
+| `max_chars` | `500` | A longer sentence is refused, not cut. |
+| `timeout_s` | `45` | How long the sender waits for the answer, waiting for a busy Jessica included. Apple's Shortcuts give up after about 60 s. |
+| `rate.max_per_minute` | `20` | Commands from all senders together. |
+
+The token is `BLAZEN_GATEWAY_TOKEN` in `secrets.env`, the owner's full gateway
+token. Without it the unit does not start. `BLAZEN_GATEWAY_TOKEN_SHAREABLE` is
+refused with 403; `_PREVIOUS` and the tokens of llm-gate's named clients with 401.
+`BLAZEN_NLU_BIN` tells the orchestrator where `blazend-nlu` is (default
+`/usr/lib/blazen/bin/blazend-nlu`; the installer sets it).
+
 **Bilingual site** (`system.yaml`, site override only): with
 `languages.enabled: [pl, en]` the orchestrator keeps `<runtime>/language`
 (`pl` or `en`) and speech recognition listens in that language instead of

@@ -39,7 +39,7 @@ from blazend.ipc import Publisher, Subscriber, runtime_dir
 log = logging.getLogger("blazend.domains.ai_orchestrator.adapters.rpi5.brain")
 
 
-def _reply_envelope(reply: Reply) -> Envelope:
+def _reply_envelope(reply: Reply, request_id: str = "") -> Envelope:
     from blazend.domains.ai_orchestrator.adapters.rpi5.assistant.engine import (
         llm_awaits_reply,
     )
@@ -61,6 +61,8 @@ def _reply_envelope(reply: Reply) -> Envelope:
             # follow-up window when it does.
             "awaits_reply": (reply.action == "chat"
                              and llm_awaits_reply(reply.text)),
+            # Whose answer this is: a typed command's (text door, 2026-12-27).
+            **({"request_id": request_id} if request_id else {}),
         },
     )
 
@@ -247,7 +249,8 @@ async def serve(
                         "transcript": text,
                         "route": reply.data.get("route", ""),
                     }
-                    for k in ("confidence", "speaker_sim", "speaker_owner"):
+                    for k in ("confidence", "speaker_sim", "speaker_owner",
+                              "request_id"):
                         if env.data.get(k) is not None:
                             data[k] = env.data[k]
                     log.info("intent by %s: %s %s", data["route"], data["intent"],
@@ -255,10 +258,11 @@ async def serve(
                     await pub.publish(Envelope(topic="nlu.intent",
                                                source="blazend-brain", data=data))
                     continue
-                if reply.text or reply.action in ("not_understood",
-                                                  "negative_reaction"):
+                request_id = str(env.data.get("request_id") or "")
+                if reply.text or request_id or reply.action in (
+                        "not_understood", "negative_reaction"):
                     log.info("reply (%s/%s): %s", reply.language, reply.action, reply.text)
-                    await pub.publish(_reply_envelope(reply))
+                    await pub.publish(_reply_envelope(reply, request_id))
                     if reply.text and reply.action != "asleep":
                         log_conversation(text, reply, env.data)
     finally:

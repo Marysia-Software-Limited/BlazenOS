@@ -802,6 +802,28 @@ messages:
   proxy.answer_failed:
     pl: "Nie mam potwierdzenia, że odpowiedź dotarła."
     en: "I have no confirmation that your answer got through."
+  # Typed commands (blazend-textdoor): what the sender reads or hears back.
+  text_door.done:
+    pl: "Zrobione."
+    en: "Done."
+  text_door.nothing_done:
+    pl: "Nie było tu nic do zrobienia."
+    en: "There was nothing for me to do."
+  text_door.confirm_at_home:
+    pl: "Czekam na potwierdzenie w domu."
+    en: "Waiting for confirmation at home."
+  text_door.answer_at_home:
+    pl: "Na moje pytania odpowiada się głosem w domu."
+    en: "My questions are answered by voice at home."
+  text_door.not_now:
+    pl: "Nie mogę teraz tego zrobić. Spróbuj ponownie za chwilę."
+    en: "I can't do that right now. Please try again in a moment."
+  text_door.still_working:
+    pl: "Jeszcze nad tym pracuję. Odpowiem w domu."
+    en: "I'm still working on it. I'll answer at home."
+  text_door.failed:
+    pl: "Nie udało mi się wykonać tego polecenia."
+    en: "I couldn't carry out that command."
   # Answer forms of llm-gate (docs/23-OWNER-NOTICES.md §3.1): what an answer must be,
   # and the sentence that says a value back. A confirmation carries no yes word.
   proxy.need_number:

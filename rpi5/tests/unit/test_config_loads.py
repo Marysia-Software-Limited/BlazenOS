@@ -15,6 +15,8 @@ EXPECTED = {
     "tts.yaml":         ["version", "active_voice", "voices"],
     "llm.yaml":         ["version", "active_engine", "active_model", "models", "cpu", "hailo"],
     "wake-word.yaml":   ["version", "active", "models"],
+    "textdoor.yaml":    ["version", "enabled", "listen", "port", "allow_from",
+                         "max_chars", "timeout_s", "rate"],
     "voice-policy.yaml":["version", "allow_voice_mutation", "deny_voice_mutation"],
     "intents/system.yaml": ["version", "intents"],
     "vm/qemu-raspi.yaml":  ["version", "machine", "audio_backend"],

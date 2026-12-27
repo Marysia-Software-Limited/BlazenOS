@@ -149,6 +149,11 @@ class IntentDispatcher:
         pinned = self._settings.get("languages.pinned")
         return None if pinned is None else str(pinned)
 
+    @property
+    def awaits_confirmation(self) -> bool:
+        """A change waits for its spoken "potwierdzam"."""
+        return self._pending is not None
+
     def _effective_lang(self, detected: str) -> str:
         """Pinned language wins over the per-utterance detected one — but the
         result is CLAMPED to `languages.enabled`: on the Polish-only runtime

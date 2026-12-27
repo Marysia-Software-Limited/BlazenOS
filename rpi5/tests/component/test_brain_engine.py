@@ -110,9 +110,16 @@ async def test_an_answer_window_owns_the_turn_until_it_is_handed_back(tmp_path):
             await _next_reply(brain_sub, timeout=0.5)
         await orch.publish(miss("blazend-orchestrator", "zapamiętaj że kod to 2222"))
         assert "2222" in (await _next_reply(brain_sub)).data["text"]
+        # A typed sentence takes the same way, and its reply says whose it is.
+        typed = miss("blazend-orchestrator", "zapamiętaj że kod to 4444")
+        typed.data["request_id"] = "text-1"
+        await orch.publish(typed)
+        reply = await _next_reply(brain_sub)
+        assert "4444" in reply.data["text"] and reply.data["request_id"] == "text-1"
         (rt / "answer-pending").unlink()
         await nlu.publish(miss("blazend-nlu", "zapamiętaj że kod to 3333"))
-        assert "3333" in (await _next_reply(brain_sub)).data["text"]
+        reply = await _next_reply(brain_sub)
+        assert "3333" in reply.data["text"] and "request_id" not in reply.data
     finally:
         stop.set()
         await asyncio.wait_for(server, timeout=3.0)

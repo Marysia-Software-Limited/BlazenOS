@@ -46,6 +46,7 @@ from blazend.ipc import Publisher, Subscriber, runtime_dir
 
 from .answer_window import AnswerWindow
 from .owner_dialog import LlmGateDialog
+from .text_commands import TextCommands, note_spoken
 
 log = logging.getLogger("blazend.domains.systems.adapters.rpi5.orchestrator")
 
@@ -308,6 +309,10 @@ _FOLLOWUP_TIMEOUT_S = 25.0
 # When the LLM reply explicitly AWAITS an answer (question / invitation), the
 # user is composing one — keep the window open noticeably longer (2026-09-08).
 _FOLLOWUP_HOT_TIMEOUT_S = 40.0
+
+# Intents the orchestrator answers itself, asynchronously (see _run_command).
+_OWN_INTENTS = frozenset({"music_now_playing", "music_shuffle", "voice_memo_record",
+                          "voice_learn", "call_peer"})
 
 DEFAULT_PEERS: tuple[str, ...] = (
     "audio-in",
@@ -599,6 +604,8 @@ class Orchestrator:
         self._duck_task: asyncio.Task[None] | None = None
         # The wake-less window after a spoken question of a program (2026-12-27).
         self._answers = AnswerWindow(self, LlmGateDialog(lambda: self._lang))
+        # Commands typed on another machine of the owner's (2026-12-27).
+        self._typed = TextCommands(self)
 
     @staticmethod
     def _load_attention() -> tuple[bool, float, float]:
@@ -1046,6 +1053,7 @@ class Orchestrator:
         asyncio.create_task(self._ambient_monitor())  # secondary-mic room sensor
         asyncio.create_task(self._announce_channel())  # operator announcement spool
         asyncio.create_task(self._call_channel())  # intercom ring spool + answer window
+        asyncio.create_task(self._typed.channel())  # typed commands (blazend-textdoor)
 
         # Connect to every peer (idempotent; missing peers are retried lazily).
         for name in self._peers:
@@ -1209,6 +1217,9 @@ class Orchestrator:
             # Audible state: from here Jessica is WORKING (capture → whisper →
             # route). Tick softly every few seconds until something answers.
             self._start_heartbeat()
+        if self._typed.takes(env):  # the brain's answer to a typed sentence
+            await self._state.update(patch)
+            return
         # An open question of a program owns the next utterance (2026-12-27).
         if env.topic in ("nlu.intent", "nlu.miss") and await self._answers.on_utterance(env):
             patch["last_command"] = {
@@ -1286,110 +1297,16 @@ class Orchestrator:
                 # acknowledge in state, but stay silent.
                 log.info("asleep — ignoring %s", env.data.get("intent"))
                 patch["awake"] = False
-            elif str(env.data.get("intent", "")) in (
-                    "music_now_playing", "music_shuffle", "voice_memo_record",
-                    "voice_learn", "call_peer"):
-                # Intents the orchestrator answers ITSELF, asynchronously — they
-                # pause/resume the exclusive player or open a capture window,
-                # which a sync dispatcher reply cannot do. Conversation stays open.
-                self._awake_until = asyncio.get_running_loop().time() + self._wake_window_s
-                lang = str(env.data.get("language", "") or "pl")
-                intent_name = str(env.data.get("intent"))
-                if intent_name == "music_now_playing":
-                    await self._answer_now_playing(lang)
-                elif intent_name == "music_shuffle":
-                    await self._shuffle_queue(lang)
-                elif intent_name == "voice_learn":
-                    await self._start_voice_training(lang)
-                elif intent_name == "call_peer":
-                    # Intercom (2026-09-22): ring the named peer node; the
-                    # whole ring→answer→legs flow runs as its own task.
-                    if self._call_task is not None and not self._call_task.done():
-                        await self._speak(self._cues["call_busy"])
-                    else:
-                        self._call_task = asyncio.create_task(self._place_call(
-                            str(env.data.get("transcript", "")), lang))
-                else:
-                    await self._start_memo_capture(lang)
+            elif (str(env.data.get("intent", "")) not in _OWN_INTENTS
+                    and await self._maybe_ask_confirmation(env)):
                 patch["last_command"] = {
-                    "intent": env.data.get("intent"), "result": env.data.get("intent")}
+                    "intent": env.data.get("intent"),
+                    "result": "confirm_pending",
+                }
+                await self._state.update(patch)
+                return
             else:
-                if await self._maybe_ask_confirmation(env):
-                    patch["last_command"] = {
-                        "intent": env.data.get("intent"),
-                        "result": "confirm_pending",
-                    }
-                    await self._state.update(patch)
-                    return
-                if str(env.data.get("intent", "")) in ("news_brief", "sport_brief"):
-                    # Live web research (GPT web_search) blocks for tens of
-                    # seconds. Narrate the wait (user request 2026-08-21):
-                    # announce the search up front, then a periodic "still
-                    # searching" — silence here reads as "no reaction". The
-                    # dispatch runs off-loop so wake events, state and the
-                    # half-duplex machinery stay alive meanwhile.
-                    if not self._radio.playing:
-                        await self._speak(self._cues["searching"])
-                    task = asyncio.ensure_future(
-                        asyncio.to_thread(self._dispatch_intent, env))
-                    for _ in range(8):  # research transport caps at 150 s
-                        try:
-                            reply = await asyncio.wait_for(
-                                asyncio.shield(task), timeout=25.0)
-                            break
-                        except TimeoutError:
-                            if not self._radio.playing:
-                                await self._speak(self._cues["still_searching"])
-                    else:
-                        reply = await task
-                else:
-                    reply = self._dispatch_intent(env)
-                # Every command that ran is a training example (2026-12-21):
-                # the nightly self-improve run grows the command index and the
-                # wake positives from these — the clip is the real utterance.
-                self._learn_event("executed", str(env.data.get("transcript", "")),
-                                  env.data)
-                # Acting on a command keeps the conversation open for follow-ups.
-                self._awake_until = asyncio.get_running_loop().time() + self._wake_window_s
-                if reply is not None:
-                    action = str(reply.data.get("action", ""))
-                    # A volume command already hit the mixer; while the player holds
-                    # the Jabra PCM, DON'T speak the confirmation — bringing audio-out
-                    # up would seize the device and kill the stream. The loudness
-                    # change is its own feedback. (Fixes "głośniej silences the book".)
-                    if reply.data.get("volume_only") and self._radio.playing:
-                        pass
-                    else:
-                        # Playback actions ARE the feedback (the stream/track starting
-                        # or stopping), so don't also speak the confirmation over the
-                        # Jabra it needs — a spoken reply brings audio-out UP and grabs
-                        # the single output PCM out from under the player (silent death).
-                        # Non-playback replies (volume, time, …) are spoken via TTS.
-                        if action not in ("radio_play", "radio_stop", "music_play", "music_stop"):
-                            text_len = len(str(reply.data.get("text", "")))
-                            # Long tool reply (book menu, news digest): its XTTS
-                            # render takes seconds — announce the wait first.
-                            if text_len >= _WORKING_CUE_MIN_CHARS:
-                                await self._speak_working_cue()
-                            # Warm audio-out (subscribe to tts.frame) BEFORE publishing,
-                            # or a cache-rendered confirmation races ahead of the speaker
-                            # and is lost (short reply vanishes / long one clips).
-                            await self._prepare_speaker(text_len)
-                            await self._publisher.publish(reply)
-                        # Execute the reply's action INLINE — a fast-path reply is never
-                        # received back as an incoming brain.reply, so play/stop the
-                        # stream (or raise audio-out for a spoken reply) here.
-                        await self._act_on_reply(reply.data)
-                        # Phase 5 (2026-12-21): after the first command of the
-                        # morning, say what was learned last night (once).
-                        self._maybe_morning_summary()
-                    patch["last_command"] = {
-                        "intent": env.data.get("intent"),
-                        "result": reply.data.get("action"),
-                    }
-                # Keep the language pin authoritative in state (scenario 09).
-                patch["languages"] = {"pinned": self._dispatcher.pinned_language()}
-                self._write_language_marker()
+                await self._run_command(env, patch)
         # Radio + spoken replies from the brain (LLM). The fast-path dispatcher
         # (nlu.intent, above) calls the SAME _act_on_reply, since its reply is
         # published to TTS but never loops back here as an incoming brain.reply.
@@ -1549,6 +1466,115 @@ class Orchestrator:
         await self._publisher.publish(
             system_event(source="blazend-orchestrator", kind="observed", detail=env.topic)
         )
+
+    async def _run_command(self, env: Envelope, patch: dict[str, Any], *,
+                           typed: bool = False) -> Envelope | None:
+        """Run a matched command and answer it aloud: the one path for spoken and
+        typed commands. Returns the dispatcher's reply; None when there was none or
+        the orchestrator answered by itself. ``typed`` (text door, 2026-12-27): no
+        recording and no wake word belong to it, so nothing is learnt from it and
+        no conversation stays open in the room."""
+        assert self._dispatcher is not None
+        reply: Envelope | None = None
+        if str(env.data.get("intent", "")) in _OWN_INTENTS:
+            # Intents the orchestrator answers ITSELF, asynchronously — they
+            # pause/resume the exclusive player or open a capture window,
+            # which a sync dispatcher reply cannot do. Conversation stays open.
+            if not typed:
+                self._awake_until = asyncio.get_running_loop().time() + self._wake_window_s
+            lang = str(env.data.get("language", "") or "pl")
+            intent_name = str(env.data.get("intent"))
+            if intent_name == "music_now_playing":
+                await self._answer_now_playing(lang)
+            elif intent_name == "music_shuffle":
+                await self._shuffle_queue(lang)
+            elif intent_name == "voice_learn":
+                await self._start_voice_training(lang)
+            elif intent_name == "call_peer":
+                # Intercom (2026-09-22): ring the named peer node; the
+                # whole ring→answer→legs flow runs as its own task.
+                if self._call_task is not None and not self._call_task.done():
+                    await self._speak(self._cues["call_busy"])
+                else:
+                    self._call_task = asyncio.create_task(self._place_call(
+                        str(env.data.get("transcript", "")), lang))
+            else:
+                await self._start_memo_capture(lang)
+            patch["last_command"] = {
+                "intent": env.data.get("intent"), "result": env.data.get("intent")}
+        else:
+            if str(env.data.get("intent", "")) in ("news_brief", "sport_brief"):
+                # Live web research (GPT web_search) blocks for tens of
+                # seconds. Narrate the wait (user request 2026-08-21):
+                # announce the search up front, then a periodic "still
+                # searching" — silence here reads as "no reaction". The
+                # dispatch runs off-loop so wake events, state and the
+                # half-duplex machinery stay alive meanwhile.
+                if not self._radio.playing:
+                    await self._speak(self._cues["searching"])
+                task = asyncio.ensure_future(
+                    asyncio.to_thread(self._dispatch_intent, env))
+                for _ in range(8):  # research transport caps at 150 s
+                    try:
+                        reply = await asyncio.wait_for(
+                            asyncio.shield(task), timeout=25.0)
+                        break
+                    except TimeoutError:
+                        if not self._radio.playing:
+                            await self._speak(self._cues["still_searching"])
+                else:
+                    reply = await task
+            else:
+                reply = self._dispatch_intent(env)
+            if not typed:
+                # Every command that ran is a training example (2026-12-21):
+                # the nightly self-improve run grows the command index and the
+                # wake positives from these — the clip is the real utterance.
+                self._learn_event("executed", str(env.data.get("transcript", "")),
+                                  env.data)
+                # Acting on a command keeps the conversation open for follow-ups.
+                self._awake_until = asyncio.get_running_loop().time() + self._wake_window_s
+            if reply is not None:
+                action = str(reply.data.get("action", ""))
+                # A volume command already hit the mixer; while the player holds
+                # the Jabra PCM, DON'T speak the confirmation — bringing audio-out
+                # up would seize the device and kill the stream. The loudness
+                # change is its own feedback. (Fixes "głośniej silences the book".)
+                if reply.data.get("volume_only") and self._radio.playing:
+                    pass
+                else:
+                    # Playback actions ARE the feedback (the stream/track starting
+                    # or stopping), so don't also speak the confirmation over the
+                    # Jabra it needs — a spoken reply brings audio-out UP and grabs
+                    # the single output PCM out from under the player (silent death).
+                    # Non-playback replies (volume, time, …) are spoken via TTS.
+                    if action not in ("radio_play", "radio_stop", "music_play", "music_stop"):
+                        text_len = len(str(reply.data.get("text", "")))
+                        # Long tool reply (book menu, news digest): its XTTS
+                        # render takes seconds — announce the wait first.
+                        if text_len >= _WORKING_CUE_MIN_CHARS:
+                            await self._speak_working_cue()
+                        # Warm audio-out (subscribe to tts.frame) BEFORE publishing,
+                        # or a cache-rendered confirmation races ahead of the speaker
+                        # and is lost (short reply vanishes / long one clips).
+                        await self._prepare_speaker(text_len)
+                        await self._publisher.publish(reply)
+                    # Execute the reply's action INLINE — a fast-path reply is never
+                    # received back as an incoming brain.reply, so play/stop the
+                    # stream (or raise audio-out for a spoken reply) here.
+                    await self._act_on_reply(reply.data)
+                    # Phase 5 (2026-12-21): after the first command of the
+                    # morning, say what was learned last night (once).
+                    if not typed:
+                        self._maybe_morning_summary()
+                patch["last_command"] = {
+                    "intent": env.data.get("intent"),
+                    "result": reply.data.get("action"),
+                }
+            # Keep the language pin authoritative in state (scenario 09).
+            patch["languages"] = {"pinned": self._dispatcher.pinned_language()}
+            self._write_language_marker()
+        return reply
 
     def _amixer(self, level: str) -> None:
         """Set the Jabra playback volume (level like '27%'). Best-effort.
@@ -2009,6 +2035,7 @@ class Orchestrator:
 
     async def _speak(self, text: str, lang: str = "pl") -> None:
         """Say something proactively (attention prompt / 'finished the book')."""
+        note_spoken(text)  # a typed command's answer also goes back to its sender
         await self._prepare_speaker(len(text))  # audio-out up + subscribed before the frame
         await self._publisher.publish(Envelope(
             topic="brain.reply", source="blazend-orchestrator",
