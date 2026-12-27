@@ -656,7 +656,9 @@ class Tools:
             text = named + msg("rain.day_after", lang, prob=o.day_after_max)
             return ToolResult(True, text, "rain",
                               {"when": "day_after", "place": o.place, "day_after": o.day_after_max})
-        if ahead == 1 and o.tomorrow_max is not None:
+        if ahead == 1:  # "jutro": the same — tomorrow's chance or nothing
+            if o.tomorrow_max is None:
+                return ToolResult(False, msg("rain.unavailable", lang), "error", {"reason": "rain_no_data"})
             text = named + msg("rain.tomorrow", lang, prob=o.tomorrow_max)
             return ToolResult(True, text, "rain",
                               {"when": "tomorrow", "place": o.place, "tomorrow": o.tomorrow_max})

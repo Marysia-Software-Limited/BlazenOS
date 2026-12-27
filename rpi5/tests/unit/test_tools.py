@@ -306,6 +306,12 @@ def test_rain_forecast_tomorrow_when_asked() -> None:
     assert res.text == "Jutro szansa opadów 40%."
 
 
+def test_rain_forecast_tomorrow_without_a_number_is_not_todays() -> None:
+    res = _tools(weather=_rain_weather(days_max=(76,))).rain_forecast(None, "jutro", "pl")
+    assert not res.ok and res.text == "Nie mam dostępu do prognozy opadów."
+    assert res.payload.get("reason") == "rain_no_data"
+
+
 def test_rain_forecast_the_day_after_tomorrow() -> None:
     res = _tools(weather=_rain_weather(days_max=(76, 40, 15))).rain_forecast(None, "pojutrze", "pl")
     assert res.ok and res.text == "Pojutrze szansa opadów 15%."

@@ -755,7 +755,10 @@ runs a package CLI with blazen's wiring. Generic key reference: llm-gate's
   `store` (`''` = `<state>/rag`), `embed: {category: embed, batch, night:
   "23-07"}`, `search: {top_k: 6, max_chars: 2400, min_cos: 0.45, w_vec, w_fts,
   k_rrf, pool_n, budget_ms: 400}` (`min_cos`/`w_vec`/`w_fts`/`top_k` are
-  re-tuned nightly into `<rag>/tuning.json`, within fixed bounds), `index:
+  re-tuned nightly into `<rag>/tuning.json`, within fixed bounds), `peers: []`
+  (other gateways to search too — `kind: gate` resources of `mesh.yaml`; empty =
+  none; they see only non-private questions and return shareable passages) with
+  `peer_search: {timeout_s: 2.0, max_hits: 3}`, `index:
   {chunk_chars, max_chunks_per_run}`, and `sources.<name>: {enabled, paths,
   private, refresh: hourly|nightly, include, exclude, max_kb, max_age_days,
   collect: system, units, report_dirs, private_dirs, format, owner_sim}`.
