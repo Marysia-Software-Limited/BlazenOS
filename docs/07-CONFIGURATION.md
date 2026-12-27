@@ -1216,7 +1216,9 @@ they are re-embedded lazily at startup.
 ## Voice-policy file
 
 `voice-policy.yaml` is the **single source of truth** for what the user
-can change by voice. Sample:
+can change by voice. `confirm_timeout_s` (default `60`): a change that waits for
+"potwierdzam" is forgotten after that long, so a late "potwierdzam" does nothing;
+"anuluj" or "stop" withdraws it at once. Sample:
 
 ```yaml
 version: 1

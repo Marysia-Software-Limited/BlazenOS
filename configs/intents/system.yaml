@@ -83,7 +83,7 @@ intents:
   - name: volume_up
     triggers:
       en:
-        - "(volume|louder) (up|higher)?"
+        - "\\b(volume|louder) (up|higher)\\b"
         - "louder"
       pl:
         - "g(ł|l)o(ś|s)niej"
@@ -101,7 +101,7 @@ intents:
   - name: volume_down
     triggers:
       en:
-        - "(volume|quieter) (down|lower)?"
+        - "\\b(volume|quieter) (down|lower)\\b"
         - "(quieter|softer)"
       pl:
         - "ciszej"

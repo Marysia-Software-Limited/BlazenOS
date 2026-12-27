@@ -10,7 +10,7 @@
 
 ## Triggers (EN — asset, wyłączony w runtime)
 
-- "volume up?"
+- "bvolume upb"
 - "louder"
 
 ## Parametry

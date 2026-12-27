@@ -167,6 +167,19 @@ def _first(text: str, lang: str) -> tuple[str, dict[str, str]]:
     return "", {}
 
 
+@pytest.mark.parametrize(("q", "intent", "slots"), [
+    ("set the volume to 40", "volume_set", {"value": "40"}),
+    ("set volume 25 percent", "volume_set", {"value": "25"}),
+    ("volume up", "volume_up", {}), ("turn the volume up", "volume_up", {}),
+    ("louder", "volume_up", {}), ("volume higher please", "volume_up", {}),
+    ("volume down", "volume_down", {}), ("quieter", "volume_down", {}),
+    ("volume lower", "volume_down", {}),
+])
+def test_english_volume_to_a_number_is_not_louder(
+        q: str, intent: str, slots: dict[str, str]) -> None:
+    assert _first(q, "en") == (intent, slots)
+
+
 @pytest.mark.parametrize(("q", "lang", "slots"), [
     ("jaka będzie pogoda jutro", "pl", {"when": "jutro"}),
     ("Jaka jutro pogoda?", "pl", {"when": "jutro"}),

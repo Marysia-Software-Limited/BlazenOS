@@ -2901,6 +2901,13 @@ class Orchestrator:
         if (intent_name in ("music_next", "music_prev") and self._book is not None
                 and self._book.get("kind") == "album"):
             return self._album_nav(1 if intent_name == "music_next" else -1)
+        # "anuluj" / "stop" while a reboot or another change waits for its
+        # "potwierdzam" withdraws that change: both words are stop_talking in the
+        # catalogue. A call or a stream keeps the word for itself (below).
+        if (intent_name == "stop_talking" and self._dispatcher.awaits_confirmation
+                and not self._radio.playing
+                and not (self._runtime_dir / "call-active").exists()):
+            intent_name = "cancel_change"
         result = self._dispatcher.dispatch(
             intent_name,
             env.data.get("params", {}),

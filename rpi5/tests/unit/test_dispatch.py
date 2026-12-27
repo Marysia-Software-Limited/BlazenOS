@@ -1,6 +1,8 @@
 """Tier 0 — intent dispatch + the voice-policy confirmation grammar (M5)."""
 from __future__ import annotations
 
+import types
+
 from blazend.domains.ai_orchestrator.adapters.rpi5.dispatch import IntentDispatcher, SettingsStore
 
 INTENTS = {"intents": [
@@ -80,6 +82,28 @@ def test_cancel_pending(tmp_path):
     d.dispatch("reboot", {}, "pl")
     assert d.dispatch("cancel_change", {}, "pl").action == "cancelled"
     assert d.dispatch("apply_change", {}, "pl").action == "noop"  # nothing pending
+
+
+def test_a_change_that_waited_too_long_is_forgotten(tmp_path):
+    d = _disp(tmp_path)
+    now = [1000.0]
+    d._clock = lambda: now[0]
+    d.dispatch("reboot", {}, "pl")
+    now[0] += 59
+    assert d.awaits_confirmation
+    now[0] += 2
+    assert not d.awaits_confirmation
+    late = d.dispatch("apply_change", {}, "pl")
+    assert late.action == "noop" and late.signal is None
+    # two confirmations: each gets its own minute
+    d.dispatch("factory_reset", {}, "pl")
+    now[0] += 50
+    assert d.dispatch("apply_change", {}, "pl").action == "pending"
+    now[0] += 50
+    assert d.dispatch("apply_change", {}, "pl").action == "confirmed"
+    d.dispatch("reboot", {}, "pl")
+    now[0] += 61
+    assert d.dispatch("cancel_change", {}, "pl").action == "noop"
 
 
 def test_denied_and_allowed_values(tmp_path):
@@ -173,6 +197,32 @@ def test_orchestrator_dispatches_nlu_intent(tmp_path):
                  data={"intent": "unknown_intent", "language": "pl", "params": {}})
     )
     assert none is None
+
+
+def test_stop_withdraws_a_change_that_waits_for_its_confirmation(tmp_path):
+    from blazend.domains.systems.adapters.rpi5.orchestrator.supervisor import Orchestrator
+    from blazend.events import Envelope
+
+    def say(intent: str) -> Envelope:
+        return Envelope(topic="nlu.intent", source="blazend-nlu",
+                        data={"intent": intent, "language": "pl", "params": {}})
+
+    disp = _disp(tmp_path)
+    orch = Orchestrator(runtime_dir_=tmp_path, dispatcher=disp)
+    orch._dispatch_intent(say("reboot"))
+    assert disp.awaits_confirmation
+    reply = orch._dispatch_intent(say("stop_talking"))  # "anuluj", "stop"
+    assert reply is not None and reply.data["action"] == "command.cancelled"
+    assert not disp.awaits_confirmation
+    assert orch._dispatch_intent(say("apply_change")).data["action"] == "command.noop"
+    # with nothing waiting, stop is the plain interrupt it was
+    plain = orch._dispatch_intent(say("stop_talking"))
+    assert plain is None or plain.data.get("action") != "command.cancelled"
+    # a stream keeps the word: "stop" stops the radio, the change still waits
+    orch._dispatch_intent(say("reboot"))
+    orch._radio = types.SimpleNamespace(playing=True)  # type: ignore[assignment]
+    assert orch._dispatch_intent(say("stop_talking")).data["action"] == "music_stop"
+    assert disp.awaits_confirmation
 
 
 def test_polish_only_runtime_clamps_language(tmp_path):

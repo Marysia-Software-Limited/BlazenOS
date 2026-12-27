@@ -5,6 +5,10 @@
 
 version: 1
 
+# A change that asks for "potwierdzam" (restart, shutdown, SSH, …) is forgotten
+# when no confirmation comes within this many seconds.
+confirm_timeout_s: 60
+
 allow_voice_mutation:
   audio.volume:
     confirm: never

@@ -16,6 +16,7 @@ from __future__ import annotations
 import fnmatch
 import json
 import os
+import time
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
@@ -109,6 +110,10 @@ class IntentDispatcher:
         self._deny = policy_cfg.get("deny_voice_mutation", [])
         self._settings = settings
         self._pending: dict[str, Any] | None = None
+        # A change that waits for "potwierdzam" is forgotten after this long: a
+        # "potwierdzam" hours later must not restart the machine.
+        self._confirm_timeout_s = float(policy_cfg.get("confirm_timeout_s", 60))
+        self._clock = time.monotonic
         allowed = self._allow.get("languages.pinned", {}).get("allowed_values", ["pl", "en"])
         self._supported = tuple(c for c in allowed if c)
         # Runtime language envelope (system.yaml languages.enabled — PL-only
@@ -152,7 +157,13 @@ class IntentDispatcher:
     @property
     def awaits_confirmation(self) -> bool:
         """A change waits for its spoken "potwierdzam"."""
-        return self._pending is not None
+        return self._live_pending() is not None
+
+    def _live_pending(self) -> dict[str, Any] | None:
+        """The waiting change, unless it has waited too long."""
+        if self._pending and self._clock() - self._pending["at"] > self._confirm_timeout_s:
+            self._pending = None
+        return self._pending
 
     def _effective_lang(self, detected: str) -> str:
         """Pinned language wins over the per-utterance detected one — but the
@@ -241,23 +252,26 @@ class IntentDispatcher:
         need = _CONFIRMS_NEEDED.get(pol.get("confirm", "never"), 0)
         if need == 0:
             return self._apply(key, value, lang)
-        self._pending = {"key": key, "value": value, "remaining": need, "language": lang}
+        self._pending = {"key": key, "value": value, "remaining": need, "language": lang,
+                         "at": self._clock()}
         loud = pol.get("confirm") in ("loud", "double_loud")
         prompt = msg("confirm.ask_loud" if loud else "confirm.ask", lang)
         return DispatchResult(prompt, lang, "pending", data={"key": key, "value": value, "remaining": need})
 
     def _confirm(self, lang: str) -> DispatchResult:
-        if not self._pending:
+        if not self._live_pending():
             return DispatchResult(msg("confirm.nothing", lang), lang, "noop")
+        assert self._pending is not None
         self._pending["remaining"] -= 1
         if self._pending["remaining"] > 0:
+            self._pending["at"] = self._clock()  # the second "potwierdzam" gets its own time
             return DispatchResult(msg("confirm.again", lang), lang, "pending")
         key, value, plang = self._pending["key"], self._pending["value"], self._pending["language"]
         self._pending = None
         return self._apply(key, value, plang, confirmed=True)
 
     def _cancel(self, lang: str) -> DispatchResult:
-        if not self._pending:
+        if not self._live_pending():
             return DispatchResult(msg("confirm.nothing_to_cancel", lang), lang, "noop")
         self._pending = None
         return DispatchResult(msg("confirm.cancelled", lang), lang, "cancelled")

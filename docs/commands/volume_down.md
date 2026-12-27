@@ -10,7 +10,7 @@
 
 ## Triggers (EN — asset, wyłączony w runtime)
 
-- "volume down?"
+- "bvolume downb"
 - "quieter"
 
 ## Parametry
