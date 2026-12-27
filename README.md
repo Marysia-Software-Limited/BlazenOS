@@ -6,6 +6,21 @@ No keyboard, no monitor. The user speaks; Jessica listens, thinks, answers, read
 
 The LLM runs on the Pi 5 CPU by default; an optional Raspberry Pi AI HAT+ (Hailo) accelerates it. The product is **bilingual PL + EN from M1** — Polish-first, English co-equal — and Jessica responds to **"hej Jessico" / "Jess" / "hey Jessica"**. SSH is on by default for administration (pubkey-only; no credential ships — you provision your own key).
 
+> **Jessica and llm-gate:** Jessica is the voice interface; on a household
+> hub the models behind her are served by
+> [llm-gate](https://github.com/berecik/llm-gate), a public project that was
+> split out of this one and is checked out here as the
+> [`domains/llm-gate`](domains/llm-gate/) submodule. The gate gives every
+> client one endpoint with model routing and failover, the knowledge base
+> (RAG), the Claude budget and owner notices, which Jessica speaks. The
+> nightly self-improve run uses it too: its health check, its budget line,
+> and `llm-gate code --ladder` for the night workshop. All of this is
+> optional and off on the appliance, which keeps a working on-device path:
+> wake word, ASR, voice commands, TTS and the nightly learning stay on the
+> device. See [`docs/22-KNOWLEDGE-RAG.md`](docs/22-KNOWLEDGE-RAG.md),
+> [`docs/23-OWNER-NOTICES.md`](docs/23-OWNER-NOTICES.md) and
+> [`docs/26-NIGHT-WORKSHOP.md`](docs/26-NIGHT-WORKSHOP.md).
+
 > **Monorepo mobile twins:** native iOS ([`ios/`](ios/), SwiftUI) and
 > Android ([`android/`](android/), Jetpack Compose) live alongside the
 > Pi 5 appliance in this repo. They share the Rust mobile core
