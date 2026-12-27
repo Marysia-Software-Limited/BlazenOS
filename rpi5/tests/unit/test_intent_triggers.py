@@ -644,12 +644,24 @@ def _first_groups(name: str, text: str, lang: str = "pl") -> dict[str, str | Non
     raise AssertionError(f"no {name} trigger matches {text!r}")
 
 
+def test_a_train_is_not_rain():
+    for q in ("the train in London was late", "training in Berlin tomorrow"):
+        assert not _matches("rain_forecast", q, "en"), q
+
+
+def test_falling_down_at_home_is_not_rain():
+    for q in ("w domu wczoraj padłem ze zmęczenia", "w pracy padam z nóg", "w Gdańsku padł rekord"):
+        assert not _matches("rain_forecast", q), q
+
+
 @pytest.mark.parametrize(("q", "lang", "place", "when"), [
     ("czy w Nowym Sączu będzie padać", "pl", "Nowym Sączu", None),
     ("czy w Gdańsku pada", "pl", "Gdańsku", None),
     ("czy w Gdańsku będzie dzisiaj padać", "pl", "Gdańsku", None),
     ("czy jutro w Gdańsku będzie padać", "pl", "Gdańsku", "jutro"),
     ("czy w Gdańsku będzie jutro padać", "pl", "Gdańsku", "jutro"),
+    ("czy w Gdańsku będzie padać jutro", "pl", "Gdańsku", "jutro"),
+    ("czy w Gdańsku będzie padało pojutrze", "pl", "Gdańsku", "pojutrze"),
     ("czy w Zielonej Górze pojutrze będzie padać", "pl", "Zielonej Górze", "pojutrze"),
     ("czy będzie padać w Gdańsku jutro", "pl", "Gdańsku", "jutro"),
     ("czy będzie padać jutro w Gdańsku", "pl", "Gdańsku", "jutro"),
