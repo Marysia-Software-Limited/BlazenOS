@@ -1,0 +1,29 @@
+# Typed commands over HTTP (2026-12-27): docs/04-VOICE-PIPELINE.md "Typed commands".
+# NOT enabled by install.sh. Only the owner's desktop enables it, after
+# textdoor.yaml (enabled, listen, allow_from) in the site config and
+# BLAZEN_GATEWAY_TOKEN in secrets.env:
+#   systemctl --user enable --now blazend-textdoor
+[Unit]
+Description=blazen_os text-command door (Python)
+PartOf=blazend.target
+After=blazend-orchestrator.service
+
+[Service]
+Type=simple
+@SERVICE_USER_BLOCK@
+WorkingDirectory=@PY_ROOT@
+Environment=PYTHONPATH=@PY_ROOT@
+Environment=BLAZEN_RUNTIME_DIR=@RUNTIME_DIR@
+Environment=BLAZEN_CONFIG_ROOT=@CONFIG_ROOT@
+EnvironmentFile=-@ENV_FILE@
+EnvironmentFile=-@SECRETS_FILE@
+ExecStart=@VENV_BIN@/python -m blazend.domains.systems.adapters.rpi5.textdoor
+# 1 = no address to listen on yet (a tailnet address comes up after boot);
+# 2 = no token or a broken textdoor.yaml, which a restart does not mend.
+Restart=on-failure
+RestartPreventExitStatus=2
+RestartSec=10
+@HARDENING_BLOCK@
+
+[Install]
+WantedBy=blazend.target

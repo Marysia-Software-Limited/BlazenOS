@@ -16,6 +16,7 @@ Environment=BLAZEN_CONFIG_ROOT=@CONFIG_ROOT@
 Environment=BLAZEN_MESH=@MESH_FILE@
 Environment=BLAZEN_LED_TYPE=none
 Environment=BLAZEN_PLAYER_BIN=@BIN_DIR@/blazend-player
+Environment=BLAZEN_NLU_BIN=@BIN_DIR@/blazend-nlu
 @SYSTEMCTL_ENV@
 EnvironmentFile=-@ENV_FILE@
 EnvironmentFile=-@AUDIO_ENV_FILE@

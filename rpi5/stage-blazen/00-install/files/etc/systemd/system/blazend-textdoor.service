@@ -1,0 +1,29 @@
+[Unit]
+Description=blazen_os text-command door (Python)
+PartOf=blazend.target
+After=network-online.target blazend-orchestrator.service
+Wants=network-online.target
+
+# Not enabled in the image, and off in textdoor.yaml: see
+# docs/04-VOICE-PIPELINE.md "Typed commands".
+[Service]
+Type=simple
+User=blazen
+Group=blazen
+WorkingDirectory=/usr/lib/blazen
+Environment=PYTHONPATH=/usr/lib/blazen
+Environment=BLAZEN_RUNTIME_DIR=/run/blazen
+# BLAZEN_GATEWAY_TOKEN (0600, never in git); without it the unit refuses to start.
+EnvironmentFile=-/etc/blazen/secrets.env
+ExecStart=/usr/lib/blazen/.venv/bin/python -m blazend.domains.systems.adapters.rpi5.textdoor
+# 1 = no address to listen on yet; 2 = misconfigured, which a restart does not mend.
+Restart=on-failure
+RestartPreventExitStatus=2
+RestartSec=10
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=/run/blazen
+ProtectHome=yes
+
+[Install]
+WantedBy=blazend.target
