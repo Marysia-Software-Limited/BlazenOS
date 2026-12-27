@@ -14,6 +14,11 @@ if [ -d "$HOME/.local/share/blazen/blazend" ]; then      # user install (desktop
   : "${BLAZEN_DATA_DIR:=$root/data}"
   : "${BLAZEN_CONFIG_ROOT:=$root/defaults:$HOME/.config/blazen}"
   export BLAZEN_DATA_DIR BLAZEN_CONFIG_ROOT
+  # The services get the mesh registry from blazen.env; without it a notice sent
+  # from here finds no local model to word it (its text is then spoken as it came).
+  if [ -z "${BLAZEN_MESH:-}" ] && [ -f "$HOME/.config/blazen/mesh.yaml" ]; then
+    export BLAZEN_MESH="$HOME/.config/blazen/mesh.yaml"
+  fi
 elif [ -d /usr/lib/blazen/blazend ]; then                # appliance
   root=/usr/lib/blazen; py="$root/.venv/bin/python"
   : "${BLAZEN_RUNTIME_DIR:=/run/blazen}"; export BLAZEN_RUNTIME_DIR
