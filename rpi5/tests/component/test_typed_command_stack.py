@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import subprocess
 import threading
 import time
 from pathlib import Path
@@ -29,6 +30,9 @@ async def test_typed_commands_end_to_end(tmp_path: Path, monkeypatch) -> None:
     nlu = _nlu_binary()
     if nlu is None:
         pytest.skip("blazend-nlu not built — run `make rust`")
+    if "--match" not in subprocess.run(
+            [str(nlu), "--help"], capture_output=True, text=True, check=False).stdout:
+        pytest.skip("blazend-nlu was built before --match existed — run `make rust`")
     monkeypatch.setattr(text_commands, "_NLU", str(nlu))
     dispatcher = IntentDispatcher(
         load_config("intents/system").data, load_config("voice-policy").data,
