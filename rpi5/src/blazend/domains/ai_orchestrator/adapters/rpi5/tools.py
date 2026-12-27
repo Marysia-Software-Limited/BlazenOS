@@ -54,6 +54,7 @@ from blazend.domains.ai_orchestrator.adapters.rpi5.assistant.weather import (
     WeatherError,
     days_ahead,
     describe_code,
+    named_weekday,
     names_a_place,
 )
 from blazend.domains.ai_orchestrator.core.cloud_spend import openai_client
@@ -574,16 +575,17 @@ class Tools:
         )
 
     # -- weather -----------------------------------------------------------
-    def weather_now(self, place_name: str | None, lang: str, when: str = "") -> ToolResult:
-        """Now, or the forecast of the day ``when`` names ("jutro", "pojutrze")."""
+    def weather_now(self, place_name: str | None, lang: str, when: str = "", *,
+                    today: date | None = None) -> ToolResult:
+        """Now, or the forecast of the day ``when`` names ("jutro", "pojutrze", "sobotę")."""
         place = None
         if place_name and place_name.strip():
             try:
                 place = self.weather.geocode(place_name.strip(), lang)
             except WeatherError:
                 place = None
-        if ahead := days_ahead(when):
-            action, text, payload = self.weather.say_day(ahead, place, lang)
+        if ahead := days_ahead(when, today):
+            action, text, payload = self.weather.say_day(ahead, place, lang, weekday=named_weekday(when))
             return ToolResult(action != "error", text, action, payload)
         try:
             c = self.weather.current(place)
@@ -610,7 +612,8 @@ class Tools:
                           {"place": c.place, "temp": temp, "code": c.code, "rain_prob": c.rain_prob})
 
     # -- rain forecast (dedicated: rain probability + when) -----------------
-    def rain_forecast(self, place_name: str | None, when: str, lang: str) -> ToolResult:
+    def rain_forecast(self, place_name: str | None, when: str, lang: str, *,
+                      today: date | None = None) -> ToolResult:
         """"czy będzie padać?" / "kiedy?" / "a jutro?" — leads with the chance of
         rain and, when it's likely, the hour it peaks. On missing rain data (or a
         lookup failure) Jessica says she has no access to the rain forecast."""
@@ -620,7 +623,7 @@ class Tools:
                 place = self.weather.geocode(place_name.strip(), lang)
             except WeatherError:
                 place = None
-        ahead = days_ahead(when)
+        ahead, weekday = days_ahead(when, today), named_weekday(when)
         try:
             o = self.weather.rain(place, ahead=ahead)
         except WeatherError as e:
@@ -630,6 +633,16 @@ class Tools:
                 msg("rain.unavailable", lang),
                 "error", {"reason": "rain_unavailable"},
             )
+        # A named city is said back, so an answer for another place (the city was
+        # not found → the default one) is never taken for the asked one.
+        named = msg("rain.place_prefix", lang, place=o.place) if names_a_place(place_name) else ""
+        if ahead and weekday is not None:  # "w sobotę": that day's chance or nothing, like "pojutrze"
+            if o.asked_max is None:
+                return ToolResult(False, msg("rain.unavailable", lang), "error", {"reason": "rain_no_data"})
+            day = table("on_days", weekday, lang)
+            text = named + msg("rain.on_day", lang, day=day[:1].upper() + day[1:], prob=o.asked_max)
+            return ToolResult(True, text, "rain", {"when": "weekday", "days_ahead": ahead,
+                                                   "place": o.place, "rain_prob": o.asked_max})
         if o.today_max is None and o.tomorrow_max is None:
             return ToolResult(
                 False,
@@ -637,9 +650,6 @@ class Tools:
                 "error", {"reason": "rain_unavailable"},
             )
 
-        # A named city is said back, so an answer for another place (the city was
-        # not found → the default one) is never taken for the asked one.
-        named = msg("rain.place_prefix", lang, place=o.place) if names_a_place(place_name) else ""
         if ahead == 2:  # "pojutrze": that day's chance or nothing — never today's as its answer
             if o.day_after_max is None:
                 return ToolResult(False, msg("rain.unavailable", lang), "error", {"reason": "rain_no_data"})
@@ -652,14 +662,14 @@ class Tools:
                               {"when": "tomorrow", "place": o.place, "tomorrow": o.tomorrow_max})
 
         # Today (default): chance first, then WHEN it peaks, then tomorrow as a tail.
-        today = o.today_max if o.today_max is not None else (o.peak_prob or 0)
-        text = named + msg("rain.today", lang, prob=today)
+        chance = o.today_max if o.today_max is not None else (o.peak_prob or 0)
+        text = named + msg("rain.today", lang, prob=chance)
         if o.peak_hour is not None and o.peak_prob is not None and o.peak_prob >= self.weather._peak_threshold:
             text += msg("rain.peak_suffix", lang, hour=o.peak_hour)
         if o.tomorrow_max is not None:
             text += msg("rain.tomorrow_suffix", lang, prob=o.tomorrow_max)
         return ToolResult(True, text, "rain",
-                          {"when": "today", "place": o.place, "today": today,
+                          {"when": "today", "place": o.place, "today": chance,
                            "peak_hour": o.peak_hour, "tomorrow": o.tomorrow_max})
 
     # -- news --------------------------------------------------------------

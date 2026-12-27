@@ -20,6 +20,7 @@ import urllib.parse
 import urllib.request
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from datetime import date
 from typing import Any
 
 from blazend.config import load
@@ -50,7 +51,7 @@ _GEOCODE = "https://geocoding-api.open-meteo.com/v1/search?name={q}&count=1&lang
 # a city to look up.
 _NOT_A_PLACE = re.compile(
     r"(nocy|dzie(ń|n)|po(ł|l)udnie|ci(ą|a)gu \w+|weekend|(the )?(morning|afternoon|evening)"
-    r"|poniedzia(ł|l)ek|wtorek|(ś|s)rod(ę|e)|czwartek|pi(ą|a)tek|sobot(ę|e)|niedziel(ę|e)"
+    r"|(poniedzia(ł|l)ek|wtorek|(ś|s)rod(ę|e)|czwartek|pi(ą|a)tek|sobot(ę|e)|niedziel(ę|e))( .*)?"
     r"|(tym|przysz(ł|l)ym) tygodniu|najbli(ż|z)sz\w+ \w+|tej chwili)",
     re.IGNORECASE,
 )
@@ -122,12 +123,47 @@ def describe_code(code: int, lang: str) -> str:
                  default=msg("weather.unknown_conditions", lang))
 
 
-def days_ahead(text: str) -> int:
-    """Which day a weather question is about: 0 today, 1 "jutro" / "tomorrow",
-    2 "pojutrze" / "the day after tomorrow"."""
+# The weekdays as a question names them, Monday first ("w sobotę", "on Saturday").
+_WEEKDAYS: tuple[re.Pattern[str], ...] = tuple(
+    re.compile(rf"\b(?:{names})\b", re.IGNORECASE) for names in (
+        "poniedzia[łl]ek|monday", "wtorek|tuesday", "[śs]rod[aęe]|wednesday", "czwartek|thursday",
+        "pi[ąa]tek|friday", "sobot[aęe]|saturday", "niedziel[aęe]|sunday",
+    )
+)
+
+
+def _near_day(text: str) -> int:
+    """1 for "jutro" / "tomorrow", 2 for "pojutrze" / "the day after tomorrow", else 0."""
     if re.search(r"\bpojutrze\b|\bday after tomorrow\b", text, re.IGNORECASE):
         return 2
     return 1 if re.search(r"\bjutro\b|\btomorrow\b", text, re.IGNORECASE) else 0
+
+
+def named_weekday(text: str) -> int | None:
+    """The weekday (0 Monday … 6 Sunday) a weather question asks about: the first one
+    named, or ``None`` — also when "jutro" / "pojutrze" says the day."""
+    if _near_day(text):
+        return None
+    found = [(m.start(), i) for i, day in enumerate(_WEEKDAYS) if (m := day.search(text))]
+    return min(found)[1] if found else None
+
+
+def without_weekday(text: str) -> str:
+    """The question without its weekdays ("w sobotę", "on Saturday"), so that what is
+    left after "w" / "in" is the city."""
+    for day in _WEEKDAYS:
+        text = re.sub(rf"(?:\b(?:we?|na|on|for)\s+)?(?:\bthis\s+)?{day.pattern}", " ", text, flags=re.IGNORECASE)
+    return " ".join(text.split())
+
+
+def days_ahead(text: str, today: date | None = None) -> int:
+    """Which day a weather question is about: 0 today, 1 "jutro" / "tomorrow",
+    2 "pojutrze" / "the day after tomorrow"; a weekday is the next such day counted
+    from ``today`` (default: the local date), 0 when today is one."""
+    weekday = named_weekday(text)
+    if weekday is None:
+        return _near_day(text)
+    return (weekday - (today or date.today()).weekday()) % 7
 
 
 class WeatherError(RuntimeError):
@@ -174,6 +210,7 @@ class RainOutlook:
     today_max: int | None = None
     tomorrow_max: int | None = None
     day_after_max: int | None = None  # asked for only with ``ahead=2``
+    asked_max: int | None = None      # the day ``ahead`` days from today
     next_hours: list[tuple[int, int]] = field(default_factory=list)
     peak_hour: int | None = None
     peak_prob: int | None = None
@@ -309,17 +346,23 @@ class WeatherClient:
             temp_max=high,
         )
 
-    def say_day(self, ahead: int, place: Place | None, lang: str) -> tuple[str, str, dict[str, Any]]:
+    def say_day(self, ahead: int, place: Place | None, lang: str, *,
+                weekday: int | None = None) -> tuple[str, str, dict[str, Any]]:
         """The spoken forecast ``ahead`` days from today, as ``(action, text,
-        payload)`` — one answer for the tools and the engine."""
+        payload)`` — one answer for the tools and the engine. A day asked for by its
+        ``weekday`` (0 Monday) is said that way: "w sobotę", not "jutro"."""
         try:
             f = self.day(ahead, place)
         except WeatherError as e:
             log.warning("weather lookup failed (%s)", e)
             return "error", msg("weather.unavailable", lang), {"reason": "weather_failed"}
-        day = table("forecast_days", ahead, lang)
         if f is None:
-            return "error", msg("weather.day_unavailable", lang, day=day), {"reason": "no_forecast"}
+            text = (msg("weather.day_unavailable", lang, day=table("forecast_days", ahead, lang))
+                    if weekday is None else
+                    msg("weather.weekday_unavailable", lang, day=table("for_days", weekday, lang)))
+            return "error", text, {"reason": "no_forecast"}
+        day = (table("forecast_days", ahead, lang) if weekday is None
+               else table("on_days", weekday, lang))
         lo, hi = round(f.temp_min), round(f.temp_max)
         rain = (msg("weather.day_rain_prefix", lang, prob=f.rain_prob)
                 if f.rain_prob is not None else "")
@@ -332,7 +375,8 @@ class WeatherClient:
     def rain(self, place: Place | None = None, *, ahead: int = 0) -> RainOutlook:
         """Rain-focused outlook for ``place``: today's + tomorrow's max chance, and
         the peak hour over the coming ``hourly_window_h`` (so Jessica can say WHEN).
-        ``ahead=2`` ("pojutrze") asks for one day more than ``forecast_days`` may give."""
+        ``ahead`` ("pojutrze", a weekday) asks for that day too, when it is further than
+        ``forecast_days`` gives."""
         p = place or self.default_place
         url = _RAIN.format(lat=p.latitude, lon=p.longitude, days=max(self._forecast_days, ahead + 1))
         data = self._transport(url)
@@ -373,6 +417,7 @@ class WeatherClient:
             today_max=_daymax(0),
             tomorrow_max=_daymax(1),
             day_after_max=_daymax(2) if ahead >= 2 else None,
+            asked_max=_daymax(ahead),
             next_hours=next_hours,
             peak_hour=peak_hour,
             peak_prob=peak_prob,
@@ -388,4 +433,6 @@ __all__ = [
     "WeatherError",
     "days_ahead",
     "describe_code",
+    "named_weekday",
+    "without_weekday",
 ]

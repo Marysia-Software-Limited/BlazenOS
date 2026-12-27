@@ -6,6 +6,7 @@ phrasing and the tool.response shape with injected fakes (no network).
 
 from __future__ import annotations
 
+from datetime import date
 from typing import Any
 
 import pytest
@@ -351,6 +352,77 @@ def test_rain_forecast_for_a_city_that_is_not_found_names_the_one_answered() -> 
     tools = _tools(weather=WeatherClient(transport=transport))
     place = tools.weather.default_place.name
     assert tools.rain_forecast("Xyzowie", "jutro", "pl").text == f"{place}: Jutro szansa opadów 40%."
+
+
+# 2026-12-27 is a Sunday, so "sobotę" is the last of the seven days.
+_SUNDAY = date(2026, 12, 27)
+_WEEK = {"precipitation_probability_max": [70, 10, 20, 30, 50, 60, 40],
+         "weather_code": [3, 0, 0, 0, 0, 3, 61],
+         "temperature_2m_max": [24.0, 1.0, 1.0, 1.0, 1.0, 5.0, 7.4],
+         "temperature_2m_min": [15.0, 0.0, 0.0, 0.0, 0.0, -1.0, 2.0]}
+
+
+@pytest.mark.parametrize(("when", "lang", "text"), [
+    ("sobotę", "pl", "W sobotę szansa opadów 40%."),
+    ("wtorek", "pl", "We wtorek szansa opadów 20%."),
+    ("poniedziałek", "pl", "W poniedziałek szansa opadów 10%."),   # tomorrow, said as it was asked
+    ("Saturday", "en", "On Saturday the chance of rain is 40%."),
+    ("monday", "en", "On Monday the chance of rain is 10%."),
+])
+def test_rain_forecast_on_a_weekday(when: str, lang: str, text: str) -> None:
+    res = _tools(weather=_weather(_WEEK)).rain_forecast(None, when, lang, today=_SUNDAY)
+    assert res.ok and res.action == "rain" and res.text == text
+
+
+def test_rain_forecast_on_a_weekday_in_a_city() -> None:
+    def transport(url: str) -> dict:
+        if "geocoding" in url:
+            return {"results": [{"name": "Gdańsk", "latitude": 54.35, "longitude": 18.65}]}
+        return {"current": {}, "daily": _WEEK}
+    tools = _tools(weather=WeatherClient(transport=transport))
+    assert tools.rain_forecast("Gdańsku", "sobotę", "pl", today=_SUNDAY).text == \
+        "Gdańsk: W sobotę szansa opadów 40%."
+    assert tools.rain_forecast("Gdansk", "Saturday", "en", today=_SUNDAY).text == \
+        "Gdańsk: On Saturday the chance of rain is 40%."
+
+
+@pytest.mark.parametrize(("when", "lang", "text"), [
+    ("sobotę", "pl", "Nie mam dostępu do prognozy opadów."),
+    ("poniedziałek", "pl", "Nie mam dostępu do prognozy opadów."),
+    ("saturday", "en", "I don't have access to the rain forecast."),
+])
+def test_rain_forecast_on_a_weekday_without_data_is_not_another_day(when: str, lang: str, text: str) -> None:
+    today_only = {"precipitation_probability_max": [70]}
+    res = _tools(weather=_weather(today_only)).rain_forecast(None, when, lang, today=_SUNDAY)
+    assert not res.ok and res.text == text
+
+
+def test_todays_weekday_is_today() -> None:
+    tools = _tools(weather=_weather(_WEEK))
+    for when, lang in (("niedzielę", "pl"), ("sunday", "en")):
+        assert tools.rain_forecast(None, when, lang, today=_SUNDAY).text == \
+            tools.rain_forecast(None, "", lang).text
+        assert tools.weather_now(None, lang, when, today=_SUNDAY).text == \
+            tools.weather_now(None, lang).text
+
+
+@pytest.mark.parametrize(("when", "lang", "text"), [
+    ("sobotę", "pl", "Kraków, w sobotę: szansa opadów 40%, lekki deszcz, od 2 do 7°C."),
+    ("piątek", "pl", "Kraków, w piątek: szansa opadów 60%, pochmurno, od -1 do 5°C."),
+    ("saturday", "en", "Kraków, on Saturday: chance of rain 40%, light rain, 2 to 7°C."),
+])
+def test_weather_on_a_weekday(when: str, lang: str, text: str) -> None:
+    res = _tools(weather=_weather(_WEEK)).weather_now(None, lang, when, today=_SUNDAY)
+    assert res.ok and res.action == "weather" and res.text == text
+
+
+@pytest.mark.parametrize(("when", "lang", "text"), [
+    ("sobotę", "pl", "Nie mam prognozy pogody na sobotę."),
+    ("saturday", "en", "I don't have a weather forecast for Saturday."),
+])
+def test_weather_on_a_weekday_without_data(when: str, lang: str, text: str) -> None:
+    res = _tools(weather=_weather(_TWO_DAYS)).weather_now(None, lang, when, today=_SUNDAY)
+    assert not res.ok and res.text == text
 
 
 def test_rain_forecast_omits_peak_below_threshold() -> None:

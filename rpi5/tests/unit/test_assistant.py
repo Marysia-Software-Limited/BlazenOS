@@ -311,6 +311,33 @@ def test_engine_weather_tomorrow(tmp_path, text, said):
     assert r.action == "weather" and r.text == said
 
 
+@pytest.mark.parametrize(("text", "said"), [   # NOW is a Friday
+    ("jaka pogoda w niedzielę", "Kraków, w niedzielę: szansa opadów 40%, lekki deszcz, od 2 do 7°C."),
+    ("jaka pogoda w Gdańsku w niedzielę", "Gdańsk, w niedzielę: szansa opadów 40%, lekki deszcz, od 2 do 7°C."),
+    ("jaka pogoda w niedzielę w Gdańsku", "Gdańsk, w niedzielę: szansa opadów 40%, lekki deszcz, od 2 do 7°C."),
+    ("what's the weather in Gdansk on Sunday",
+     "Gdańsk, on Sunday: chance of rain 40%, light rain, 2 to 7°C."),
+    ("jaka pogoda we wtorek", "Nie mam prognozy pogody na wtorek."),
+])
+def test_engine_weather_on_a_weekday(tmp_path, text, said):
+    from blazend.domains.ai_orchestrator.adapters.rpi5.assistant.weather import WeatherClient
+
+    def transport(url):
+        if "geocoding-api" in url:
+            assert any(f"name={n}&" in url for n in ("Gda%C5%84sku", "Gda%C5%84sk", "Gdansk")), url
+            return {"results": [{"name": "Gdańsk", "latitude": 54.35, "longitude": 18.65}]}
+        return {"current": {"temperature_2m": 15.0, "weather_code": 3},
+                "daily": {"precipitation_probability_max": [70, 10, 40], "weather_code": [3, 0, 61],
+                          "temperature_2m_max": [24.0, 9.0, 7.4], "temperature_2m_min": [15.0, 8.0, 2.0]}}
+
+    a = Assistant(
+        memory=MemoryStore(tmp_path / "m.json"), gemini=GeminiClient(api_key=""),
+        weather=WeatherClient(transport=transport),
+    )
+    a.awake = True
+    assert a.route(text, now=NOW).text == said
+
+
 def test_engine_weather_does_not_reach_llm(tmp_path):
     # Weather must be answered by the weather client, never the chat model.
     a = Assistant(

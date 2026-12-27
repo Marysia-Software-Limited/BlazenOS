@@ -1,11 +1,17 @@
 """Tier 0 — the Open-Meteo weather client (offline; injected HTTP transport)."""
 from __future__ import annotations
 
+from datetime import date
+
+import pytest
+
 from blazend.domains.ai_orchestrator.adapters.rpi5.assistant.weather import (
     Place,
     WeatherClient,
     days_ahead,
     describe_code,
+    named_weekday,
+    names_a_place,
     nominatives,
 )
 
@@ -220,9 +226,53 @@ def test_imperial_units_when_configured(monkeypatch, tmp_path):
 
 
 def test_a_time_after_w_is_not_a_city() -> None:
-    from blazend.domains.ai_orchestrator.adapters.rpi5.assistant.weather import names_a_place
     for t in ("nocy", "sobotę", "piątek", "tym tygodniu", "ciągu dnia", "najbliższych dniach",
               "weekend", "the morning", "", None):
         assert not names_a_place(t), t
     for t in ("Gdańsku", "Nowym Sączu", "Sobótce"):
         assert names_a_place(t), t
+
+
+# -- a weekday ("czy w sobotę będzie padać", 2026-12-27) ----------------------
+_SUNDAY = date(2026, 12, 27)
+
+
+@pytest.mark.parametrize(("text", "n"), [
+    ("poniedziałek", 1), ("poniedzialek", 1), ("wtorek", 2), ("środa", 3), ("środę", 3), ("srode", 3),
+    ("czwartek", 4), ("piątek", 5), ("piatek", 5), ("sobota", 6), ("Sobotę", 6), ("sobote", 6),
+    ("monday", 1), ("Tuesday", 2), ("wednesday", 3), ("thursday", 4), ("Friday", 5), ("saturday", 6),
+    # today's own name is today, never the day a week from now
+    ("niedziela", 0), ("niedzielę", 0), ("niedziele", 0), ("Sunday", 0),
+    # a whole question; "jutro" is the nearer word for the day
+    ("jaka pogoda w piątek w Gdańsku", 5), ("weather in London on Friday", 5),
+    ("jaka pogoda jutro, bo w sobotę wyjazd", 1), ("pojutrze", 2), ("w Sobótce", 0),
+])
+def test_days_ahead_to_a_weekday(text, n):
+    assert days_ahead(text, _SUNDAY) == n
+
+
+def test_days_ahead_to_a_weekday_counts_from_the_given_day():
+    assert [days_ahead("w sobotę", date(2026, 12, 21 + i)) for i in range(7)] == [5, 4, 3, 2, 1, 0, 6]
+
+
+def test_the_first_weekday_named_is_the_asked_one():
+    assert named_weekday("w sobotę i w niedzielę") == 5
+    assert named_weekday("on Sunday or on Monday") == 6
+    assert named_weekday("jutro") is None and named_weekday("dziś") is None
+
+
+def test_rain_asks_for_as_many_days_as_the_weekday_needs():
+    urls: list[str] = []
+
+    def transport(url):
+        urls.append(url)
+        return {"current": {}, "daily": {"precipitation_probability_max": [1, 2, 3, 4, 5, 6, None]}}
+
+    c = WeatherClient(transport=transport)
+    assert c.rain(ahead=5).asked_max == 6 and "forecast_days=6" in urls[-1]
+    assert c.rain(ahead=6).asked_max is None and "forecast_days=7" in urls[-1]
+
+
+def test_a_weekday_with_more_words_is_not_a_city():
+    assert not names_a_place("sobotę i")
+    assert names_a_place("Sobótce")

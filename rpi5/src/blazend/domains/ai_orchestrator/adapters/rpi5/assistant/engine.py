@@ -45,6 +45,8 @@ from blazend.domains.ai_orchestrator.adapters.rpi5.assistant.weather import (
     WeatherError,
     days_ahead,
     describe_code,
+    named_weekday,
+    without_weekday,
 )
 from blazend.domains.context.adapters.rpi5.embeddings import EmbedderError, EmbedderLike
 from blazend.domains.context.adapters.rpi5.memory import MemoryStore, Note
@@ -777,7 +779,7 @@ class Assistant:
         if _REMEMBER.search(text):
             return self._remember(text, lang, now=now)
         if _WEATHER.search(text):
-            return self._weather(text, lang)
+            return self._weather(text, lang, now=now)
         if _NEWS.search(text):
             return self._news(lang)
         if _SITE.search(text):
@@ -1121,12 +1123,12 @@ class Assistant:
             lang, "recall", {"count": len(pend)},
         )
 
-    def _weather(self, text: str, lang: str) -> Reply:
+    def _weather(self, text: str, lang: str, *, now: datetime) -> Reply:
         """Current conditions, or the forecast of a coming day the question
         names, via Open-Meteo. Default location is Kraków."""
         place = self._weather_place(text, lang)
-        if ahead := days_ahead(text):
-            action, out, payload = self.weather.say_day(ahead, place, lang)
+        if ahead := days_ahead(text, now.date()):
+            action, out, payload = self.weather.say_day(ahead, place, lang, weekday=named_weekday(text))
             return Reply(out, lang, action, payload)
         try:
             c = self.weather.current(place)
@@ -1147,7 +1149,7 @@ class Assistant:
 
     def _weather_place(self, text: str, lang: str) -> Place | None:
         """Pull a city out of the question, or ``None`` to use the default (Kraków)."""
-        m = _WEATHER_CITY.search(text.strip())
+        m = _WEATHER_CITY.search(without_weekday(text))
         if not m:
             return None
         city = _tidy(m.group(1))

@@ -412,7 +412,8 @@ messages:
   weather.range_suffix:
     pl: ", od {lo} do {hi}{units}"
     en: ", {lo} to {hi}{units}"
-  # Another day than today: {day} is tables.forecast_days, {rain} is
+  # Another day than today: {day} is tables.forecast_days, or tables.on_days
+  # when the question named a weekday; {rain} is
   # weather.day_rain_prefix (or empty), {rng} is weather.range_suffix.
   weather.day:
     pl: "{place}, {day}: {rain}{desc}{rng}."
@@ -423,6 +424,10 @@ messages:
   weather.day_unavailable:
     pl: "Nie mam prognozy pogody na {day}."
     en: "I don't have a weather forecast for {day}."
+  # The same for a weekday: {day} is tables.for_days ("na sobotę").
+  weather.weekday_unavailable:
+    pl: "Nie mam prognozy pogody {day}."
+    en: "I don't have a weather forecast {day}."
   rain.unavailable:
     pl: "Nie mam dostępu do prognozy opadów."
     en: "I don't have access to the rain forecast."
@@ -436,6 +441,10 @@ messages:
   rain.day_after:
     pl: "Pojutrze szansa opadów {prob}%."
     en: "The day after tomorrow the chance of rain is {prob}%."
+  # A weekday: {day} is tables.on_days with a capital ("W sobotę").
+  rain.on_day:
+    pl: "{day} szansa opadów {prob}%."
+    en: "{day} the chance of rain is {prob}%."
   rain.today:
     pl: "Szansa opadów dziś {prob}%."
     en: "Chance of rain today {prob}%."
@@ -982,7 +991,7 @@ tables:
     "4": {pl: "piątek", en: "Friday"}
     "5": {pl: "sobota", en: "Saturday"}
     "6": {pl: "niedziela", en: "Sunday"}
-  # "On that day", for reminder.at_weekday (same index).
+  # "On that day", for reminder.at_weekday, weather.day and rain.on_day (same index).
   on_days:
     "0": {pl: "w poniedziałek", en: "on Monday"}
     "1": {pl: "we wtorek", en: "on Tuesday"}
@@ -991,7 +1000,7 @@ tables:
     "4": {pl: "w piątek", en: "on Friday"}
     "5": {pl: "w sobotę", en: "on Saturday"}
     "6": {pl: "w niedzielę", en: "on Sunday"}
-  # "For that day", next to reminder.for_* (same index).
+  # "For that day", next to reminder.for_* and in weather.weekday_unavailable (same index).
   for_days:
     "0": {pl: "na poniedziałek", en: "for Monday"}
     "1": {pl: "na wtorek", en: "for Tuesday"}
