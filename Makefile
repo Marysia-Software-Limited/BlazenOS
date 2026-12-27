@@ -297,11 +297,17 @@ check-night: ## Fast Python gate for llm-gate night tasks: ruff, mypy, unit + co
 
 # llm-gate (domains/llm-gate) is a git submodule with its own public repository
 # and its own checks; blazen's lint/mypy/pytest targets never treat it as blazen
-# code. test-fast runs its gate here (ruff, ruff format, mypy strict, pytest).
-.PHONY: llm-gate-check
-llm-gate-check: ## The llm-gate submodule's own checks
+# code. test-fast runs its gate here: ruff, ruff format, mypy strict and the
+# tests llm-gate marks `quick` for a caller's gate (doors, privacy, spend,
+# permissions, owner notices and the voice seam; owner decision 2026-12-27 — the
+# full suite takes hours and is llm-gate's own job before each of its releases).
+# `make llm-gate-check-full` runs everything.
+.PHONY: llm-gate-check llm-gate-check-full
+llm-gate-check: LLM_GATE_PYTEST := -m quick
+llm-gate-check-full: LLM_GATE_PYTEST :=
+llm-gate-check llm-gate-check-full: ## The llm-gate submodule's checks (quick subset / full suite)
 	@[ -f domains/llm-gate/pyproject.toml ] || { echo "domains/llm-gate is empty — git submodule update --init domains/llm-gate"; exit 1; }
-	cd domains/llm-gate && $(RUFF) check . && $(RUFF) format --check . && $(MYPY) && $(PY) -m pytest -q
+	cd domains/llm-gate && $(RUFF) check . && $(RUFF) format --check . && $(MYPY) && $(PY) -m pytest -q $(LLM_GATE_PYTEST)
 
 # -------- paul GPU service fleet (P4) --------
 # Manage the shared GPU services this node advertises in mesh.yaml (paul:

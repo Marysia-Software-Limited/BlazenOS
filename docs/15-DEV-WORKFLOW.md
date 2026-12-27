@@ -189,9 +189,12 @@ git commit …                           # its own history (public), after its c
 cd ../.. && git add domains/llm-gate   # blazen_os records the new pointer
 ```
 
-Its checks (ruff, ruff format, mypy strict, pytest — hermetic) run with
-`make llm-gate-check` from the repo root; `make test-fast` runs them too, and
-fails with a hint when the submodule is not initialised. blazen's own
+Its checks (ruff, ruff format, mypy strict, and the tests it marks `quick` —
+gateway doors, privacy, spend ledger, permissions, owner notices and the voice
+seam; hermetic) run with `make llm-gate-check` from the repo root; `make
+test-fast` runs them too, and fails with a hint when the submodule is not
+initialised. The full suite takes hours and is llm-gate's own job before each of
+its releases; here it is `make llm-gate-check-full` (owner decision 2026-12-27). blazen's own
 `make lint` does not treat it as blazen code.
 
 Rules: nothing private in it (client or employer names, machine names or
