@@ -12,6 +12,8 @@
 //! core made of the words: `due`, `delay_s`, `day` (with `part`, `from` and `to`),
 //! `subject` and `keys`; for `list_reminders` only the day (see [`enrich`]).
 //!
+//! With `--match` it answers one typed sentence on stdin/stdout and exits.
+//!
 //! This is the **appliance's consumer of the shared Rust core**: the exact
 //! same `IntentRouter` that powers the iOS/Android apps via `jessica-ffi`.
 //! See docs/14-RUST-PYTHON-SPLIT.md and docs/17-MOBILE-MONOREPO.md.
@@ -25,6 +27,7 @@ use clap::Parser;
 use jessica_core::{
     parse_reminder, parse_reminder_day, reminder_keys, IntentRouter, LocalDateTime, ReminderDay,
 };
+use serde::Deserialize;
 
 #[derive(Parser, Debug)]
 #[command(name = "blazend-nlu", version)]
@@ -34,6 +37,12 @@ struct Args {
     /// `/etc/blazen/intents/system.yaml`.
     #[arg(long)]
     intents: Option<PathBuf>,
+
+    /// Match one sentence and exit: `{"language": "pl", "text": "…"}` on stdin,
+    /// the event as one JSON line on stdout. No socket is opened and the sentence
+    /// is not logged. For typed commands (the orchestrator's text door).
+    #[arg(long = "match")]
+    match_one: bool,
 }
 
 fn default_intents_path() -> PathBuf {
@@ -71,7 +80,40 @@ fn route(
         confidence: None,
         speaker_sim: None,
         speaker_owner: None,
+        request_id: None,
     })
+}
+
+/// A sentence no intent matches: the conversational brain answers it.
+fn miss(language: String, transcript: String) -> Event {
+    Event::NluMiss {
+        language,
+        transcript,
+        confidence: None,
+        speaker_sim: None,
+        speaker_owner: None,
+        request_id: None,
+    }
+}
+
+/// One sentence for `--match`.
+#[derive(Deserialize)]
+struct MatchRequest {
+    language: String,
+    text: String,
+}
+
+/// `--match`: a JSON [`MatchRequest`] in, the envelope the daemon would publish out.
+fn match_once(
+    router: &IntentRouter,
+    request: &str,
+    now: Option<LocalDateTime>,
+    ts_ms: u64,
+) -> anyhow::Result<String> {
+    let MatchRequest { language, text } = serde_json::from_str(request)?;
+    let event = route(router, &language, &text, now).unwrap_or_else(|| miss(language, text));
+    let envelope = EventEnvelope::new("blazend-nlu", ts_ms, event);
+    Ok(serde_json::to_string(&envelope)?)
 }
 
 /// Add the time and the subject of a reminder command to its params, all optional:
@@ -246,13 +288,7 @@ async fn run(
                 }
                 None => {
                     tracing::debug!(%language, %text, "no fast-path intent → nlu.miss");
-                    let mut miss = Event::NluMiss {
-                        language,
-                        transcript: text,
-                        confidence: None,
-                        speaker_sim: None,
-                        speaker_owner: None,
-                    };
+                    let mut miss = miss(language, text);
                     carry_asr_fields(&mut miss, confidence, speaker_sim, speaker_owner);
                     publisher
                         .publish(EventEnvelope::new("blazend-nlu", env.ts_ms, miss))
@@ -266,12 +302,22 @@ async fn run(
 
 #[tokio::main(flavor = "current_thread")]
 async fn main() -> anyhow::Result<()> {
+    let args = Args::parse();
+    if args.match_one {
+        let router = load_router(&args.intents.unwrap_or_else(default_intents_path))?;
+        let request = std::io::read_to_string(std::io::stdin())?;
+        let ts_ms = SystemTime::now().duration_since(UNIX_EPOCH)?.as_millis();
+        println!(
+            "{}",
+            match_once(&router, &request, local_now(), u64::try_from(ts_ms)?)?
+        );
+        return Ok(());
+    }
     tracing_subscriber::fmt()
         .with_env_filter(
             tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "info".into()),
         )
         .init();
-    let args = Args::parse();
     let intents_path = args.intents.unwrap_or_else(default_intents_path);
     let router = load_router(&intents_path)?;
     run(
@@ -537,6 +583,26 @@ intents:
                 other => panic!("wrong event: {other:?}"),
             }
         }
+    }
+
+    #[test]
+    fn a_typed_sentence_is_matched_like_a_spoken_one() {
+        let ask = |request: &str| -> serde_json::Value {
+            let line = match_once(&router(), request, noon(), 7).expect("answer");
+            assert!(!line.contains('\n'));
+            serde_json::from_str(&line).expect("json")
+        };
+        let hit = ask(r#"{"language": "pl", "text": "przypomnij mi o siódmej o lekach"}"#);
+        assert_eq!(hit["topic"], "nlu.intent");
+        assert_eq!(hit["data"]["intent"], "add_reminder");
+        assert_eq!(hit["data"]["params"]["due"], "2026-12-25T07:00:00");
+        assert_eq!(hit["data"]["params"]["subject"], "o lekach");
+        assert!(hit["data"].get("request_id").is_none());
+        let miss = ask(r#"{"language": "en", "text": "tell me a story\nplease"}"#);
+        assert_eq!(miss["topic"], "nlu.miss");
+        assert_eq!(miss["data"]["transcript"], "tell me a story\nplease");
+        assert_eq!(miss["data"]["language"], "en");
+        assert!(match_once(&router(), "not json", noon(), 7).is_err());
     }
 
     #[test]

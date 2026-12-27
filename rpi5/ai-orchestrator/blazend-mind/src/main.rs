@@ -317,6 +317,7 @@ mod tests {
                     confidence: Some(0.9),
                     speaker_sim: None,
                     speaker_owner: None,
+                    request_id: None,
                 },
             ))
             .await

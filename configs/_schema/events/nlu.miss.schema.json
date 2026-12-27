@@ -59,6 +59,11 @@
           "minimum": 0,
           "maximum": 1,
           "description": "Pass-through of asr.final confidence (2026-09-08)."
+        },
+        "request_id": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Set for a typed command (text door, 2026-12-27); the brain copies it to the brain.reply or nlu.intent it answers with."
         }
       },
       "additionalProperties": false

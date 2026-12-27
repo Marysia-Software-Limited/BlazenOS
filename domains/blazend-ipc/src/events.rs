@@ -199,6 +199,10 @@ pub enum Event {
         /// Pass-through of `asr.final` owner verdict (2026-09-08).
         #[serde(skip_serializing_if = "Option::is_none", default)]
         speaker_owner: Option<bool>,
+        /// Set for a typed command (text door, 2026-12-27): the brain copies it
+        /// to the `brain.reply` or `nlu.intent` it answers with.
+        #[serde(skip_serializing_if = "Option::is_none", default)]
+        request_id: Option<String>,
     },
 
     /// No fast-path intent matched the transcript — the conversational brain
@@ -219,6 +223,10 @@ pub enum Event {
         /// Pass-through of `asr.final` owner verdict (2026-09-08).
         #[serde(skip_serializing_if = "Option::is_none", default)]
         speaker_owner: Option<bool>,
+        /// Set for a typed command (text door, 2026-12-27): the brain copies it
+        /// to the `brain.reply` or `nlu.intent` it answers with.
+        #[serde(skip_serializing_if = "Option::is_none", default)]
+        request_id: Option<String>,
     },
 
     /// The Rust mind (`blazend-mind`) asks the Python ML glue to run the
@@ -444,6 +452,7 @@ mod tests {
                 confidence: Some(0.9),
                 speaker_sim: None,
                 speaker_owner: None,
+                request_id: None,
             },
             Event::NluMiss {
                 language: "pl".into(),
@@ -451,6 +460,7 @@ mod tests {
                 confidence: None,
                 speaker_sim: None,
                 speaker_owner: None,
+                request_id: None,
             },
             Event::BrainRequest {
                 request_id: "r1".into(),
