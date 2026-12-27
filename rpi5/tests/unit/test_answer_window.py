@@ -187,14 +187,21 @@ async def test_the_pending_question_is_used_when_the_item_names_none(
 
 
 async def test_retry_then_ok(site: Path, tmp_path: Path) -> None:
-    gate = FakeDialog(Verdict("retry", "Podaj godzinę.", done=False), Verdict("ok", "Dziękuję."))
+    gate = FakeDialog(Verdict("retry", "Podaj godzinę.", done=False),
+                      Verdict("retry", "Dziewiąta — tak?", done=False, item="q1-again"),
+                      Verdict("retry", None, done=False), Verdict("ok", "Dziękuję."))
     room = Room(tmp_path, gate)
     await room.ask()
     await room.hear("no nie wiem")
     assert room.listening and room.spoken[-1] == "Podaj godzinę."
     assert gate.said == ["q.json", "q1"]  # the retry sentence is reported too
-    await room.hear("o dziewiątej")
+    await room.hear("o dziewiątej")  # the gate confirms a date before storing it
+    assert room.listening and gate.said[-1] == "q1-again"  # its own id wins
+    await room.hear("hm")
+    assert room.listening and gate.said[-1] == "q1"  # even with nothing to say
+    await room.hear("tak", "wake_ack")
     assert room.spoken[-1] == "Dziękuję." and room.closed
+    assert len(gate.said) == 4  # the closing sentence is not reported
 
 
 async def test_two_retries_then_no_answer(site: Path, tmp_path: Path) -> None:
@@ -212,10 +219,10 @@ async def test_endless_retries_stop_at_the_local_cap(site: Path, tmp_path: Path)
     gate = FakeDialog(*[Verdict("retry", "Jeszcze raz.", done=False)] * 9)
     room = Room(tmp_path, gate)
     await room.ask()
-    for _ in range(4):
+    for _ in range(7):
         await room.hear("hm")
-    assert room.closed and len(gate.heard) == 4
-    assert room.spoken.count("Jeszcze raz.") == 3
+    assert room.closed and len(gate.heard) == 7
+    assert room.spoken.count("Jeszcze raz.") == 6
     assert gate.released == [("q1", "error")]
     assert room.spoken[-1] == "Nie mam potwierdzenia, że odpowiedź dotarła."
 
@@ -333,44 +340,46 @@ async def test_only_a_high_interrupt_cuts_into_the_window(site: Path, tmp_path: 
     assert gate.heard == [("o ósmej", "q1")]
 
 
-async def test_silence_is_reported_once_after_the_window(
+async def test_silence_is_released_once_after_the_window(
         site: Path, tmp_path: Path) -> None:
-    gate = FakeDialog(Verdict("no_answer", "Zapytam później."))
-    room = Room(tmp_path, gate)
-    await room.ask()
-    await room.silence()
-    assert room.listening and gate.heard == []  # still time: one capture is shorter
-    turn = room.orch._answers.turn
-    assert turn is not None
-    turn.deadline = 0.0
-    await room.silence()
-    assert gate.heard == [("", "q1")] and room.spoken[-1] == "Zapytam później."
-    assert room.closed and gate.released == []
-    await room.silence()
-    assert len(gate.heard) == 1
-
-
-async def test_a_retry_on_silence_is_not_spoken(site: Path, tmp_path: Path) -> None:
-    gate = FakeDialog(Verdict("retry", "Jeszcze raz.", done=False))
+    gate = FakeDialog(farewell=Say("Zapytam później."))
     room = Room(tmp_path, gate)
     await room.ask(session="s1")
+    await room.silence()
+    assert room.listening and gate.released == []  # still time: one capture is shorter
     turn = room.orch._answers.turn
     assert turn is not None
     turn.deadline = 0.0
     await room.silence()
-    assert room.spoken == ["O której zacząć?"] and room.closed
-    assert gate.released == [("s1", "silence")]
+    assert gate.released == [("s1", "silence")] and room.spoken[-1] == "Zapytam później."
+    assert room.closed and gate.heard == []  # silence is never sent as an answer
+    await room.silence()
+    assert len(gate.released) == 1
+
+
+async def test_silence_with_an_old_gate_just_closes(old_gate: Any, tmp_path: Path) -> None:
+    room = Room(tmp_path, LlmGateDialog(lambda: "pl"))
+    q = old_gate.ask("Wdrożyć bramkę?")["id"]
+    for f in room.spool.glob("*.json"):
+        f.unlink()
+    await room.ask("Wdrożyć bramkę?", question=q)
+    turn = room.orch._answers.turn
+    assert turn is not None
+    turn.deadline = 0.0
+    await room.silence()
+    assert room.closed and room.spoken == ["Wdrożyć bramkę?"]
+    assert old_gate.get_question(q)["status"] == "open"
 
 
 async def test_a_dead_recogniser_does_not_hold_the_window(site: Path, tmp_path: Path) -> None:
-    gate = FakeDialog(Verdict("no_answer"))
+    gate = FakeDialog()
     room = Room(tmp_path, gate)
     await room.ask()
     turn = room.orch._answers.turn
     assert turn is not None
     turn.deadline = asyncio.get_running_loop().time() - answer_window._CAPTURE_GRACE_S - 1
     await room.poll()
-    assert room.closed and gate.heard == [("", "q1")]
+    assert room.closed and gate.released == [("q1", "silence")]
 
 
 async def test_another_voice_does_not_answer(site: Path, tmp_path: Path) -> None:
@@ -458,7 +467,6 @@ async def test_an_old_gate_behind_the_protocol(old_gate: Any) -> None:
     dialog = LlmGateDialog(lambda: "pl")
     q = old_gate.ask("Co dalej?", ["ponów", "wycofaj"])["id"]
     assert dialog.interpret_answer("włącz radio", q).status == "not_answer"
-    assert dialog.interpret_answer("", q).status == "no_answer"
     assert dialog.interpret_answer("później", q) == Verdict(
         "later", "Dobrze, pytanie poczeka.", "pl")
     assert old_gate.get_question(q)["status"] == "open"
@@ -479,18 +487,21 @@ def test_a_new_gate_is_used_as_soon_as_it_is_there(
     def interpret(transcript: str, ref: str, *, timeout_s: float | None = None) -> dict[str, Any]:
         calls.append((transcript, ref, timeout_s))
         return {"status": "ok" if transcript else "bogus", "say": "Ile?", "lang": "pl",
-                "done": False}
+                "done": False, "item": "q7"}
 
     def release(ref: str, reason: str) -> Any:
-        return {"say": "Koniec.", "lang": "pl"} if reason == "stop" else None
+        return {"stop": {"say": "Koniec.", "lang": "pl"},
+                "silence": {"say": None, "lang": "pl"}, "error": "Koniec."}[reason]
 
     monkeypatch.setattr(old_gate, "interpret_answer", interpret, raising=False)
     monkeypatch.setattr(old_gate, "release", release, raising=False)
     monkeypatch.setattr(old_gate, "spoken", calls.append, raising=False)
     dialog = LlmGateDialog(lambda: "pl")
-    assert dialog.interpret_answer("dwa", "s1", timeout_s=3) == Verdict("ok", "Ile?", "pl", False)
+    assert dialog.interpret_answer("dwa", "s1", timeout_s=3) == Verdict(
+        "ok", "Ile?", "pl", False, "q7")
     assert dialog.interpret_answer("", "s1").status == "error"  # an unknown status
     dialog.spoken("itm")
     assert calls == [("dwa", "s1", 3), ("", "s1", None), "itm"]
     assert dialog.release("s1", "stop") == Say("Koniec.", "pl")
     assert dialog.release("s1", "silence") is None
+    assert dialog.release("s1", "error") == Say("Koniec.")  # a bare sentence is fine

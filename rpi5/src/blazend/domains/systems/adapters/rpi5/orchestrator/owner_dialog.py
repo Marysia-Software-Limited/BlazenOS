@@ -34,6 +34,7 @@ class Verdict:
     say: str | None = None
     lang: str = ""
     done: bool = True
+    item: str = ""  # what ``spoken`` is to be told once ``say`` was said
 
 
 @dataclass(frozen=True)
@@ -54,20 +55,22 @@ class OwnerDialog(Protocol):
         self, transcript: str, ref: str, *, timeout_s: float | None = None
     ) -> Verdict:
         """Read (and store) what the owner said. ``ref`` is a question id or a
-        session id; an empty transcript means the owner stayed silent."""
+        session id. Silence is not an answer: that is ``release``."""
 
     def release(self, ref: str, reason: str) -> Say | None:
         """The conversation is over on the voice side (``stop`` | ``silence`` |
         ``error``). Returns what is to be said next, if anything."""
 
     def spoken(self, item_id: str) -> None:
-        """A spool item (or a sentence of the dialog) has been said."""
+        """A spool item (its id or file name), or a sentence that asks again (the
+        question's id), has been said. The gate takes no answer before that."""
 
 
 def _say(raw: Any) -> Say | None:
-    """``release`` may return a sentence or a mapping with ``say`` / ``text``."""
+    """``release`` returns ``{"say": str | None, "lang": str}``; a bare sentence
+    is understood too."""
     if isinstance(raw, dict):
-        text = str(raw.get("say") or raw.get("text") or "").strip()
+        text = str(raw.get("say") or "").strip()
         return Say(text, str(raw.get("lang") or "")) if text else None
     text = str(raw or "").strip()
     return Say(text) if text else None
@@ -95,6 +98,7 @@ class LlmGateDialog:
             str(raw["say"]) if raw.get("say") else None,
             str(raw.get("lang") or ""),
             bool(raw.get("done", True)),
+            str(raw.get("item") or ""),
         )
 
     def _closed_answer(self, transcript: str, ref: str) -> Verdict:
@@ -103,8 +107,6 @@ class LlmGateDialog:
         q = owner_notify.get_question(ref)
         if q is None or q.get("status") != "open":
             return Verdict("cancel")  # answered at the computer, or expired
-        if not transcript.strip():
-            return Verdict("no_answer")
         choice = owner_notify.classify_answer(transcript, q)
         if choice is None:
             return Verdict("not_answer")

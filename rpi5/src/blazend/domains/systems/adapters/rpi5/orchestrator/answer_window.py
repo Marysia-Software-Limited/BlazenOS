@@ -28,7 +28,7 @@ if TYPE_CHECKING:
 
 log = logging.getLogger("blazend.domains.systems.adapters.rpi5.orchestrator")
 
-_DEFAULTS = {"window_s": 20.0, "max_retries": 3.0, "interpret_timeout_s": 20.0}
+_DEFAULTS = {"window_s": 20.0, "max_retries": 6.0, "interpret_timeout_s": 20.0}
 #: One capture (12 s) + transcription on the Pi: how long an outcome of the
 #: recogniser may be overdue before the window stops waiting for it.
 _CAPTURE_GRACE_S = 40.0
@@ -265,12 +265,13 @@ class AnswerWindow:
         self._orch._followup_until = 0.0  # or the stop sentinel stays disarmed
         await self._say(Say(verdict.say or ""), turn.lang)
         # Its own task: "stop" must get through while she speaks.
-        self._task = asyncio.create_task(self._speak_out_and_listen(turn, bool(verdict.say)))
+        self._task = asyncio.create_task(self._speak_out_and_listen(turn, verdict))
 
-    async def _speak_out_and_listen(self, turn: Turn, said: bool) -> None:
-        if said:
+    async def _speak_out_and_listen(self, turn: Turn, verdict: Verdict) -> None:
+        if verdict.say:
             await self._orch._wait_speech_done()
-            await self.spoken(turn.ref)
+        # Even with nothing to say: the gate takes no answer before this call.
+        await self.spoken(verdict.item or turn.ref)
         await self.listen(turn)
 
     async def _stopped(self, turn: Turn) -> bool:
@@ -285,17 +286,11 @@ class AnswerWindow:
         return False         # …and the ordinary stop runs as it always did
 
     async def _silence(self, turn: Turn) -> None:
-        """Report the silence once, then close — whatever the gate replies."""
-        turn.phase = "thinking"
-        verdict = await self._interpret(turn, "")
+        """Nobody answered: close and tell the gate, which decides what is next."""
         self._close()
-        log.info("owner answer %s: silence (%s)", turn.ref, verdict.status)
-        closed = verdict.status in ("ok", "later", "cancel", "no_answer")
-        if closed:  # a "say it again" would be a prompt nobody listens to
-            await self._say(Say(verdict.say or "", verdict.lang), turn.lang)
-        if not (closed and verdict.done):
-            await self._say(await self._call(
-                self.dialog.release, turn.session or turn.ref, "silence"), turn.lang)
+        log.info("owner answer %s: silence", turn.ref)
+        await self._say(await self._call(
+            self.dialog.release, turn.session or turn.ref, "silence"), turn.lang)
 
     async def _fail(self, turn: Turn) -> None:
         self._close()
