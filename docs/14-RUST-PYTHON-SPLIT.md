@@ -73,6 +73,7 @@ component is a smell — split the component first.
 | `blazend-brain`            | Python | `llama-cpp-python` / `hailort` Python | **(Phase 4: ML glue only)** Thin LLM inference server — receives `brain.request`, runs the model (Bielik / Hailo), streams tokens back as `brain.reply`. No routing/escalation/memory: those moved to `blazend-mind`. |
 | `blazend-embed`            | Python | `e5` / sentence-transformers | ML glue: note embeddings for semantic recall (serves `blazend-mind`'s `MemoryStore`). |
 | `blazend-bootstrap`        | Python | stdlib                 | First-boot pairing flow.                              |
+| `blazend-textdoor`         | Python | stdlib                 | Typed commands over HTTP, handed to the orchestrator through a spool; matched by `blazend-nlu --match`. Off by default. |
 | `blazend-config` (library) | Python | pydantic               | Layered YAML loader; shared by every Python unit.      |
 
 **Spoken reminder times** are parsed in one place, `jessica_core::parse_reminder`

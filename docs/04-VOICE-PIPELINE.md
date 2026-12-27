@@ -237,6 +237,74 @@ A program's question (`"expects": "answer"`) additionally opens a wake-less
 answer window: the next utterance goes to llm-gate instead of the intent router.
 See [`23-OWNER-NOTICES.md`](23-OWNER-NOTICES.md) §3.1.
 
+## Typed commands (`blazend-textdoor`) — 2026-12-27
+
+A sentence typed on another machine of the owner's runs like a spoken command.
+The answer goes back to the sender **and** is spoken at home. Off by default;
+settings: [`07-CONFIGURATION.md`](07-CONFIGURATION.md), "Typed commands".
+
+```
+Mac ──HTTP──> blazend-textdoor ──text-in/<id>.json──> orchestrator ── blazend-nlu --match
+    <──────────────────────────<─text-out/<id>.json──     │ match → the voice path's dispatch
+                                                          └ miss  → nlu.miss + request_id → brain
+```
+
+`POST /v1/command` with `Authorization: Bearer <token>` and
+`{"text": "która godzina", "lang": "pl"}` (`lang` is optional: what she speaks
+now) returns `{"reply", "intent", "handled", "lang"}`. `GET /healthz` returns
+`{"ok": true}`.
+
+| Status | Meaning |
+|---|---|
+| 200 | She answered. `handled: false`: not done; `reply` says why |
+| 400 / 411 / 413 | Bad JSON, no text, over `max_chars`, unknown `lang` / no length / body over 16 KiB |
+| 401 / 403 | No or wrong token / a caller outside `allow_from`, or the shareable token |
+| 429 | Over `rate.max_per_minute` |
+| 503 | No answer within `timeout_s`; `reply` says which of the two below |
+
+- **Matching.** The orchestrator runs `blazend-nlu --match` once per sentence:
+  the router, trigger file and reminder parsing of the voice path, on
+  stdin/stdout, without a socket. Nothing on `asr.sock` or `nlu.sock` changes, so
+  the wake window, voice-ID and the "Potwierdzasz?" of an uncertain transcript
+  never see typed text.
+- **Running.** `Orchestrator._run_command`, the same method as for speech. No
+  training label is written, the morning summary is not triggered and no
+  microphone window opens afterwards. "Nagraj notatkę" and "naucz się mojego głosu"
+  do open the microphone at home, after the usual spoken prompt.
+- **A sentence no command matches** goes to the brain like any open question. Its
+  reply comes back by `request_id`; a command the brain picks by meaning runs.
+- **Confirmations** (reboot, SSH, cloud switch) are asked at home; the sender gets
+  „Czekam na potwierdzenie w domu.” A typed „potwierdzam” is not accepted; a typed
+  „nie” withdraws it. Typed text never answers a program's question
+  ([`23-OWNER-NOTICES.md`](23-OWNER-NOTICES.md) §3) or a ringing call.
+- **Taking turns.** A command waits while a call rings or runs, a question,
+  confirmation or guided dialog is open, she listens for a follow-up, or a spoken
+  command is being worked on. When the sender's time is up before it started, it
+  is withdrawn and never runs („Spróbuj ponownie za chwilę”). If it had started,
+  it finishes at home („Jeszcze nad tym pracuję”), so don't send it again.
+- **Over a playing stream** a spoken answer is not heard at home, as with a voice
+  command; the sender still gets it.
+
+From a terminal on the same machine: `scripts/jessica-text "która godzina"`, with
+the token in `BLAZEN_GATEWAY_TOKEN`.
+
+**Turning it on** (the owner's desktop): `enabled`, `listen` and `allow_from` in
+the site's `textdoor.yaml`, the token in `secrets.env`, then `systemctl --user
+enable --now blazend-textdoor` and a restart of the orchestrator, which reads
+`enabled` when it starts.
+
+**Mac / iPhone Shortcut.** Name it, say, "Jessica"; Siri starts it by that name.
+
+1. *Dictate Text* — language Polish (or English), stop listening after a pause.
+2. *Get Contents of URL* — `http://<paul>:18110/v1/command`, preferably the
+   Tailscale address. Method POST; headers `Authorization` = `Bearer <token>`;
+   request body JSON with the text field `text` = *Dictated Text* (and `lang` =
+   `en` when dictating English).
+3. *Get Dictionary Value* — `reply` in *Contents of URL*.
+4. *Speak Text* — *Dictionary Value*, in the same language.
+
+The token sits in the shortcut in plain text, so do not share the shortcut.
+
 ## Intercom — calls between Jessica nodes (`scripts/call.py`)
 
 Full-duplex voice between two nodes (e.g. paul ↔ jessica-ts), MVP 2026-09-22.

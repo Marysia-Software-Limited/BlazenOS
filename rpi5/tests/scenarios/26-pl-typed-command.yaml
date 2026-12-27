@@ -1,0 +1,36 @@
+id: 26-pl-typed-command
+language: pl
+description: >
+  Zdanie napisane na innym komputerze właściciela (drzwi tekstowe, 2026-12-27)
+  działa jak komenda głosowa: odpowiedź wraca do nadawcy i pada w domu. O to,
+  co wymaga potwierdzenia, Jessica pyta w domu; napisane "potwierdzam" nie
+  wystarcza.
+tags: [textdoor, commands, pl]
+preconditions:
+  textdoor.enabled: true
+turns:
+  - inject: typed_command
+    params: {text: "ustaw głośność na 40"}
+    expect:
+      sender_gets_contains: "40"
+      assistant_says_contains: "40"
+  - inject: typed_command
+    params: {text: "przypomnij mi jutro o siódmej o lekach"}
+    expect:
+      sender_gets_contains: "jutro o 07:00: o lekach"
+      assistant_says_contains: "jutro o 07:00: o lekach"
+  - inject: typed_command
+    params: {text: "zrestartuj system"}
+    expect:
+      sender_gets_contains: "Czekam na potwierdzenie w domu"
+      sender_handled: false
+  - inject: typed_command
+    params: {text: "potwierdzam"}
+    expect:
+      sender_gets_contains: "Czekam na potwierdzenie w domu"
+      sender_handled: false
+  - user: "nie"
+    expect:
+      assistant_says_contains: "Anulowane"
+postconditions:
+  no_unit_restarts: true

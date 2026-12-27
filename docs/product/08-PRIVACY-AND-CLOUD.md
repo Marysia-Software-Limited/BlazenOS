@@ -72,6 +72,24 @@ authenticated LLM gateway over Tailscale (see `docs/07-CONFIGURATION.md`).
   gateway on the home network, over plain HTTP with a token. From there the rules
   above apply, so Claude or ChatGPT may answer.
 
+### Typed commands over the network (2026-12-27)
+
+`blazend-textdoor` (off by default) lets the owner's other machines send Jessica a
+typed sentence.
+
+* **Who:** callers from `textdoor.yaml allow_from` with the owner's full gateway
+  token. That token is then worth as much as the owner's voice at home, except that
+  it can neither confirm what needs a confirmation nor answer a program's question.
+  Every client that holds it can give commands, coding agents included.
+* **In transit:** plain HTTP. Over Tailscale it is encrypted; on the home network
+  the token and the sentence are readable to whoever can listen in.
+* **What is kept:** the door and the orchestrator log the length, the intent and the
+  caller's address, not the sentence. It passes through a directory only the service
+  user can read, and is deleted when it is read. The brain treats an open question
+  as a spoken one: the same cloud rules, and the same conversation history, which
+  the nightly review reads.
+* **Dictation in a Mac or iPhone Shortcut** is Apple's, under Apple's rules.
+
 ### Extended 2026-12-22: knowledge passages and the nightly Claude review
 
 Owner decisions: paul's resources become a knowledge base (RAG), and Claude

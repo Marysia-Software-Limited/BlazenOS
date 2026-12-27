@@ -11,6 +11,7 @@ The machine as a whole (disks, desktop, backups) is documented in
 | Unit (user unit unless marked) | What | Listens on | Starts |
 |---|---|---|---|
 | `blazend-llm-gateway` | the gate (llm-gate) | `0.0.0.0:18100` (token), `0.0.0.0:11500` (Ollama protocol, no token) | at login (linger) |
+| `blazend-textdoor` | typed commands for Jessica ([`../04-VOICE-PIPELINE.md`](../04-VOICE-PIPELINE.md)); **not enabled yet** (2026-12-27) | port 18110 (full token only), addresses in the site's `textdoor.yaml` | with `blazend.target` once enabled |
 | `jessica-bocian` | Bocian-S, Jessica's own model, 780M | `127.0.0.1:18080` | at login |
 | `vllm-fast-proxy.socket` → `vllm-fast` | `qwen-fast`, coding, RTX 3090 (llama.cpp in spite of the name) | `0.0.0.0:12000` → `127.0.0.1:12001` | **on any connection**; stops 10 min after the last one |
 | `ollama` (system) | bge-m3, Bielik 11B on the 3090 | `*:11434` | at boot, models on demand |

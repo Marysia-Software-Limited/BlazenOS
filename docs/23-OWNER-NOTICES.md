@@ -76,6 +76,9 @@ to answer. **An unanswered question is never consent.**
 - With no question open, the `proxy_answer` command
   (`configs/intents/system.yaml`, PL + EN triggers) is ignored, and an
   utterance that is not an answer runs as an ordinary command.
+- A typed command ([`04-VOICE-PIPELINE.md`](04-VOICE-PIPELINE.md), "Typed commands")
+  is never an answer: an agent that holds the gate's token could otherwise approve
+  its own question.
 
 ### 3.1 The answer window (2026-12-27)
 

@@ -76,6 +76,7 @@ The implementation language of each unit is fixed by
 | `blazend-audio-out`        | Rust   | `cpal` + `rodio` mixer                  | ~25 MB       |
 | `blazend-health`           | Rust   | `tokio` watchdog + sd-notify            | ~10 MB       |
 | `blazend-bootstrap`        | Python | stdlib (first-boot pairing)             | ~20 MB (transient) |
+| `blazend-textdoor`         | Python | stdlib HTTP server (typed commands; not enabled) | not measured |
 | `blazend-ssh-recovery`     | Shell  | systemd timer                            | ~5 MB        |
 
 Total resident set on Pi 5 **16 GB** with multilingual `medium` ASR +

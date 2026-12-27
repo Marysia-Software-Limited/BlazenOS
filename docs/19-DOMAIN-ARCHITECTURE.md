@@ -133,7 +133,7 @@ implementation is its first adapter set. (Android/iOS adapter columns fill in at
 | **voice-input** | `Capture`/`Wake`/`Vad`/`Asr` ports; wake-word pipeline (`jessica-wake`) | `blazend-audio-in`, `blazend-wake`, `wakeword/`, `asr/`, `blazend-audioring` | `audio.yaml`, `asr.yaml`, `wake-word.yaml` |
 | **voice-output** | `Tts`/`Playback` ports | `blazend-tts`, `blazend-audio-out`, `blazend-player`, `radio_control.py` | `tts.yaml`, `radio.yaml` |
 | **audiobook** | `audiobook-catalog` (Python: catalog/resolver/progress — **first Python domain lib**), `blazend-audiobook` (Rust: decode+seek+dynamics+position behind `AudioSink`) | Pi: `audiobooks.py`/`audiobook_progress.py` shims + `blazend-player` (ALSA sink, Phase C); macOS: `macos/agent` (Calibre+Apple-TTS ingest) + `macos/player` (cpal sink) | `catalog.json` |
-| **systems** | lifecycle/health contract; owner notices and questions (`llm_gate.owner`, `domains/llm-gate`) | `stage-blazen/`, systemd units, `blazend-health`, `bootstrap/`, `recovery.py`, the supervisor's spool watcher and voice answers, `scripts/jessica` | `system.yaml`, `notify.yaml` |
+| **systems** | lifecycle/health contract; owner notices and questions (`llm_gate.owner`, `domains/llm-gate`) | `stage-blazen/`, systemd units, `blazend-health`, `bootstrap/`, `recovery.py`, the supervisor's spool watcher and voice answers, `scripts/jessica`, the text door (`textdoor/`, `orchestrator/text_commands.py`, `scripts/jessica-text`) | `system.yaml`, `notify.yaml`, `textdoor.yaml` |
 | **contract** (shared) | `blazend-ipc`, `configs/_schema/events/` | Python `ipc/`+`events/` | — |
 
 ### `domains/jessica-wake` — one wake-word pipeline (2026-12-24)

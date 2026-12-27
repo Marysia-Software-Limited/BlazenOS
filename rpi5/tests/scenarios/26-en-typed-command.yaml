@@ -1,0 +1,35 @@
+id: 26-en-typed-command
+language: en
+description: >
+  A sentence typed on another computer of the owner's (text door, 2026-12-27) runs
+  like a spoken command: the answer goes back to the sender and is said at home.
+  What needs a confirmation is asked at home; a typed "confirm" is not enough.
+tags: [textdoor, commands, en]
+preconditions:
+  textdoor.enabled: true
+turns:
+  - inject: typed_command
+    params: {text: "volume up"}
+    expect:
+      sender_gets_contains: "Volume"
+      assistant_says_contains: "Volume"
+  - inject: typed_command
+    params: {text: "remind me tomorrow at seven about the pills"}
+    expect:
+      sender_gets_contains: "tomorrow at 07:00: the pills"
+      assistant_says_contains: "tomorrow at 07:00: the pills"
+  - inject: typed_command
+    params: {text: "reboot the system"}
+    expect:
+      sender_gets_contains: "Waiting for confirmation at home"
+      sender_handled: false
+  - inject: typed_command
+    params: {text: "confirm"}
+    expect:
+      sender_gets_contains: "Waiting for confirmation at home"
+      sender_handled: false
+  - user: "never mind"
+    expect:
+      assistant_says_contains: "ancel"
+postconditions:
+  no_unit_restarts: true
