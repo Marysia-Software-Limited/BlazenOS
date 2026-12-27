@@ -217,3 +217,12 @@ def test_imperial_units_when_configured(monkeypatch, tmp_path):
                           "weather_code": 0, "wind_speed_10m": 5.0})
     cond = c.current()
     assert cond.units_temp == "°F" and cond.units_wind == "mph"
+
+
+def test_a_time_after_w_is_not_a_city() -> None:
+    from blazend.domains.ai_orchestrator.adapters.rpi5.assistant.weather import names_a_place
+    for t in ("nocy", "sobotę", "piątek", "tym tygodniu", "ciągu dnia", "najbliższych dniach",
+              "weekend", "the morning", "", None):
+        assert not names_a_place(t), t
+    for t in ("Gdańsku", "Nowym Sączu", "Sobótce"):
+        assert names_a_place(t), t

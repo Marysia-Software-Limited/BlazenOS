@@ -316,6 +316,43 @@ def test_rain_forecast_the_day_after_tomorrow() -> None:
     assert not none.ok and none.text == "Nie mam dostępu do prognozy opadów."
 
 
+def test_rain_forecast_says_the_city_that_was_named() -> None:
+    def transport(url: str) -> dict:
+        if "geocoding" in url:
+            return {"results": [{"name": "Gdańsk", "latitude": 54.35, "longitude": 18.65}]}
+        return {
+            "current": {"time": "2026-07-11T11:00", "temperature_2m": 19.0},
+            "daily": {"precipitation_probability_max": [76, 40, 15]},
+            "hourly": {"time": [], "precipitation_probability": []},
+        }
+    tools = _tools(weather=WeatherClient(transport=transport))
+    assert tools.rain_forecast("Gdańsku", "", "pl").text.startswith("Gdańsk: Szansa opadów dziś 76%.")
+    assert tools.rain_forecast("Gdańsku", "jutro", "pl").text == "Gdańsk: Jutro szansa opadów 40%."
+    assert tools.rain_forecast("Gdańsku", "pojutrze", "pl").text == "Gdańsk: Pojutrze szansa opadów 15%."
+    assert tools.rain_forecast("Gdańsk", "tomorrow", "en").text == "Gdańsk: Tomorrow the chance of rain is 40%."
+    # no city in the question → no name in the answer
+    assert tools.rain_forecast(None, "jutro", "pl").text == "Jutro szansa opadów 40%."
+
+
+def test_rain_forecast_for_a_time_after_w_names_no_city() -> None:
+    res = _tools(weather=_rain_weather()).rain_forecast("sobotę", "", "pl")
+    assert res.text.startswith("Szansa opadów dziś 76%.")
+
+
+def test_rain_forecast_for_a_city_that_is_not_found_names_the_one_answered() -> None:
+    def transport(url: str) -> dict:
+        if "geocoding" in url:
+            return {"results": []}
+        return {
+            "current": {"time": "2026-07-11T11:00", "temperature_2m": 19.0},
+            "daily": {"precipitation_probability_max": [76, 40]},
+            "hourly": {"time": [], "precipitation_probability": []},
+        }
+    tools = _tools(weather=WeatherClient(transport=transport))
+    place = tools.weather.default_place.name
+    assert tools.rain_forecast("Xyzowie", "jutro", "pl").text == f"{place}: Jutro szansa opadów 40%."
+
+
 def test_rain_forecast_omits_peak_below_threshold() -> None:
     # All hours under the 40% peak threshold → no "najwięcej koło" clause.
     calm = (["2026-07-11T11:00", "2026-07-11T12:00"], [10, 20])

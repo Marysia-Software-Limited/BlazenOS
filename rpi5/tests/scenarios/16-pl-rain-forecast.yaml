@@ -28,5 +28,10 @@ turns:
     expect:
       assistant_says_contains: "Pojutrze"
       assistant_language: pl
+
+  - user: "czy w Gdańsku będzie jutro padać"
+    expect:
+      assistant_says_contains: "Gdańsk: Jutro"
+      assistant_language: pl
 postconditions:
   no_unit_restarts: true

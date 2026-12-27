@@ -755,6 +755,13 @@ intents:
         # unprompted forecast (seen live 2026-07-13).
         # 2026-12-26: day AND place ("czy będzie padać pojutrze w Gdańsku") — before
         # the place-only trigger, which would drop the day.
+        # 2026-12-27: the day after the place ("czy będzie padać w Gdańsku jutro"),
+        # and the place before the verb ("czy w Nowym Sączu będzie padać", "czy
+        # jutro w Gdańsku będzie padać") — both were answered for the default place.
+        - "\\bpad\\w*.*\\b(?:w|we)\\s+(?P<place>[a-ząćęłńóśźż'’\\- ]+?)\\s+(?P<when>pojutrze|jutro)\\s*$"
+        - "\\b(?P<when>pojutrze|jutro)\\s+(?:w|we)\\s+(?P<place>[a-ząćęłńóśźż'’\\-]+(?: [a-ząćęłńóśźż'’\\-]+){0,2}?)\\s+(?:b(?:ę|e)dzie\\s+)?pad\\w*"
+        - "\\b(?:w|we)\\s+(?P<place>[a-ząćęłńóśźż'’\\-]+(?: [a-ząćęłńóśźż'’\\-]+){0,2}?)\\s+(?:b(?:ę|e)dzie\\s+)?(?P<when>pojutrze|jutro)\\s+(?:b(?:ę|e)dzie\\s+)?pad\\w*"
+        - "\\b(?:w|we)\\s+(?P<place>[a-ząćęłńóśźż'’\\-]+(?: [a-ząćęłńóśźż'’\\-]+){0,2}?)\\s+(?:(?:dzi(?:ś|s)|dzisiaj|teraz|b(?:ę|e)dzie)\\s+)*pad\\w*"
         - "\\bpad\\w*.*\\b(?P<when>pojutrze|jutro)\\s+(?:w|we)\\s+(?P<place>[a-ząćęłńóśźż'’\\- ]+?)\\s*$"
         - "\\b(?P<when>pojutrze|jutro)\\b.*\\bpad\\w*.*\\b(?:w|we)\\s+(?P<place>[a-ząćęłńóśźż'’\\- ]+?)\\s*$"
         - "(?:czy )?(?:b(ę|e)dzie )?\\bpad\\w*.*\\b(?:w|we)\\s+(?P<place>[a-ząćęłńóśźż'’\\- ]+?)\\s*$"
@@ -770,6 +777,9 @@ intents:
         - "\\bdeszcz\\w*|\\bopad\\w*|\\bparasol\\w*"
         - "czy (wzi(ą|a)(ć|c)|potrzebuj\\w*).*parasol\\w*"
       en:
+        # 2026-12-27: a day with the place, either order.
+        - "rain.*\\bin\\s+(?P<place>[a-z'’\\- ]+?)\\s+(?P<when>the day after tomorrow|tomorrow)\\s*$"
+        - "rain.*?\\b(?P<when>the day after tomorrow|tomorrow)\\s+in\\s+(?P<place>[a-z'’\\- ]+?)\\s*$"
         - "rain.*\\bin\\s+(?P<place>[a-z'’\\- ]+?)\\s*$"
         - "(?P<when>the day after tomorrow|tomorrow).*\\brain\\b"
         - "\\brain\\b.*?(?P<when>the day after tomorrow|tomorrow)"

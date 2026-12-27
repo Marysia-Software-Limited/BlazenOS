@@ -49,9 +49,18 @@ _GEOCODE = "https://geocoding-api.open-meteo.com/v1/search?name={q}&count=1&lang
 # "pogoda jutro w nocy", "tomorrow in the morning": a time after "w"/"in", never
 # a city to look up.
 _NOT_A_PLACE = re.compile(
-    r"(nocy|dzie(ń|n)|po(ł|l)udnie|ci(ą|a)gu dnia|weekend|(the )?(morning|afternoon|evening))",
+    r"(nocy|dzie(ń|n)|po(ł|l)udnie|ci(ą|a)gu \w+|weekend|(the )?(morning|afternoon|evening)"
+    r"|poniedzia(ł|l)ek|wtorek|(ś|s)rod(ę|e)|czwartek|pi(ą|a)tek|sobot(ę|e)|niedziel(ę|e)"
+    r"|(tym|przysz(ł|l)ym) tygodniu|najbli(ż|z)sz\w+ \w+|tej chwili)",
     re.IGNORECASE,
 )
+
+
+def names_a_place(text: str | None) -> bool:
+    """Whether the words caught after "w" / "in" can be a city at all — a time
+    ("w nocy", "w sobotę", "in the morning") is not."""
+    words = (text or "").strip()
+    return bool(words) and not _NOT_A_PLACE.fullmatch(words)
 
 # "w Gdańsku", "w Warszawie": after "w" a Polish city stands in the locative, which
 # the geocoder does not know (2026-12-26: every such question was answered for the
@@ -223,7 +232,7 @@ class WeatherClient:
 
     def geocode(self, place: str, lang: str = "pl") -> Place | None:
         """Resolve a city name → coordinates (or ``None`` if not found/disabled)."""
-        if not self._allow_geocoding or not place.strip() or _NOT_A_PLACE.fullmatch(place.strip()):
+        if not self._allow_geocoding or not names_a_place(place):
             return None
         # The geocoder also matches by prefix ("Krakowie" → Krakowiec), so a result
         # with exactly the asked name wins over the first result of an earlier form.

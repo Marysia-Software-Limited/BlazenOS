@@ -28,5 +28,10 @@ turns:
     expect:
       assistant_says_contains: "day after tomorrow"
       assistant_language: en
+
+  - user: "will it rain in Gdansk tomorrow"
+    expect:
+      assistant_says_contains: "Tomorrow the chance of rain"
+      assistant_language: en
 postconditions:
   no_unit_restarts: true

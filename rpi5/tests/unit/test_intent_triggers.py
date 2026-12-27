@@ -636,6 +636,33 @@ def test_add_reminder_names_what_is_added(q, lang, kind):
     assert name == "add_reminder" and params.get("kind") == kind
 
 
+def _first_groups(name: str, text: str, lang: str = "pl") -> dict[str, str | None]:
+    """The groups of the first trigger that matches — what blazend-nlu sends."""
+    for p in _triggers(name, lang):
+        if m := p.search(text):
+            return m.groupdict()
+    raise AssertionError(f"no {name} trigger matches {text!r}")
+
+
+@pytest.mark.parametrize(("q", "lang", "place", "when"), [
+    ("czy w Nowym Sączu będzie padać", "pl", "Nowym Sączu", None),
+    ("czy w Gdańsku pada", "pl", "Gdańsku", None),
+    ("czy w Gdańsku będzie dzisiaj padać", "pl", "Gdańsku", None),
+    ("czy jutro w Gdańsku będzie padać", "pl", "Gdańsku", "jutro"),
+    ("czy w Gdańsku będzie jutro padać", "pl", "Gdańsku", "jutro"),
+    ("czy w Zielonej Górze pojutrze będzie padać", "pl", "Zielonej Górze", "pojutrze"),
+    ("czy będzie padać w Gdańsku jutro", "pl", "Gdańsku", "jutro"),
+    ("czy będzie padać jutro w Gdańsku", "pl", "Gdańsku", "jutro"),
+    ("czy będzie padać w Gdańsku", "pl", "Gdańsku", None),
+    ("will it rain in Gdansk tomorrow", "en", "Gdansk", "tomorrow"),
+    ("will it rain the day after tomorrow in New York", "en", "New York", "the day after tomorrow"),
+    ("will it rain in Gdansk", "en", "Gdansk", None),
+])
+def test_rain_place_wherever_it_stands(q, lang, place, when):
+    got = _first_groups("rain_forecast", q, lang)
+    assert got.get("place") == place and got.get("when") == when, (q, got)
+
+
 # The words after the command reach the time parser whole (blazend-nlu, 2026-12-25).
 @pytest.mark.parametrize(("q", "lang", "intent", "text"), [
     ("przypomnij mi 31 grudnia o dziewiątej o lekach", "pl", "add_reminder", "31 grudnia o dziewiątej o lekach"),

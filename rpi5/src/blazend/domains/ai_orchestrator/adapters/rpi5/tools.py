@@ -54,6 +54,7 @@ from blazend.domains.ai_orchestrator.adapters.rpi5.assistant.weather import (
     WeatherError,
     days_ahead,
     describe_code,
+    names_a_place,
 )
 from blazend.domains.ai_orchestrator.core.cloud_spend import openai_client
 from blazend.domains.context.adapters.rpi5.embeddings import EmbedderError
@@ -636,20 +637,23 @@ class Tools:
                 "error", {"reason": "rain_unavailable"},
             )
 
+        # A named city is said back, so an answer for another place (the city was
+        # not found → the default one) is never taken for the asked one.
+        named = msg("rain.place_prefix", lang, place=o.place) if names_a_place(place_name) else ""
         if ahead == 2:  # "pojutrze": that day's chance or nothing — never today's as its answer
             if o.day_after_max is None:
                 return ToolResult(False, msg("rain.unavailable", lang), "error", {"reason": "rain_no_data"})
-            text = msg("rain.day_after", lang, prob=o.day_after_max)
+            text = named + msg("rain.day_after", lang, prob=o.day_after_max)
             return ToolResult(True, text, "rain",
                               {"when": "day_after", "place": o.place, "day_after": o.day_after_max})
         if ahead == 1 and o.tomorrow_max is not None:
-            text = msg("rain.tomorrow", lang, prob=o.tomorrow_max)
+            text = named + msg("rain.tomorrow", lang, prob=o.tomorrow_max)
             return ToolResult(True, text, "rain",
                               {"when": "tomorrow", "place": o.place, "tomorrow": o.tomorrow_max})
 
         # Today (default): chance first, then WHEN it peaks, then tomorrow as a tail.
         today = o.today_max if o.today_max is not None else (o.peak_prob or 0)
-        text = msg("rain.today", lang, prob=today)
+        text = named + msg("rain.today", lang, prob=today)
         if o.peak_hour is not None and o.peak_prob is not None and o.peak_prob >= self.weather._peak_threshold:
             text += msg("rain.peak_suffix", lang, hour=o.peak_hour)
         if o.tomorrow_max is not None:

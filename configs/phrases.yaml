@@ -426,6 +426,10 @@ messages:
   rain.unavailable:
     pl: "Nie mam dostępu do prognozy opadów."
     en: "I don't have access to the rain forecast."
+  # Leads a rain answer when a city was named in the question.
+  rain.place_prefix:
+    pl: "{place}: "
+    en: "{place}: "
   rain.tomorrow:
     pl: "Jutro szansa opadów {prob}%."
     en: "Tomorrow the chance of rain is {prob}%."

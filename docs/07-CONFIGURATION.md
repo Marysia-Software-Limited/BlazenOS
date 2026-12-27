@@ -975,6 +975,9 @@ Two explicit, user-initiated web lookups (Polish-first):
   English equivalents), matched **before** general weather so a rain question
   leads with the **chance of rain** — never a full conditions dump. The reply is
   rain-first: *"Szansa opadów dziś N%. Najwięcej koło H:00. Jutro M%."*
+  When the question names a city, the reply starts with the city it is for
+  (*"Gdańsk: Jutro szansa opadów N%."*) — also when the city was not found and
+  the default place answered.
   `forecast_days` (default 2) covers today + tomorrow so "a jutro?" is
   answerable; `hourly_window_h` (default 8) is how far ahead the peak-hour is
   scanned; `rain_peak_threshold` (default 40 %) is the chance below which the
