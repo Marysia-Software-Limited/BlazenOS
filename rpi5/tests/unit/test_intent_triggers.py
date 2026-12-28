@@ -182,6 +182,8 @@ def test_a_command_an_earlier_intent_also_takes(intent, lang, q):
 
 # -- sentences an intent must leave alone --------------------------------------
 _NOT_COMMANDS = {
+    # the singular is a message (to leave, or one from Telegram), not the news
+    ("news_brief", "pl"): ["przeczytaj wiadomość", "jaka wiadomość"],
     # the actual false positive that started music from room chatter
     ("music_prev", "pl"): ["A wtedy z poprzedniej rodziny też są zaproszeni?"],
     ("music_next", "pl"): ["Następnym razem zrobię to inaczej, obiecuję.",
