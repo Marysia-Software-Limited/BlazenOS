@@ -179,7 +179,7 @@ DESC: dict[str, str] = {
                       "dopiero po „potwierdzam”."),
     "telegram_reply": ("Odpowiada na ostatnią wiadomość z Telegrama: treść "
                        "(parametr `text`) jest czytana głosowo i wysyłana "
-                       "dopiero po potwierdzeniu „tak”. Komenda nazywa kanał "
+                       "dopiero po „potwierdzam”. Komenda nazywa kanał "
                        "albo adresata: „odpisz …”, „odpisz/odpowiedz na "
                        "telegramie …”, „odpisz/odpowiedz mu|jej|im …”, "
                        "„reply on telegram …”, „text back …”, „text "

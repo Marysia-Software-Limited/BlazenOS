@@ -1,6 +1,6 @@
 # Komenda: `telegram_reply`
 
-> Odpowiada na ostatnią wiadomość z Telegrama: treść (parametr `text`) jest czytana głosowo i wysyłana dopiero po potwierdzeniu „tak”. Komenda nazywa kanał albo adresata: „odpisz …”, „odpisz/odpowiedz na telegramie …”, „odpisz/odpowiedz mu|jej|im …”, „reply on telegram …”, „text back …”, „text him|her|them back …”, „reply to him|her|them …”; wiodące „że” / „that” nie należy do treści. Gołe „odpowiedz …” i „reply …” nie są komendą — te same czasowniki otwierają też pytanie lub prośbę.
+> Odpowiada na ostatnią wiadomość z Telegrama: treść (parametr `text`) jest czytana głosowo i wysyłana dopiero po „potwierdzam”. Komenda nazywa kanał albo adresata: „odpisz …”, „odpisz/odpowiedz na telegramie …”, „odpisz/odpowiedz mu|jej|im …”, „reply on telegram …”, „text back …”, „text him|her|them back …”, „reply to him|her|them …”; wiodące „że” / „that” nie należy do treści. Gołe „odpowiedz …” i „reply …” nie są komendą — te same czasowniki otwierają też pytanie lub prośbę.
 
 ## Wyzwalacze (PL — runtime)
 

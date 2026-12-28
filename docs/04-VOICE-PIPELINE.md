@@ -414,3 +414,38 @@ the first sentence:
 - The reply path logs the request id and the outcome word only — never the
   text, the sender's name or a chat id. (The inbound allow-list line keeps
   its chat id, as above.)
+
+### A new message to a contact (2026-12-28)
+
+The same path starts a *new* message to a named contact, not a reply to
+the last inbound one.
+
+- Sentence forms always name the channel. PL: "napisz do <who> na
+  telegramie[,:] [że] <text>", "wyślij do <who> na telegramie …",
+  "napisz/wyślij na telegramie do <who> …" (one word there); EN:
+  "message <who> on telegram[,:] [that] <text>", "text <who> on
+  telegram …". <who> is one or two words — a contact's name or one of
+  its aliases.
+- `configs/telegram.yaml` holds `contacts:` — a list of
+  `{name, aliases: [..], chat: <id>}`, empty by default. The aliases
+  carry the inflected forms the owner actually says ("Ani", "Anię"). A
+  contact whose chat is not in `allowed_chats` is ignored; the bridge
+  logs one warning with the count only.
+- With `reply.enabled` true the bridge writes `<runtime>/telegram-contacts.json`
+  — `{"contacts": [{"name", "aliases"}]}`, names and aliases only,
+  never a chat id — and removes it at every start.
+- Jessica matches the spoken <who> to exactly one contact (name or
+  alias, case-insensitive, end punctuation dropped; no stemming, no
+  fuzzy match). No match, or several, → "Nie znam takiej osoby. Znam:
+  …." / "I do not know that contact. I know: …." (up to five names),
+  or "Nie mam żadnych kontaktów na Telegramie." / "I have no Telegram
+  contacts." when there are none; nothing is pending.
+- Otherwise the read-back and the confirm/cancel step are the dictated
+  reply's: "Do <name>: <text>. Powiedz: potwierdzam, żeby wysłać, albo:
+  anuluj." Only „potwierdzam" sends; „anuluj" or 60 s of silence drops
+  it, and a plain „tak" does not confirm.
+- The spool request is `{"to": "<contact name>", "text": …}`; the
+  bridge resolves the NAME to its chat, and an unknown name gives the
+  outcome `no_contact` → "Nie ma już takiego kontaktu." / "That contact
+  is gone." The other outcome words and the at-most-once rule are the
+  dictated reply's.

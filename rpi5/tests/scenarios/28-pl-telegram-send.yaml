@@ -1,0 +1,33 @@
+id: 28-pl-telegram-send
+language: pl
+description: >
+  Nowa wiadomość do znanego kontaktu na Telegramie (2026-12-28): zdanie
+  nazywa kanał i adresata, Jessica czyta tekst na głos i pyta o zgodę
+  ("Powiedz: potwierdzam, żeby wysłać, albo: anuluj"); „potwierdzam"
+  wysyła, „anuluj" odrzuca. Wiadomość do osoby, której Jessica nie zna,
+  kończy się „Nie znam takiej osoby.” i nic nie zostaje w kolejce.
+  Ten scenariusz nie sprawdzi pliku kontaktów (format scenariuszy go
+  nie ustawia) ani tego, co trafia do kolejki wysyłki — jest tylko
+  zdaniem po stronie głosu.
+  PL parity: 28-en-telegram-send.
+tags: [telegram, send, confirmation, pl]
+preconditions:
+  telegram.reply.enabled: true
+turns:
+  - user: "dżesika, napisz do Anii na telegramie: cześć, dzwonię"
+    expect:
+      spoken_contains: "Powiedz: potwierdzam, żeby wysłać, albo: anuluj."
+  - user: "potwierdzam"
+    expect:
+      spoken_contains: "Wysłane."
+  - user: "napisz do Anii na telegramie, że wracam pociągiem"
+    expect:
+      spoken_contains: "Powiedz: potwierdzam"
+  - user: "anuluj"
+    expect:
+      spoken_contains: "Anulowane."
+  - user: "napisz do Zenona na telegramie: cześć"
+    expect:
+      spoken_contains: "Nie znam takiej osoby."
+postconditions:
+  no_unit_restarts: true

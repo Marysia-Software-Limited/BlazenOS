@@ -1293,6 +1293,16 @@ spool never piles up. The voice path (sentence forms, the read-back and
 the confirm/cancel step) is documented in
 [`04-VOICE-PIPELINE.md`](04-VOICE-PIPELINE.md) §Telegram bridge.
 
+A *new* message (2026-12-28) reads its addressee from `contacts:` — a
+list of `{name, aliases: [..], chat: <id>}`, empty by default. `aliases`
+holds the inflected forms the owner says ("Ani", "Anię") next to the
+name; matching is exact, case-insensitive, with end punctuation dropped.
+A contact whose chat is missing from `allowed_chats` is ignored, and the
+bridge logs one warning with the count only. For the voice path the
+bridge writes `<runtime>/telegram-contacts.json` — `{"contacts":
+[{"name", "aliases"}]}`, names and aliases only, never a chat id — and
+removes it at every start.
+
 ## Schema validation
 
 `configs/_schema/*.json` holds JSON Schema for every config file. The

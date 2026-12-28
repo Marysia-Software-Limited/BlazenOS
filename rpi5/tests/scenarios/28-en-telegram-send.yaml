@@ -1,0 +1,32 @@
+id: 28-en-telegram-send
+language: en
+description: >
+  A new Telegram message to a known contact (2026-12-28): the sentence
+  names the channel and the addressee, Jessica reads the text back and
+  asks for consent ("Say: confirm, to send it, or: cancel."); "confirm"
+  sends it and "cancel" drops it. A message to a person Jessica does not
+  know ends with "I do not know that contact." and nothing is pending.
+  This scenario cannot check the contacts file (the format cannot place
+  it) nor what lands in the spool — it is the voice side only.
+  PL parity: 28-pl-telegram-send.
+tags: [telegram, send, confirmation, en]
+preconditions:
+  telegram.reply.enabled: true
+turns:
+  - user: "jessica, message Ania on telegram: hello, I am calling"
+    expect:
+      spoken_contains: "Say: confirm, to send it, or: cancel."
+  - user: "confirm"
+    expect:
+      spoken_contains: "Sent."
+  - user: "text Ania on telegram that I am coming back by train"
+    expect:
+      spoken_contains: "Say: confirm"
+  - user: "cancel"
+    expect:
+      spoken_contains: "Cancelled."
+  - user: "message Zenon on telegram: hello"
+    expect:
+      spoken_contains: "I do not know that contact."
+postconditions:
+  no_unit_restarts: true
