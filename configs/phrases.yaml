@@ -1100,8 +1100,8 @@ messages:
 
   # -- telegram: the dictated reply to the last message ----------------------
   telegram.reply.ask:
-    pl: "Do {name}: {text}. Wysłać?"
-    en: "To {name}: {text}. Send it?"
+    pl: "Do {name}: {text}. Powiedz: potwierdzam, żeby wysłać, albo: anuluj."
+    en: "To {name}: {text}. Say: confirm, to send it, or: cancel."
   telegram.reply.sent:
     pl: "Wysłane."
     en: "Sent."

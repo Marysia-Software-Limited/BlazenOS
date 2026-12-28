@@ -17,12 +17,15 @@ import fnmatch
 import json
 import os
 import time
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from blazend.domains.ai_orchestrator.adapters.rpi5.assistant import telegram_reply
 from blazend.i18n import msg
+from blazend.ipc import runtime_dir
 
 if TYPE_CHECKING:
     from blazend.domains.ai_orchestrator.adapters.rpi5.tools import Tools
@@ -114,6 +117,11 @@ class IntentDispatcher:
         # "potwierdzam" hours later must not restart the machine.
         self._confirm_timeout_s = float(policy_cfg.get("confirm_timeout_s", 60))
         self._clock = time.monotonic
+        # The dictated reply reads/writes the bridge's runtime directory and
+        # waits for its done file; callables/hooks so tests point them at
+        # tmp_path and a recording fake instead of the live node.
+        self._runtime_dir: Callable[[], Path] = runtime_dir
+        self._wait_outcome: Callable[..., str] = telegram_reply.wait_outcome
         allowed = self._allow.get("languages.pinned", {}).get("allowed_values", ["pl", "en"])
         self._supported = tuple(c for c in allowed if c)
         # Runtime language envelope (system.yaml languages.enabled — PL-only
@@ -266,9 +274,45 @@ class IntentDispatcher:
         if self._pending["remaining"] > 0:
             self._pending["at"] = self._clock()  # the second "potwierdzam" gets its own time
             return DispatchResult(msg("confirm.again", lang), lang, "pending")
+        if self._pending.get("kind") == "telegram_reply":
+            text, plang = self._pending["text"], self._pending["language"]
+            self._pending = None
+            return self._send_telegram_reply(text, plang)
         key, value, plang = self._pending["key"], self._pending["value"], self._pending["language"]
         self._pending = None
         return self._apply(key, value, plang, confirmed=True)
+
+    def _telegram_reply(self, params: dict[str, Any], lang: str) -> DispatchResult:
+        """Hold a dictated Telegram reply for its spoken confirmation.
+
+        A second dictation replaces the pending one (and a pending setting is
+        replaced too) — assigning ``self._pending`` is what makes that so.
+        """
+        text = telegram_reply.clean_text(str(params.get("text", "")))
+        if not text:
+            return DispatchResult(msg("telegram.reply.empty", lang), lang, "denied")
+        if len(text) > telegram_reply.TEXT_MAX:
+            return DispatchResult(msg("telegram.reply.too_long", lang), lang, "denied")
+        name = telegram_reply.last_name(self._runtime_dir())
+        if name is None:
+            return DispatchResult(msg("telegram.reply.nobody", lang), lang, "denied")
+        self._pending = {"kind": "telegram_reply", "text": text, "remaining": 1,
+                         "language": lang, "at": self._clock()}
+        return DispatchResult(msg("telegram.reply.ask", lang, name=name, text=text),
+                              lang, "pending", data={"intent": "telegram_reply"})
+
+    def _send_telegram_reply(self, text: str, lang: str) -> DispatchResult:
+        """Stage the pending text once and speak what came back. Never retries."""
+        runtime = self._runtime_dir()
+        telegram_reply.sweep(runtime)
+        request_id = telegram_reply.send_request(runtime, text)
+        outcome = self._wait_outcome(runtime, request_id, timeout_s=5.0)
+        phrase = {"sent": "telegram.reply.sent", "unknown": "telegram.reply.unknown",
+                  "disabled": "telegram.reply.disabled",
+                  "nobody": "telegram.reply.nobody"}.get(outcome, "telegram.reply.failed")
+        action = "confirmed" if outcome == "sent" else "denied"
+        return DispatchResult(msg(phrase, lang), lang, action,
+                              data={"intent": "telegram_reply", "outcome": outcome})
 
     def _cancel(self, lang: str) -> DispatchResult:
         if not self._live_pending():
@@ -378,6 +422,8 @@ class IntentDispatcher:
         self, tool: str, params: dict[str, Any], lang: str, *, now: datetime | None = None
     ) -> DispatchResult:
         now = now or datetime.now()
+        if tool == "telegram.send_reply":
+            return self._telegram_reply(params, lang)
         if tool in _TOOL_INTENTS:
             res = self._tools().run(tool, params, lang)
             return DispatchResult(res.text, lang, "tool", data={"tool": tool, "ok": res.ok, **res.payload})

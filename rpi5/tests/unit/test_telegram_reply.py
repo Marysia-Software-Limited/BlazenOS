@@ -21,6 +21,11 @@ from blazend.domains.ai_orchestrator.adapters.rpi5.assistant.telegram_reply impo
     sweep,
     wait_outcome,
 )
+from blazend.domains.ai_orchestrator.adapters.rpi5.dispatch import (
+    IntentDispatcher,
+    SettingsStore,
+)
+from blazend.i18n import msg
 
 REPO = Path(__file__).resolve().parents[3]
 _CATALOG = REPO / "configs" / "phrases.yaml"
@@ -227,6 +232,160 @@ def test_sweep_removes_old_and_keeps_fresh(tmp_path):
 
 def test_sweep_never_raises_on_a_missing_directory(tmp_path):
     sweep(tmp_path / "no-such-dir")  # must not raise
+
+
+# ----- the dispatcher side (PIECE 3b) ----------------------------------------
+
+_INTENTS = {"intents": [
+    {"name": "telegram_reply", "action": "tool_call", "tool": "telegram.send_reply"},
+    {"name": "apply_change", "action": "confirm_loud"},
+    {"name": "cancel_change", "action": "cancel_pending"},
+    {"name": "reboot", "action": "mutate",
+     "mutate": {"key": "system.power.reboot", "value": True}},
+]}
+_POLICY = {
+    "allow_voice_mutation": {"system.power.reboot": {"confirm": "loud"}},
+    "confirm_timeout_s": 60,
+}
+
+
+def _dispatcher(tmp_path: Path) -> tuple[IntentDispatcher, _FakeClock]:
+    clock = _FakeClock()
+    d = IntentDispatcher(_INTENTS, _POLICY,
+                         SettingsStore(tmp_path / "s.json"),
+                         enabled_langs=("pl", "en"))
+    d._runtime_dir = lambda: tmp_path
+    d._clock = clock.now
+    return d, clock
+
+
+def _recorder(outcome: str, calls: list) -> object:
+    """A wait_outcome stand-in: records its call, answers the outcome word."""
+    def wait(runtime: Path, request_id: str, timeout_s: float = 8.0) -> str:
+        calls.append((runtime, request_id, timeout_s))
+        return outcome
+    return wait
+
+
+def _out_files(tmp_path: Path) -> list[Path]:
+    out = tmp_path / "telegram-out"
+    return sorted(out.glob("*.json")) if out.exists() else []
+
+
+def test_telegram_reply_ask_then_confirm_sends_once(tmp_path):
+    d, _ = _dispatcher(tmp_path)
+    _write_last(tmp_path, {"name": "Ala"})
+    calls: list = []
+    d._wait_outcome = _recorder("sent", calls)
+    ask = d.dispatch("telegram_reply", {"text": "będę za godzinę"}, "pl")
+    assert ask.action == "pending" and ask.data["intent"] == "telegram_reply"
+    assert "Ala" in ask.speak and "będę za godzinę" in ask.speak
+    assert d.awaits_confirmation
+    assert _out_files(tmp_path) == []          # the ask stages nothing
+    done = d.dispatch("apply_change", {}, "pl")
+    assert done.action == "confirmed" and done.data["outcome"] == "sent"
+    assert done.speak == msg("telegram.reply.sent", "pl")
+    assert len(calls) == 1 and calls[0][2] == 5.0
+    assert len(_out_files(tmp_path)) == 1
+    payload = json.loads(_out_files(tmp_path)[0].read_text(encoding="utf-8"))
+    assert payload == {"to": "last", "text": "będę za godzinę"}
+    again = d.dispatch("apply_change", {}, "pl")
+    assert again.action == "noop" and again.speak == msg("confirm.nothing", "pl")
+    assert len(_out_files(tmp_path)) == 1      # the second confirm writes nothing
+
+
+def test_telegram_reply_cancel_clears(tmp_path):
+    d, _ = _dispatcher(tmp_path)
+    _write_last(tmp_path, {"name": "Ala"})
+    calls: list = []
+    d._wait_outcome = _recorder("sent", calls)
+    d.dispatch("telegram_reply", {"text": "będę za godzinę"}, "pl")
+    c = d.dispatch("cancel_change", {}, "pl")
+    assert c.action == "cancelled" and c.speak == msg("confirm.cancelled", "pl")
+    assert not d.awaits_confirmation
+    assert calls == [] and _out_files(tmp_path) == []
+
+
+def test_telegram_reply_pending_times_out(tmp_path):
+    d, clock = _dispatcher(tmp_path)
+    _write_last(tmp_path, {"name": "Ala"})
+    calls: list = []
+    d._wait_outcome = _recorder("sent", calls)
+    d.dispatch("telegram_reply", {"text": "będę za godzinę"}, "pl")
+    clock.t += d._confirm_timeout_s + 1        # the confirmation came too late
+    r = d.dispatch("apply_change", {}, "pl")
+    assert r.action == "noop" and r.speak == msg("confirm.nothing", "pl")
+    assert calls == [] and _out_files(tmp_path) == []
+
+
+def test_telegram_reply_without_a_last_sender(tmp_path):
+    d, _ = _dispatcher(tmp_path)               # no telegram-last.json at all
+    r = d.dispatch("telegram_reply", {"text": "cześć"}, "pl")
+    assert r.action == "denied" and r.speak == msg("telegram.reply.nobody", "pl")
+    assert not d.awaits_confirmation and _out_files(tmp_path) == []
+
+
+def test_telegram_reply_empty_text(tmp_path):
+    d, _ = _dispatcher(tmp_path)
+    _write_last(tmp_path, {"name": "Ala"})
+    r = d.dispatch("telegram_reply", {"text": "   "}, "pl")
+    assert r.action == "denied" and r.speak == msg("telegram.reply.empty", "pl")
+    assert not d.awaits_confirmation and _out_files(tmp_path) == []
+
+
+def test_telegram_reply_too_long_text(tmp_path):
+    d, _ = _dispatcher(tmp_path)
+    _write_last(tmp_path, {"name": "Ala"})
+    r = d.dispatch("telegram_reply", {"text": "x" * (TEXT_MAX + 1)}, "pl")
+    assert r.action == "denied" and r.speak == msg("telegram.reply.too_long", "pl")
+    assert not d.awaits_confirmation and _out_files(tmp_path) == []
+
+
+@pytest.mark.parametrize(("outcome", "phrase_key"), [
+    ("unknown", "telegram.reply.unknown"),
+    ("disabled", "telegram.reply.disabled"),
+    ("nobody", "telegram.reply.nobody"),
+    ("send_failed", "telegram.reply.failed"),
+])
+def test_telegram_reply_outcome_phrases(tmp_path, outcome, phrase_key):
+    d, _ = _dispatcher(tmp_path)
+    _write_last(tmp_path, {"name": "Ala"})
+    calls: list = []
+    d._wait_outcome = _recorder(outcome, calls)
+    d.dispatch("telegram_reply", {"text": "będę za godzinę"}, "pl")
+    r = d.dispatch("apply_change", {}, "pl")
+    assert r.action == "denied" and r.speak == msg(phrase_key, "pl")
+    assert r.data["outcome"] == outcome
+    assert len(calls) == 1                     # never retried
+    assert len(_out_files(tmp_path)) == 1      # one request, whatever came back
+
+
+def test_pending_setting_replaced_by_a_reply(tmp_path):
+    d, _ = _dispatcher(tmp_path)
+    _write_last(tmp_path, {"name": "Ala"})
+    calls: list = []
+    d._wait_outcome = _recorder("sent", calls)
+    setting = d.dispatch("reboot", {}, "pl")
+    assert setting.action == "pending"
+    reply = d.dispatch("telegram_reply", {"text": "będę za godzinę"}, "pl")
+    assert reply.action == "pending"
+    done = d.dispatch("apply_change", {}, "pl")
+    assert done.data["outcome"] == "sent"
+    assert d._settings.get("system.power.reboot") is None  # the reboot died
+    assert len(_out_files(tmp_path)) == 1
+
+
+def test_pending_reply_replaced_by_a_setting(tmp_path):
+    d, _ = _dispatcher(tmp_path)
+    _write_last(tmp_path, {"name": "Ala"})
+    calls: list = []
+    d._wait_outcome = _recorder("sent", calls)
+    d.dispatch("telegram_reply", {"text": "będę za godzinę"}, "pl")
+    setting = d.dispatch("reboot", {}, "pl")
+    assert setting.action == "pending" and setting.data["key"] == "system.power.reboot"
+    done = d.dispatch("apply_change", {}, "pl")
+    assert done.signal == "reboot" and done.action == "confirmed"
+    assert calls == [] and _out_files(tmp_path) == []     # the reply died
 
 
 # ----- phrases ---------------------------------------------------------------
