@@ -191,7 +191,13 @@ def test_private_evidence_never_reaches_the_cloud(tmp_path, monkeypatch):
 HISTORY = [("pierwsze pytanie", "pierwsza odpowiedź"), ("drugie pytanie", "druga odpowiedź")]
 
 
-def test_gemini_chat_builds_alternating_contents():
+@pytest.mark.parametrize(("history", "expected"), [
+    pytest.param(HISTORY, [("user", "pierwsze pytanie"), ("model", "pierwsza odpowiedź"),
+                           ("user", "drugie pytanie"), ("model", "druga odpowiedź"),
+                           ("user", "teraz")], id="alternating-turns"),
+    pytest.param(None, [("user", "teraz")], id="no-history"),
+])
+def test_gemini_chat_builds_contents_from_history(history, expected):
     sent: list[dict[str, Any]] = []
 
     def transport(_url: str, body: dict[str, Any]) -> dict[str, Any]:
@@ -199,21 +205,7 @@ def test_gemini_chat_builds_alternating_contents():
         return {"candidates": [{"content": {"parts": [{"text": "ok"}]}}]}
 
     client = GeminiClient(api_key="test-key", transport=transport)
-    assert client.chat("teraz", system="S", history=HISTORY) == "ok"
-    contents = sent[0]["contents"]
-    assert [c["role"] for c in contents] == ["user", "model", "user", "model", "user"]
-    assert [c["parts"][0]["text"] for c in contents] == [
-        "pierwsze pytanie", "pierwsza odpowiedź", "drugie pytanie", "druga odpowiedź", "teraz"]
+    assert client.chat("teraz", system="S", history=history) == "ok"
+    assert sent[0]["contents"] == [
+        {"role": role, "parts": [{"text": text}]} for role, text in expected]
     assert sent[0]["systemInstruction"] == {"parts": [{"text": "S"}]}
-
-
-def test_gemini_chat_without_history_unchanged():
-    sent: list[dict[str, Any]] = []
-
-    def transport(_url: str, body: dict[str, Any]) -> dict[str, Any]:
-        sent.append(body)
-        return {"candidates": [{"content": {"parts": [{"text": "ok"}]}}]}
-
-    client = GeminiClient(api_key="test-key", transport=transport)
-    client.chat("teraz")
-    assert sent[0]["contents"] == [{"role": "user", "parts": [{"text": "teraz"}]}]

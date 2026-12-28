@@ -10,6 +10,7 @@ from __future__ import annotations
 from datetime import datetime
 from pathlib import Path
 
+import pytest
 from llm_gate.llm.localllm import LocalLlm
 
 from blazend.domains.ai_orchestrator.adapters.rpi5.assistant.engine import Assistant
@@ -61,26 +62,18 @@ def _assistant_with_name(tmp_path: Path, name: str, backend) -> Assistant:
     return a
 
 
-def test_pl_prompt_asks_to_use_the_stored_name(tmp_path):
-    """PL: the rule must name the profile, not the transcript."""
+@pytest.mark.parametrize(("lang", "question", "rule"), [
+    ("pl", "co u ciebie?", ("zapisane w jego profilu", "zapytania ani transkrypcji")),
+    ("en", "how are you?", ("saved in their profile", "transcript")),
+])
+def test_prompt_asks_to_use_the_stored_name(tmp_path, lang, question, rule):
+    """The rule must name the profile, not the transcript — the same in PL and EN."""
     backend = _CapBackend()
     a = _assistant_with_name(tmp_path, "Błazen", backend)
-    a._chat("co u ciebie?", "pl")
+    a._chat(question, lang)
     seen = backend.seen or ""
-    assert "Błazen" in seen
-    assert "zapisane w jego profilu" in seen
-    assert "zapytania ani transkrypcji" in seen
-
-
-def test_en_prompt_asks_to_use_the_stored_name(tmp_path):
-    """EN parity: the same rule in English."""
-    backend = _CapBackend()
-    a = _assistant_with_name(tmp_path, "Błazen", backend)
-    a._chat("how are you?", "en")
-    seen = backend.seen or ""
-    assert "Błazen" in seen
-    assert "saved in their profile" in seen
-    assert "transcript" in seen
+    for part in ("Błazen", *rule):
+        assert part in seen
 
 
 def test_local_backend_gets_the_same_rule(tmp_path):

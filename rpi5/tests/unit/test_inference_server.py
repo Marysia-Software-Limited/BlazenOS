@@ -7,6 +7,8 @@ local → OpenAI → Gemini exactly like the old engine.
 
 from __future__ import annotations
 
+import pytest
+
 from blazend.domains.ai_orchestrator.adapters.rpi5.inference import InferenceServer
 from blazend.events import TOPIC_BRAIN_REPLY, TOPIC_BRAIN_REQUEST, Envelope
 
@@ -32,32 +34,27 @@ def _server(primary: object, openai: object, gemini: object) -> InferenceServer:
     return InferenceServer(primary=primary, openai=openai, gemini=gemini)  # type: ignore[arg-type]
 
 
-def test_on_device_first_when_available() -> None:
-    local = _Llm(available=True, answer="Bielik mówi cześć")
-    oai = _Llm(available=True, answer="openai")
-    srv = _server(local, oai, _Llm(available=False, answer=""))
-    out = srv.infer(prompt="cześć", system="persona", backend="local", lang="pl")
-    assert out == "Bielik mówi cześć"
-    assert local.calls == [("cześć", "persona")]
-    assert oai.calls == []  # not reached
-
-
-def test_escalates_when_primary_unavailable() -> None:
-    local = _Llm(available=False, answer="")
-    oai = _Llm(available=True, answer="openai answer")
-    srv = _server(local, oai, _Llm(available=False, answer=""))
-    out = srv.infer(prompt="hi", system=None, backend="local", lang="en")
-    assert out == "openai answer"
-
-
-def test_backend_hint_reorders_candidates() -> None:
-    local = _Llm(available=True, answer="local")
-    gem = _Llm(available=True, answer="gemini answer")
-    srv = _server(local, _Llm(available=False, answer=""), gem)
-    # Hinting gemini tries it first even though local is available.
-    out = srv.infer(prompt="q", system=None, backend="gemini", lang="en")
-    assert out == "gemini answer"
-    assert local.calls == []
+@pytest.mark.parametrize(
+    ("available", "hint", "answers"),
+    [
+        pytest.param({"local", "openai"}, "local", "local", id="on-device-first"),
+        pytest.param({"openai"}, "local", "openai", id="escalates-when-local-unavailable"),
+        pytest.param({"local", "gemini"}, "gemini", "gemini", id="hint-goes-first"),
+    ],
+)
+def test_one_backend_answers_and_no_other_is_called(
+    available: set[str], hint: str, answers: str
+) -> None:
+    llms = {
+        name: _Llm(available=name in available, answer=f"{name} answer")
+        for name in ("local", "openai", "gemini")
+    }
+    srv = _server(llms["local"], llms["openai"], llms["gemini"])
+    out = srv.infer(prompt="cześć", system="persona", backend=hint, lang="pl")
+    assert out == f"{answers} answer"
+    assert {name: llm.calls for name, llm in llms.items() if llm.calls} == {
+        answers: [("cześć", "persona")]
+    }
 
 
 def test_canned_reply_when_nothing_available() -> None:
