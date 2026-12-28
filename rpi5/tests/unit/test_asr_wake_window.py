@@ -72,17 +72,41 @@ def _judge(whisper, sim, cfg=CFG):
     return _judge_wake_window(PCM, SR, whisper, _Voice(sim), cfg)
 
 
-def test_real_command_with_wake_word_passes_at_the_lax_threshold():
-    v = _judge(_Whisper(_T("Dżesika, puść trójkę", 0.6)), 0.44)
-    assert v.action == "final" and v.has_wake
-    assert v.speaker == {"speaker_sim": 0.44, "speaker_owner": True}
-    assert v.harvest == ""
+LONG = "to wiesz, to jest czujnik już głębokości"
+NO_EXEMPT = _GateCfg(speaker_thr=0.52, speaker_thr_wake=0.40, owner_exempt=False)
 
 
-def test_wake_less_short_speech_keeps_the_strict_threshold():
-    v = _judge(_Whisper(_T("Gdzie mama?", 0.6)), 0.44)
-    assert v.action == "final" and v.speaker["speaker_owner"] is False
-    assert v.harvest == "speech"
+# owner: what the verdict says about the voice — True owner, False not, None unknown
+@pytest.mark.parametrize(("heard", "sim", "cfg", "action", "reason", "harvest", "owner"), [
+    pytest.param(_T("Dżesika, puść trójkę", 0.6), 0.44, CFG, "final", "", "", True,
+                 id="wake-word-earns-the-lax-voice-threshold"),
+    pytest.param(_T("Gdzie mama?", 0.6), 0.44, CFG, "final", "", "speech", False,
+                 id="short-wake-less-speech-keeps-the-strict-one"),
+    pytest.param(_T("Kraków " * 8), 0.2, CFG, "false_wake", "", "notext", None,
+                 id="wake-less-loop-is-silent"),
+    pytest.param(_T(LONG), 0.57, CFG, "final", "", "speech", True,
+                 id="long-wake-less-owner-is-exempt"),
+    pytest.param(_T(LONG), 0.57, NO_EXEMPT, "false_wake", "", "speech", True,
+                 id="long-wake-less-owner-not-exempt"),
+    pytest.param(_T("Lord Czeka Minuta", 0.49), 0.2, CFG, "false_wake", "", "speech", False,
+                 id="unsure-foreign-speech-is-silent"),
+    pytest.param(_T("Lord Czeka Minuta", 0.49), 0.6, CFG, "no_text", "low_conf", "", True,
+                 id="unsure-owner-is-asked-again"),
+    # no speaker profile at all (fresh appliance): same spoken cue as before
+    pytest.param(_T("Lord Czeka Minuta", 0.49), None, CFG, "no_text", "low_conf", "", None,
+                 id="unsure-without-a-profile-is-asked-again"),
+    pytest.param(_T("Dżesika, jak sport", 0.40), 0.6, CFG, "final", "", "", True,
+                 id="wake-word-lowers-the-confidence-floor"),
+    pytest.param(_T("Dżesika, jak sport", 0.30), 0.6, CFG, "no_text", "low_conf", "", True,
+                 id="the-lower-floor-holds"),
+    pytest.param(_T(""), 0.6, CFG, "no_text", "", "notext", None, id="empty-transcript"),
+])
+def test_verdict(heard, sim, cfg, action, reason, harvest, owner):
+    v = _judge(_Whisper(heard), sim, cfg)
+    assert (v.action, v.reason, v.harvest) == (action, reason, harvest)
+    assert v.has_wake is heard.text.startswith("Dżesika")
+    assert v.speaker == (
+        {} if owner is None else {"speaker_sim": sim, "speaker_owner": owner})
 
 
 def test_loop_with_wake_word_is_redecoded_unbiased():
@@ -96,11 +120,6 @@ def test_loop_that_stays_a_loop_asks_again_without_harvest():
     w = _Whisper(_T("Dżesika, " * 9), _T("Dżesika, " * 9))
     v = _judge(w, 0.6)
     assert v.action == "no_text" and v.harvest == "" and v.reason == ""
-
-
-def test_wake_less_loop_is_a_silent_false_wake():
-    v = _judge(_Whisper(_T("Kraków " * 8)), 0.2)
-    assert v.action == "false_wake" and v.harvest == "notext"
 
 
 def test_hallucinated_wake_prefix_on_tv_speech_is_a_silent_false_wake():
@@ -127,42 +146,19 @@ def test_clear_owner_skips_the_second_decode():
     assert _judge(w, 0.7).action == "final" and w.unbiased_calls == 0
 
 
-def test_long_wake_less_owner_speech_follows_owner_exempt():
-    text = "to wiesz, to jest czujnik już głębokości"
-    assert _judge(_Whisper(_T(text)), 0.57).action == "final"
-    off = _GateCfg(speaker_thr=0.52, speaker_thr_wake=0.40, owner_exempt=False)
-    v = _judge(_Whisper(_T(text)), 0.57, off)
-    assert v.action == "false_wake" and v.harvest == "speech"
-
-
-def test_unsure_wake_less_foreign_speech_is_silent_not_a_spoken_cue():
-    v = _judge(_Whisper(_T("Lord Czeka Minuta", 0.49)), 0.2)
-    assert v.action == "false_wake"
-
-
-def test_unsure_speech_still_asks_to_repeat_when_it_may_be_the_owner():
-    v = _judge(_Whisper(_T("Lord Czeka Minuta", 0.49)), 0.6)
-    assert v.action == "no_text" and v.reason == "low_conf"
-    # no speaker profile at all (fresh appliance): same spoken cue as before
-    v = _judge(_Whisper(_T("Lord Czeka Minuta", 0.49)), None)
-    assert v.action == "no_text" and v.reason == "low_conf" and v.speaker == {}
-
-
-def test_wake_word_earns_the_lower_confidence_floor():
-    assert _judge(_Whisper(_T("Dżesika, jak sport", 0.40)), 0.6).action == "final"
-    assert _judge(_Whisper(_T("Dżesika, jak sport", 0.30)), 0.6).action == "no_text"
-
-
-def test_polish_numerals_are_not_the_wake_word():
-    for text in ("dziesiątki lat temu", "dziesięć minut", "o dziesiątej"):
-        assert not asr_main._wake_like(text), text
-    for text in ("Dziesika, stop", "Dezika! Ja export!", "Dżesika"):
-        assert asr_main._wake_like(text), text
-
-
-def test_empty_transcript_is_harvested_as_notext():
-    v = _judge(_Whisper(_T("")), 0.6)
-    assert v.action == "no_text" and v.harvest == "notext"
+@pytest.mark.parametrize(("text", "wake"), [
+    ("Dżesika", True), ("Dżesika, która godzina?", True), ("dziesika stop", True),
+    ("Dziesika, stop", True), ("Jessica, play", True), ("Czesika włącz radio", True),
+    ("Dezika! Ja export!", True),
+    # Polish numerals sit one edit away from the wake word
+    ("dziesiątki lat temu", False), ("dziesięć minut", False), ("o dziesiątej", False),
+    # ambient / radio speech
+    ("W poniedziałek premier wykorzysta spotkanie koalicji", False),
+    ("energetyka, gaz 20%. Rosyjski biznes próbuje się", False),
+    ("i konfliktu zbrojnego, to jednak zwiększa", False),
+])
+def test_wake_word_is_recognised_fuzzily(text, wake):
+    assert asr_main._wake_like(text) is wake
 
 
 # -- gap-free window -------------------------------------------------------
@@ -190,11 +186,15 @@ class _Ring:
         return self.data[begin:end]
 
 
-def test_record_resumes_from_start_pos_without_a_gap(monkeypatch):
+@pytest.fixture
+def no_sleep(monkeypatch):
     async def _no_sleep(_s: float) -> None:
         return None
 
     monkeypatch.setattr(asr_main.asyncio, "sleep", _no_sleep)
+
+
+def test_record_resumes_from_start_pos_without_a_gap(no_sleep):
     ring = _Ring()
     mark = 2 * SR  # the caller already holds [0, mark) as its pre-roll
     heard, chunks = asyncio.run(_record_until_silence(
@@ -220,11 +220,7 @@ class _TvRing(_Ring):
         self._pos = 0
 
 
-def test_peak_relative_endpoint_stops_under_tv(monkeypatch):
-    async def _no_sleep(_s: float) -> None:
-        return None
-
-    monkeypatch.setattr(asr_main.asyncio, "sleep", _no_sleep)
+def test_peak_relative_endpoint_stops_under_tv(no_sleep):
     absolute = asyncio.run(_record_until_silence(
         _TvRing(), speech_rms=120.0, max_s=12.0, silence_s=1.2, lead_in_s=5.0,
         start_pos=0))
@@ -262,22 +258,15 @@ def test_transcriber_forwards_unbiased(monkeypatch):
 # -- radio verbs whisper actually produces --------------------------------
 
 
-@pytest.mark.parametrize("text", [
-    "Dżesika, puszcz trójkę", "puszczaj dwójkę", "łącz trójkę",
-    "załącz trójkę", "puść Trójkę", "włącz trójkę",
+@pytest.mark.parametrize(("text", "plays"), [
+    ("Dżesika, puszcz trójkę", True), ("puszczaj dwójkę", True), ("łącz trójkę", True),
+    ("załącz trójkę", True), ("puść Trójkę", True), ("włącz trójkę", True),
+    # the call verbs contain "łącz" too
+    ("rozłącz", False), ("połącz z Beretem", False),
 ])
-def test_radio_play_colloquial_verbs(text, tmp_path, monkeypatch):
+def test_radio_play_colloquial_verbs(text, plays, tmp_path, monkeypatch):
     monkeypatch.setenv("BLAZEN_CONFIG_ROOT", str(REPO / "configs"))
     a = Assistant(memory=MemoryStore(tmp_path / "m.json"),
                   gemini=GeminiClient(api_key=""))
     a.awake = True
-    assert a.route(text, now=NOW).action == "radio_play", text
-
-
-@pytest.mark.parametrize("text", ["rozłącz", "połącz z Beretem"])
-def test_radio_play_does_not_swallow_call_verbs(text, tmp_path, monkeypatch):
-    monkeypatch.setenv("BLAZEN_CONFIG_ROOT", str(REPO / "configs"))
-    a = Assistant(memory=MemoryStore(tmp_path / "m.json"),
-                  gemini=GeminiClient(api_key=""))
-    a.awake = True
-    assert a.route(text, now=NOW).action != "radio_play", text
+    assert (a.route(text, now=NOW).action == "radio_play") is plays

@@ -50,25 +50,16 @@ def test_confidence_from_logprob_bounds_and_monotonic():
     assert confidence_from_logprob(-0.2) > confidence_from_logprob(-1.5)
 
 
-def test_transcribe_polish():
-    t = Transcriber(backend=FakeBackend("pl", "  która godzina  "))
-    out = t.transcribe(np.zeros(1600, dtype=np.int16))
-    assert out.language == "pl"
-    assert out.text == "która godzina"
+@pytest.mark.parametrize(("detected", "heard", "language", "text"), [
+    pytest.param("pl", "  która godzina  ", "pl", "która godzina", id="polish-stripped"),
+    pytest.param("en", "what time is it", "en", "what time is it", id="english"),
+    pytest.param("de", "guten morgen", "pl", "guten morgen", id="unsupported-is-polish"),
+])
+def test_transcribe(detected, heard, language, text):
+    out = Transcriber(backend=FakeBackend(detected, heard)).transcribe(
+        np.zeros(1600, dtype=np.int16))
+    assert (out.language, out.text) == (language, text)
     assert 0.0 < out.confidence <= 1.0
-
-
-def test_transcribe_english():
-    t = Transcriber(backend=FakeBackend("en", "what time is it"))
-    out = t.transcribe(np.zeros(1600, dtype=np.int16))
-    assert out.language == "en"
-    assert out.text == "what time is it"
-
-
-def test_transcribe_coerces_unsupported_to_polish():
-    t = Transcriber(backend=FakeBackend("de", "guten morgen"))
-    out = t.transcribe(np.zeros(1600, dtype=np.int16))
-    assert out.language == "pl"  # Polish-first
 
 
 # -- false-wake harvest (`asr.__main__._save_false_wake`) ---------------------
@@ -154,17 +145,19 @@ def _rescue(runtime: Path, current: str, verdict, by_lang: dict[str, tuple[str, 
     return out, backend.forced
 
 
-def test_polish_switch_is_rescued_while_listening_in_english(runtime: Path) -> None:
-    garbled = _verdict("Jessica, move for Polsko.", 0.41, action="no_text")
-    out, forced = _rescue(runtime, "en", garbled, {"pl": ("Dżesika, mów po polsku.", -0.2)})
-    assert forced == ["pl"]
-    assert (out.action, out.language, out.text) == ("final", "pl", "Dżesika, mów po polsku.")
-
-
-def test_english_switch_is_rescued_while_listening_in_polish(runtime: Path) -> None:
-    garbled = _verdict("Dżesika, spik inglisz.", 0.72)
-    out, _forced = _rescue(runtime, "pl", garbled, {"en": ("Jessica, speak English.", -0.2)})
-    assert (out.action, out.language, out.text) == ("final", "en", "Jessica, speak English.")
+@pytest.mark.parametrize(("current", "heard", "conf", "action", "other", "decoded"), [
+    pytest.param("en", "Jessica, move for Polsko.", 0.41, "no_text",
+                 "pl", "Dżesika, mów po polsku.", id="to-polish"),
+    pytest.param("pl", "Dżesika, spik inglisz.", 0.72, "final",
+                 "en", "Jessica, speak English.", id="to-english"),
+])
+def test_switch_is_rescued_while_listening_in_the_other_language(
+        runtime: Path, current: str, heard: str, conf: float, action: str,
+        other: str, decoded: str) -> None:
+    garbled = _verdict(heard, conf, action=action)
+    out, forced = _rescue(runtime, current, garbled, {other: (decoded, -0.2)})
+    assert forced == [other]
+    assert (out.action, out.language, out.text) == ("final", other, decoded)
 
 
 def test_rescue_never_turns_other_speech_into_a_command(runtime: Path) -> None:

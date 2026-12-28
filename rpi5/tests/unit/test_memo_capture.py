@@ -17,7 +17,9 @@ from pathlib import Path
 import numpy as np
 import pytest
 
+from blazend.domains.ai_orchestrator.adapters.rpi5.tools import Tools
 from blazend.domains.context.adapters.rpi5.memory import MemoryStore
+from blazend.domains.systems.adapters.rpi5.orchestrator.supervisor import Orchestrator
 from blazend.domains.voice_input.adapters.rpi5.asr.__main__ import (
     _capture_memo,
     _save_clip,
@@ -158,7 +160,6 @@ def _store_with_memos(tmp_path: Path) -> MemoryStore:
 
 
 def test_play_memos_returns_playlist_queue(tmp_path):
-    from blazend.domains.ai_orchestrator.adapters.rpi5.tools import Tools
     t = Tools(memory=_store_with_memos(tmp_path))
     r = t.play_memos("pl")
     assert r.action == "music_play" and r.payload["is_playlist"] is True
@@ -167,7 +168,6 @@ def test_play_memos_returns_playlist_queue(tmp_path):
 
 
 def test_search_memory_lexical_fallback_offers_replay(tmp_path):
-    from blazend.domains.ai_orchestrator.adapters.rpi5.tools import Tools
     t = Tools(memory=_store_with_memos(tmp_path))
     t._embedder_cache = None  # force the lexical (CPU-contract) fallback
     r = t.search_memory("kod do bramy", "pl")
@@ -178,7 +178,6 @@ def test_search_memory_lexical_fallback_offers_replay(tmp_path):
 
 
 def test_search_memory_finds_text_notes_without_replay_offer(tmp_path):
-    from blazend.domains.ai_orchestrator.adapters.rpi5.tools import Tools
     t = Tools(memory=_store_with_memos(tmp_path))
     t._embedder_cache = None
     r = t.search_memory("hasło do wifi", "pl")
@@ -201,12 +200,7 @@ def test_delete_last_memory_removes_newest_and_trashes_wav(tmp_path):
     assert all(v.id != vn.id for v in mem.voice_notes())
 
 
-def test_delete_last_memory_on_empty_store(tmp_path):
-    assert MemoryStore(tmp_path / "m.json").delete_last_memory() is None
-
-
 def test_tools_memory_stats_and_delete(tmp_path):
-    from blazend.domains.ai_orchestrator.adapters.rpi5.tools import Tools
     t = Tools(memory=_store_with_memos(tmp_path))
     r = t.memory_stats("pl")
     assert "1 notatkę" in r.text and "2 nagrania" in r.text
@@ -258,8 +252,6 @@ class _DialogStub:
 
 
 def test_memo_dialog_title_then_content(tmp_path):
-    from blazend.domains.systems.adapters.rpi5.orchestrator.supervisor import Orchestrator
-
     stub = _DialogStub()
     stub._memo_stage = "title"
     title_wav = tmp_path / "voice_notes" / "memo-title.wav"
@@ -290,8 +282,6 @@ def test_memo_dialog_title_then_content(tmp_path):
 
 
 def test_memo_dialog_untitled_when_title_capture_empty(tmp_path):
-    from blazend.domains.systems.adapters.rpi5.orchestrator.supervisor import Orchestrator
-
     stub = _DialogStub()
     stub._memo_stage = "title"
     asyncio.run(Orchestrator._on_memo_recorded(stub, {
@@ -310,7 +300,6 @@ def test_memo_queue_envelope_reaches_the_player():
     from types import SimpleNamespace
 
     from blazend.domains.ai_orchestrator.adapters.rpi5.dispatch import DispatchResult
-    from blazend.domains.systems.adapters.rpi5.orchestrator.supervisor import Orchestrator
     from blazend.events import Envelope
 
     wavs = ["/data/voice_notes/memo-a.wav", "/data/voice_notes/memo-b.wav"]
@@ -340,8 +329,6 @@ def test_voice_training_rounds_collect_samples_then_ask_address(tmp_path):
     """Five captures land as wavs in the training dir; rounds are narrated and
     the dialog finishes by asking how to address the owner (2026-08-27) — the
     answer is stored in the profile and its wav joins the samples."""
-    from blazend.domains.systems.adapters.rpi5.orchestrator.supervisor import Orchestrator
-
     stub = _DialogStub()
     stub._VOICE_TRAIN_DIR = tmp_path / "voice-training"
     stub._VOICE_TRAIN_ROUNDS = Orchestrator._VOICE_TRAIN_ROUNDS
@@ -386,25 +373,10 @@ def test_voice_training_rounds_collect_samples_then_ask_address(tmp_path):
     assert any("Miło mi, Błazen" in s for s in stub.spoken)
 
 
-def test_voice_training_does_not_disturb_memo_dialog(tmp_path):
-    """With training off, memo captures still walk the title/content dialog."""
-    from blazend.domains.systems.adapters.rpi5.orchestrator.supervisor import Orchestrator
-
-    stub = _DialogStub()
-    stub._memo_stage = "title"
-    wav = tmp_path / "t.wav"
-    wav.write_bytes(b"RIFFxxxx")
-    asyncio.run(Orchestrator._on_memo_recorded(
-        stub, {"audio_path": str(wav), "transcript": "lista zakupów", "language": "pl"}))
-    assert stub._memo_stage == "content"
-
-
 def test_guided_dialog_suppresses_wake_until_done_or_timeout():
     """While voice training / dictation awaits a capture, wake activation is
     suppressed (saying "dżesika" as a training sample must not activate her);
     a dialog whose capture never returns times out and listening resumes."""
-    from blazend.domains.systems.adapters.rpi5.orchestrator.supervisor import Orchestrator
-
     stub = _DialogStub()
 
     async def check() -> None:
@@ -432,17 +404,3 @@ def test_guided_dialog_suppresses_wake_until_done_or_timeout():
         assert stub._memo_stage is None
 
     asyncio.run(check())
-
-
-def test_wake_like_transcripts_detected_fuzzily():
-    """Speech-kind harvest gate: a wake window's transcript contains the wake
-    word (possibly mangled by whisper); pure ambient/radio speech does not."""
-    from blazend.domains.voice_input.adapters.rpi5.asr.__main__ import _wake_like
-
-    for text in ("Dżesika, która godzina?", "dziesika stop", "Jessica, play",
-                 "Czesika włącz radio"):
-        assert _wake_like(text), text
-    for text in ("W poniedziałek premier wykorzysta spotkanie koalicji",
-                 "energetyka, gaz 20%. Rosyjski biznes próbuje się",
-                 "i konfliktu zbrojnego, to jednak zwiększa"):
-        assert not _wake_like(text), text
