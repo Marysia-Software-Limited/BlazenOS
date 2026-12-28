@@ -92,7 +92,8 @@ _COMMANDS = {
     # "jakie wieści?" fell through to LLM chat (2026-07-13)
     ("news_brief", "pl"): [
         "Jessica? Jakie wieści?",            # the exact live transcript that missed
-        "jakie są wieści", "co w wiadomościach", "co słychać", "co na świecie", "aktualności"],
+        "jakie są wieści", "co w wiadomościach", "co słychać", "co na świecie", "aktualności",
+        "jakie są wiadomości", "podaj wiadomości", "wiadomości ze świata"],
     ("news_brief", "en"): ["what's the news", "any headlines", "what's happening"],
     # stands before news_brief: the generic "wiadomości…" must not swallow these
     ("sport_brief", "pl"): ["jak sport", "Jak tam sport?", "wiadomości sportowe",
@@ -101,8 +102,10 @@ _COMMANDS = {
     # voice memos (2026-07-29); bare "nagraj" opens the memo dialog (2026-08-04)
     ("voice_memo_record", "pl"): [
         "Jessica, nagraj notatkę.", "nagraj notatkę głosową", "zapisz notatkę",
-        "Jessica, nagraj.", "nagraj", "Jessica? Nagraj!", "dżesika nagraj"],
-    ("voice_memo_record", "en"): ["record a voice note", "leave a message"],
+        "Jessica, nagraj.", "nagraj", "Jessica? Nagraj!", "dżesika nagraj",
+        "zostaw wiadomość", "nagraj wiadomość", "zostaw wiadomość dla Ani"],
+    ("voice_memo_record", "en"): ["record a voice note", "leave a message",
+                                  "leave a message for Anna", "record a memo to Anna"],
     # content given inline is a TEXT note, not a dictation session
     ("remember_note", "pl"): ["zapisz notatkę o zakupach",
                               "zapamiętaj, że kod do bramy to cztery"],
@@ -214,7 +217,11 @@ _NOT_COMMANDS = {
     ("voice_memo_record", "pl"): [
         "zapisz notatkę o zakupach", "zapamiętaj, że kod do bramy to cztery",
         # not the memo noun after "nagraj": not the bare command
-        "nagraj mi przypomnienie na jutro"],
+        "nagraj mi przypomnienie na jutro",
+        # a recipient ("dla …") is the memo's addressee; content is not
+        "zapisz wiadomość o zakupach"],
+    ("voice_memo_record", "en"): [
+        "leave a note about the shopping list"],
     ("voice_memo_play", "pl"): ["puść muzykę", "puść trójkę", "otwórz okno"],
     ("memory_search", "pl"): ["znajdź coś spokojnego"],
     # past-tense narration must not delete; nor content after the noun

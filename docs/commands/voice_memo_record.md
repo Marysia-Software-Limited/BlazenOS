@@ -4,12 +4,12 @@
 
 ## Wyzwalacze (PL — runtime)
 
-- „bnagrajb.bnotatkwć głosoww?[s.?!…]”
+- „bnagrajb.bnotatkwć głosoww?s+dlab.?[s.?!…]”
 - „s?:?:hejs+??:dżesiw|jessiw[s,.?!]+nagraj[s.?!…]”
 
 ## Triggers (EN — asset, wyłączony w runtime)
 
-- "brecordb.bvoices+note[s.?!…]"
+- "brecordb.bvoices+notes+forb.?[s.?!…]"
 - "s?:?:heys+jessiw[s,.?!]+record[s.?!…]"
 
 ## Parametry

@@ -920,7 +920,9 @@ intents:
         # "jakie wie(ś|s)ci" is redundant for the MATCHER (bare "wieści"
         # already hits) but seeds the LEXICON with the two-token ask, so a
         # misheard "jakie wyjści" fuzzy-repairs to it (live 2026-09-11).
-        - "wiadomo(ś|s)\\w*|co (nowego|s(ł|l)ycha(ć|c))|aktualno(ś|s)\\w*|jakie wie(ś|s)ci|przeczytaj wie(ś|s)ci|wie(ś|s)ci|co na (ś|s)wiecie"
+        # The news is the PLURAL noun: "wiadomość" on its own is a message to
+        # leave or record, so that sentence belongs to the memo command.
+        - "wiadomo(ś|s)ci\\w*|co (nowego|s(ł|l)ycha(ć|c))|aktualno(ś|s)\\w*|jakie wie(ś|s)ci|przeczytaj wie(ś|s)ci|wie(ś|s)ci|co na (ś|s)wiecie"
       en:
         - "news|headlines|what'?s happening"
     action: tool_call
@@ -968,11 +970,13 @@ intents:
       # so "zapisz notatkę o zakupach" (content given inline) still falls
       # through to remember_note below. The bare "dżesika, nagraj" also opens
       # the dialog (whole-utterance anchored — the verb IS the command).
+      # The one tail allowed after the noun is a recipient ("… dla Ani"): it
+      # names who the memo is for, it is not dictated content.
       pl:
-        - "\\b(nagraj|zostaw|zapisz)\\b.*\\b(notatk\\w*|nagranie|wiadomo(ś|s)(ć|c))( g(ł|l)osow\\w*)?[\\s.?!…]*$"
+        - "\\b(nagraj|zostaw|zapisz)\\b.*\\b(notatk\\w*|nagranie|wiadomo(ś|s)(ć|c))( g(ł|l)osow\\w*)?(\\s+dla\\b.*)?[\\s.?!…]*$"
         - "^\\s*(?:(?:hej\\s+|ok\\s+)?(?:d(ż|z)esi\\w*|jessi\\w*)[\\s,.?!]+)?nagr(aj|ywaj)[\\s.?!…]*$"
       en:
-        - "\\b(record|leave|save)\\b.*\\b(voice\\s+)?(note|memo|message)[\\s.?!…]*$"
+        - "\\b(record|leave|save)\\b.*\\b(voice\\s+)?(note|memo|message)(\\s+(for|to)\\b.*)?[\\s.?!…]*$"
         - "^\\s*(?:(?:hey\\s+)?jessi\\w*[\\s,.?!]+)?record[\\s.?!…]*$"
     action: tool_call
     tool: context.record_memo
