@@ -9,18 +9,18 @@ description: >
   Ten scenariusz nie sprawdzi pliku kontaktów (format scenariuszy go
   nie ustawia) ani tego, co trafia do kolejki wysyłki — jest tylko
   zdaniem po stronie głosu.
-  PL parity: 28-en-telegram-send.
+  EN parity: 28-en-telegram-send.
 tags: [telegram, send, confirmation, pl]
 preconditions:
   telegram.reply.enabled: true
 turns:
-  - user: "dżesika, napisz do Anii na telegramie: cześć, dzwonię"
+  - user: "dżesika, napisz do Ani na telegramie: cześć, dzwonię"
     expect:
       spoken_contains: "Powiedz: potwierdzam, żeby wysłać, albo: anuluj."
   - user: "potwierdzam"
     expect:
       spoken_contains: "Wysłane."
-  - user: "napisz do Anii na telegramie, że wracam pociągiem"
+  - user: "napisz do Ani na telegramie, że wracam pociągiem"
     expect:
       spoken_contains: "Powiedz: potwierdzam"
   - user: "anuluj"
