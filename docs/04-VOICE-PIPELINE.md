@@ -449,3 +449,31 @@ the last inbound one.
   outcome `no_contact` → "Nie ma już takiego kontaktu." / "That contact
   is gone." The other outcome words and the at-most-once rule are the
   dictated reply's.
+
+### Reading the messages again (2026-12-28)
+
+- The bridge keeps the last 20 allow-listed TEXT messages (sender name
+  and text) in memory only — nothing on disk, a restart forgets them;
+  voice notes and strangers are not kept.
+- Sentence forms: PL „przeczytaj ostatnią wiadomość [z telegrama]" and
+  „co napisała" / „co napisał" (only as the whole sentence) read the
+  LAST one; „przeczytaj [wszystkie] wiadomości z telegrama" reads ALL of
+  them, oldest first. EN „read [me] the last [telegram] message";
+  „read [me] my/the telegram messages". The plural form must name
+  Telegram: a plain „przeczytaj wiadomości" is the news.
+- The orchestrator stages a request file `{"what": "last" | "all"}` in
+  `<runtime>/telegram-read/`; the bridge claims it first (read at most
+  once), speaks the messages through the same path an incoming message
+  uses, and answers `<id>.done.json` with `{"ok": true, "count": n}` or
+  `{"ok": false, "why": word}`. The log holds the request id and a
+  number or word only.
+- Jessica herself says nothing when the bridge spoke; „Nie mam żadnych
+  wiadomości z Telegrama." / „I have no Telegram messages." when there
+  are none, „Mostek Telegrama nie odpowiada." / „The Telegram bridge
+  does not answer." when no answer came in 5 s, and „Nie udało się
+  przeczytać wiadomości." / „I could not read the messages." when it
+  failed.
+- Reading is not sending: it works with `reply.enabled` false too, needs
+  no confirmation, and leaves a pending confirmation untouched. The
+  bridge's drain thread always runs, once a second, for both spools.
+- Scenarios: 29-pl-telegram-read / 29-en-telegram-read.

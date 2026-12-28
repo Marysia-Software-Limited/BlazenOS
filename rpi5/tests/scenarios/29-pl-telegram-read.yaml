@@ -1,0 +1,24 @@
+id: 29-pl-telegram-read
+language: pl
+description: >
+  Ponowne odczytanie wiadomości z Telegrama (2026-12-28): „przeczytaj
+  ostatnią wiadomość" czyta ostatnią zapamiętaną wiadomość, a
+  „przeczytaj wiadomości z telegrama" czyta je wszystkie, od najstarszej.
+  Mostek trzyma w pamięci (nie na dysku) ostatnie 20 wiadomości
+  tekstowych ze zwolnionej listy rozmów, więc restart je gubi. Ten
+  scenariusz nie sprawdzi odczytu pamiętanych wiadomości:
+  format scenariuszy nie umie włożyć wiadomości do pamięci mostka, więc
+  sprawdzane jest tylko zdanie „brak" — „Nie mam żadnych wiadomości z
+  Telegrama." przy pustej pamięci. Zwykłe „przeczytaj wiadomości" to
+  pogoda i wiadomości z internetu (scenariusz 15), nie Telegram.
+  EN parity: 29-en-telegram-read.
+tags: [telegram, read, pl]
+turns:
+  - user: "dżesika, przeczytaj ostatnią wiadomość"
+    expect:
+      spoken_contains: "Nie mam żadnych wiadomości z Telegrama."
+  - user: "dżesika, przeczytaj wiadomości z telegrama"
+    expect:
+      spoken_contains: "Nie mam żadnych wiadomości z Telegrama."
+postconditions:
+  no_unit_restarts: true

@@ -1,0 +1,23 @@
+id: 29-en-telegram-read
+language: en
+description: >
+  Reading the Telegram messages again (2026-12-28): "read the last
+  message" reads the last remembered message and "read my telegram
+  messages" reads them all, oldest first. The bridge keeps the last 20
+  allow-listed text messages in memory only — a restart forgets them.
+  This scenario cannot check the reading of remembered messages: the
+  format cannot place messages into the bridge's memory, so only the
+  "none" answer is checked — "I have no Telegram messages." with an
+  empty memory. A plain "read the messages" is the weather and the news
+  online (scenario 15), not Telegram.
+  PL parity: 29-pl-telegram-read.
+tags: [telegram, read, en]
+turns:
+  - user: "jessica, read the last message"
+    expect:
+      spoken_contains: "I have no Telegram messages."
+  - user: "jessica, read my telegram messages"
+    expect:
+      spoken_contains: "I have no Telegram messages."
+postconditions:
+  no_unit_restarts: true

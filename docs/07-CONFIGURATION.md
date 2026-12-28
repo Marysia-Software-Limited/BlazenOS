@@ -1311,6 +1311,13 @@ checked first — with it false no contacts file is written, so
 "napisz do … na telegramie" is answered "Nie mam żadnych kontaktów na
 Telegramie."
 
+For reading the messages again the bridge keeps the last 20 allow-listed
+text messages (sender name and text) in memory — no setting, nothing on
+disk, a restart forgets them — and works with `reply.enabled` false
+too. The voice path is documented in
+[`04-VOICE-PIPELINE.md`](04-VOICE-PIPELINE.md) §Reading the messages
+again.
+
 ## Schema validation
 
 `configs/_schema/*.json` holds JSON Schema for every config file. The
