@@ -201,17 +201,30 @@ class Bridge:
         spool never piles up. The log line carries the request id and the
         outcome word only — never the text, never the chat id: those are
         the person's own words, not operator data.
+
+        A failing file operation never ends the bridge: listing the spool,
+        writing the done file or removing the request each log the error as
+        the request's id with the word ``spool_error`` and the loop goes on.
         """
-        for req in sorted(spool.glob("*.json")):
+        try:
+            reqs = sorted(spool.glob("*.json"))
+        except OSError:
+            log.warning("telegram: spool listing failed — spool_error")
+            return
+        for req in reqs:
             if req.name.endswith(_DONE_SUFFIX):
                 continue
             req_id = req.stem
-            if not self._reply_enabled:
-                ok, why = False, "disabled"
-            else:
-                ok, why = self._drain_request(spool, req_id)
-            log.info("telegram reply %s: %s", req_id, "sent" if ok else why)
-            self._finish_reply(spool, req_id, ok, "" if ok else why)
+            try:
+                if not self._reply_enabled:
+                    ok, why = False, "disabled"
+                else:
+                    ok, why = self._drain_request(spool, req_id)
+                log.info("telegram reply %s: %s", req_id,
+                         "sent" if ok else why)
+                self._finish_reply(spool, req_id, ok, "" if ok else why)
+            except OSError:
+                log.warning("telegram reply %s: spool_error", req_id)
 
     def _drain_request(self, spool: Path, req_id: str) -> tuple[bool, str]:
         """Read one spool request and send it; return (ok, why)."""
@@ -219,6 +232,10 @@ class Bridge:
             request = json.loads(
                 (spool / f"{req_id}.json").read_text(encoding="utf-8"))
         except (OSError, ValueError):
+            request = None
+        if not isinstance(request, dict):
+            # Unreadable, or valid JSON that is not an object: there is no
+            # "to"/"text" to answer from either way.
             return False, "unreadable"
         chat_id, why = self._reply_recipient(request.get("to"))
         text = str(request.get("text") or "")

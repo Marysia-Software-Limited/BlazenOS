@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import logging
+from pathlib import Path
 
 from blazend.domains.systems.adapters.rpi5.telegram import (
     Bridge,
@@ -239,3 +240,68 @@ def test_outbox_reply_unreadable_is_recorded(tmp_path, caplog):
         "ok": False, "why": "unreadable"}
     assert not (tmp_path / "r1.json").exists()
     assert "telegram reply r1: unreadable" in caplog.text
+
+
+def test_outbox_request_that_is_not_an_object_is_unreadable(tmp_path, caplog):
+    http = _FakeHttp()
+    bridge = Bridge(TelegramApi("tok", http), [111],
+                    on_text=lambda s, t: None,
+                    on_voice=lambda s, b: None,
+                    reply_enabled=True)
+    bridge.handle(_update(text="gotowy"))
+    # Valid JSON, but not an object: no "to"/"text" to read, so the word
+    # "unreadable" — never a crash inside the drain loop.
+    (tmp_path / "r1.json").write_text("[1]", encoding="utf-8")
+    (tmp_path / "r2.json").write_text('"x"', encoding="utf-8")
+    caplog.set_level(logging.DEBUG)
+    bridge.drain_outbox(tmp_path)
+    assert json.loads((tmp_path / "r1.done.json").read_text()) == {
+        "ok": False, "why": "unreadable"}
+    assert json.loads((tmp_path / "r2.done.json").read_text()) == {
+        "ok": False, "why": "unreadable"}
+    assert not (tmp_path / "r1.json").exists()
+    assert not (tmp_path / "r2.json").exists()
+    # Only the ✓ confirmation from handle(): no reply was sent for either.
+    sent = [c for c in http.calls if c[0] == "sendMessage"
+            and "przeczytane" not in c[1]["text"]]
+    assert sent == []
+
+
+def test_outbox_done_write_failure_is_logged_and_the_loop_goes_on(
+        tmp_path, caplog, monkeypatch):
+    http = _FakeHttp()
+    bridge = Bridge(TelegramApi("tok", http), [111],
+                    on_text=lambda s, t: None,
+                    on_voice=lambda s, b: None,
+                    reply_enabled=True)
+    bridge.handle(_update(text="gotowy"))
+    _spool(tmp_path, "r1", {"to": "last", "text": "pierwszy"})
+    _spool(tmp_path, "r2", {"to": "last", "text": "drugi"})
+
+    real_rename = Path.rename
+
+    def flaky_rename(self, target):
+        if self.name == "r1.done.json.tmp":
+            raise OSError("disk full")
+        return real_rename(self, target)
+
+    monkeypatch.setattr(Path, "rename", flaky_rename)
+    caplog.set_level(logging.DEBUG)
+    bridge.drain_outbox(tmp_path)  # must not raise
+    assert "telegram reply r1: spool_error" in caplog.text
+    # The next request is still answered and finished.
+    sent = [c for c in http.calls if c[0] == "sendMessage"
+            and "przeczytane" not in c[1]["text"]]
+    assert [c[1]["text"] for c in sent] == ["pierwszy", "drugi"]
+    assert json.loads((tmp_path / "r2.done.json").read_text()) == {
+        "ok": True}
+
+
+def test_outbox_missing_spool_folder_does_not_raise(tmp_path):
+    http = _FakeHttp()
+    bridge = Bridge(TelegramApi("tok", http), [111],
+                    on_text=lambda s, t: None,
+                    on_voice=lambda s, b: None,
+                    reply_enabled=True)
+    bridge.drain_outbox(tmp_path / "no-such-spool")
+    assert http.calls == []
