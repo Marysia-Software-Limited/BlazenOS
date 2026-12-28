@@ -1302,6 +1302,13 @@ bridge logs one warning with the count only. For the voice path the
 bridge writes `<runtime>/telegram-contacts.json` — `{"contacts":
 [{"name", "aliases"}]}`, names and aliases only, never a chat id — and
 removes it at every start.
+A contact NAMED `last` or with a digits-only name is ignored like one
+whose chat is not allow-listed: a request resolves `"last"` to the last
+sender and a digits-only `to` to a chat id before any name lookup, so
+such a contact could never be reached by name. And `reply.enabled` is
+checked first — with it false no contacts file is written, so
+"napisz do … na telegramie" is answered "Nie mam żadnych kontaktów na
+Telegramie."
 
 ## Schema validation
 

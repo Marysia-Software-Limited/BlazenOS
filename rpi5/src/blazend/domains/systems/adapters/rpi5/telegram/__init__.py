@@ -63,6 +63,9 @@ _TMP_SUFFIX = ".tmp"
 # The log word for any failing contacts-file operation: the file may be
 # missing or stale, but the bridge always keeps running.
 _CONTACTS_FILE_FAILED = "telegram: contacts write failed — spool_error"
+# The recipient word for "whoever spoke last"; also the one contact name a
+# recipient id would steal, so such a contact is dropped at start.
+_LAST = "last"
 
 
 class TelegramError(RuntimeError):
@@ -156,6 +159,53 @@ def parse_update(update: dict[str, Any]) -> Incoming | None:
     return Incoming(chat_id, sender, "other")
 
 
+def _digits_only(name: str) -> bool:
+    """True when ``int(name)`` parses — a name a recipient id would steal."""
+    try:
+        int(name)
+    except ValueError:
+        return False
+    return True
+
+
+def _kept_contacts(contacts: list[dict[str, Any]] | None,
+                   allowed: set[int]) -> tuple[list[dict[str, Any]], int]:
+    """Split configured contacts into (kept, dropped_count).
+
+    An entry is kept only when it is well-formed and its chat is on the
+    allow-list. So is a contact NAMED ``last`` or with a digits-only name:
+    a spool request resolves ``"last"`` to the last sender and a
+    digits-only ``to`` to a chat id before it ever looks a name up, so
+    such a contact could never be reached by name — dropping it here keeps
+    the name list honest about who can be addressed. Only the count of
+    dropped entries is returned, never a name or a chat id, so a caller may
+    log it without leaking either.
+    """
+    kept: list[dict[str, Any]] = []
+    dropped = 0
+    for entry in contacts or []:
+        name: Any = None
+        chat: int | None = None
+        aliases: Any = []
+        try:
+            name = entry["name"]
+            chat = int(entry["chat"])
+            aliases = entry.get("aliases") or []
+        except (TypeError, KeyError, ValueError):
+            pass
+        if (not isinstance(name, str) or not name.strip()
+                or chat is None or chat not in allowed
+                or not isinstance(aliases, list)
+                or not all(isinstance(a, str) for a in aliases)
+                or name.strip().casefold() == _LAST
+                or _digits_only(name.strip())):
+            dropped += 1
+            continue
+        kept.append(
+            {"name": name, "aliases": list(aliases), "chat": chat})
+    return kept, dropped
+
+
 class Bridge:
     """Routes allowlisted messages to the room; confirms back to the sender.
 
@@ -186,28 +236,10 @@ class Bridge:
             self._forget_last_file()
         # Addressable contacts (name, aliases, chat id) for outbox replies
         # addressed by name; only well-formed entries whose chat is on the
-        # allow-list are kept. A dropped entry is logged as a count only, so
-        # no name or chat id leaks into the log.
-        self._contacts: list[dict[str, Any]] = []
-        dropped = 0
-        for entry in contacts or []:
-            name: Any = None
-            chat: int | None = None
-            aliases: Any = []
-            try:
-                name = entry["name"]
-                chat = int(entry["chat"])
-                aliases = entry.get("aliases") or []
-            except (TypeError, KeyError, ValueError):
-                pass
-            if (not isinstance(name, str) or not name.strip()
-                    or chat is None or chat not in self._allowed
-                    or not isinstance(aliases, list)
-                    or not all(isinstance(a, str) for a in aliases)):
-                dropped += 1
-                continue
-            self._contacts.append(
-                {"name": name, "aliases": list(aliases), "chat": chat})
+        # allow-list, and no name a recipient id would steal, are kept. A
+        # dropped entry is logged as a count only, so no name or chat id
+        # leaks into the log.
+        self._contacts, dropped = _kept_contacts(contacts, self._allowed)
         if dropped:
             log.warning("telegram: %d contact(s) ignored — not_allowed",
                         dropped)
@@ -408,7 +440,7 @@ class Bridge:
 
     def _reply_recipient(self, to: Any) -> tuple[int | None, str]:
         """Resolve a request's ``to`` to a chat id, or (None, why)."""
-        if to == "last":
+        if to == _LAST:
             if self._last_sender is None:
                 return None, "nobody"
             return self._last_sender[0], ""

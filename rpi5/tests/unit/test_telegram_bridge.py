@@ -673,3 +673,52 @@ def test_outbox_a_contact_alias_is_not_resolved(tmp_path):
     assert json.loads((tmp_path / "r1.done.json").read_text()) == {
         "ok": False, "why": "no_contact"}
     assert [c for c in http.calls if c[0] == "sendMessage"] == []
+
+
+LASTY = {"name": "last", "aliases": [], "chat": 111}
+
+
+def test_a_contact_named_last_or_digits_only_is_dropped(tmp_path, caplog):
+    http = _FakeHttp()
+    names = ["last", " Last ", "LAST", "123", " 222 "]
+    with caplog.at_level(logging.WARNING):
+        bridge = _contacts_bridge(
+            http, [111, 222],
+            [{"name": n, "aliases": [], "chat": 111} for n in names])
+        for i, n in enumerate(names):
+            _spool(tmp_path, f"r{i}", {"to": n, "text": "hi"})
+        bridge.drain_outbox(tmp_path)
+    warns = [r.getMessage() for r in caplog.records
+             if r.levelno == logging.WARNING]
+    assert len(warns) == 1
+    assert str(len(names)) in warns[0]
+    # Never by name: "last" means the last sender (none here), a digits-only
+    # name is read as a chat id — 222 is allow-listed, 123 is not.
+    whys = [json.loads((tmp_path / f"r{i}.done.json").read_text())
+            for i in range(len(names))]
+    assert whys == [{"ok": False, "why": "nobody"},
+                    {"ok": False, "why": "no_contact"},
+                    {"ok": False, "why": "no_contact"},
+                    {"ok": False, "why": "not_allowed"},
+                    {"ok": True}]
+    sent = [c for c in http.calls if c[0] == "sendMessage"]
+    assert [c[1]["chat_id"] for c in sent] == [222]  # never chat 111 by name
+
+
+def test_a_dropped_contact_is_absent_from_the_contacts_file(tmp_path):
+    contacts_file = tmp_path / _CONTACTS_FILE
+    _contacts_file_bridge(tmp_path, allowlist=[111, 222],
+                          contacts=[LASTY, ANNA])
+    assert json.loads(contacts_file.read_text(encoding="utf-8")) == {
+        "contacts": [{"name": "Anna", "aliases": ["Ani"]}]}
+
+
+def test_a_normal_contact_beside_a_dropped_one_still_works_by_name(
+        tmp_path):
+    http = _FakeHttp()
+    bridge = _contacts_bridge(http, [111, 222], [LASTY, ANNA])
+    _spool(tmp_path, "r1", {"to": "anna", "text": "hi"})
+    bridge.drain_outbox(tmp_path)
+    assert json.loads((tmp_path / "r1.done.json").read_text())["ok"] is True
+    assert [c for c in http.calls if c[0] == "sendMessage"][0][1]["chat_id"] \
+        == 111
