@@ -115,7 +115,15 @@ _COMMANDS = {
         "Jessica, otwórz notatki.", "Jessica, odtwórz nadatki."],
     ("voice_memo_play", "en"): ["play my voice notes"],
     ("voice_memo_play_last", "pl"): ["odtwórz nagranie", "Jessica, odtwórz to nagranie."],
-    ("memory_search", "en"): ["what did i save about the gate code"],
+    ("memory_search", "en"): ["what did i save about the gate code",
+                              "search my notes for wifi", "find wifi in my notes",
+                              "look in my notes for wifi", "find wifi in my memos",
+                              "look in memos for wifi"],
+    ("list_notes", "en"): ["list my notes", "read my notes", "what are my notes",
+                           "show my notes", "my notes"],
+    ("list_notes", "pl"): ["przeczytaj notatki", "pokaż notatki", "moje notatki"],
+    ("memory_search", "pl"): ["poszukaj w notatkach wifi", "poszukaj w moich notatkach wifi",
+                              "poszukaj w nagraniach wifi", "poszukaj w pamięci wifi"],
     ("library_search", "pl"): ["znajdź coś spokojnego"],   # bare: not a memory search
     # memory management (2026-08-04)
     ("memory_count", "pl"): ["ile mam notatek", "Jessica, ile mam nagrań?", "ile mam wspomnień"],
@@ -226,6 +234,9 @@ _NOT_COMMANDS = {
         "leave a note about the shopping list"],
     ("voice_memo_play", "pl"): ["puść muzykę", "puść trójkę", "otwórz okno"],
     ("memory_search", "pl"): ["znajdź coś spokojnego"],
+    # the bare "my notes" no longer takes any sentence: a note held elsewhere
+    # is not an ask to list
+    ("list_notes", "en"): ["write it down in my notes"],
     # past-tense narration must not delete; nor content after the noun
     ("memory_delete_last", "pl"): ["usunąłem notatkę z lodówki wczoraj",
                                    "usuń notatkę o zakupach z listy"],
@@ -293,9 +304,21 @@ def test_english_volume_to_a_number_is_not_louder(
     ("co zapisałem o filtrze do wody", "filtrze do wody"),
     ("co nagrałam o zakupach?", "zakupach"),
     ("znajdź w notatkach kod do bramy", "kod do bramy"),
+    ("poszukaj w notatkach wifi", "wifi"),
+    ("poszukaj w moich notatkach wifi", "wifi"),
 ])
 def test_memory_search_captures_the_query(cmd, query):
     intent, slots = _route(cmd, "pl")
+    assert intent == "memory_search" and slots["query"].rstrip(".?!") == query
+
+
+@pytest.mark.parametrize(("cmd", "query"), [
+    ("search my notes for wifi", "wifi"),
+    ("find wifi in my notes", "wifi"),
+    ("look in my notes for wifi", "wifi"),
+])
+def test_english_memory_search_captures_the_query(cmd, query):
+    intent, slots = _route(cmd, "en")
     assert intent == "memory_search" and slots["query"].rstrip(".?!") == query
 
 

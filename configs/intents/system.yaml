@@ -928,12 +928,15 @@ intents:
     action: tool_call
     tool: news.brief
 
+  # "my notes" lists only alone or after a word of asking, like the reminders:
+  # "search my notes for wifi" belongs to memory_search, not here.
   - name: list_notes
     triggers:
       pl:
-        - "co (pami(ę|e)tasz|zapami(ę|e)ta(ł|l)a(ś|s)?)|jakie mam notatki|moje notatki"
+        - "co (pami(ę|e)tasz|zapami(ę|e)ta(ł|l)a(ś|s)?)|jakie mam notatki|moje notatki|przeczytaj notatki|pokaż notatki"
       en:
-        - "what do you remember|list notes|my notes"
+        - "what do you remember|list notes"
+        - "^\\W*(?:(?:hey|ok|okay|please|jess\\w*|what|s|are|show|tell|read|list|check|give|me|out|all|of)\\W+)*my notes"
     action: tool_call
     tool: context.recall
 
@@ -1232,9 +1235,12 @@ intents:
       pl:
         - "co\\s+(zapisa(ł|l)(em|am)|zanotowa(ł|l)(em|am)|nagra(ł|l)(em|am)|zapami(ę|e)ta(ł|l)(em|am))\\s+(?:o|na temat)\\s+(?P<query>.+)"
         - "\\bznajd(ź|z)\\b\\s+w\\s+(notatkach|nagraniach|pami(ę|e)ci)\\s+(?P<query>.+)"
+        - "\\bposzukaj\\b\\s+w\\s+(?:(moich|moje)\\s+)?(notatkach|nagraniach|pami(ę|e)ci)\\s+(?P<query>.+)"
       en:
         - "what did i (save|note|record|remember) about\\s+(?P<query>.+)"
         - "\\bsearch (my )?(notes|memos|memory) for\\s+(?P<query>.+)"
+        - "\\bfind\\s+(?P<query>.+?)\\s+in\\s+(?:my\\s+)?(notes|memos|memory)\\b"
+        - "\\blook\\s+in\\s+(?:my\\s+)?(notes|memos|memory)\\s+for\\s+(?P<query>.+)"
     action: tool_call
     tool: context.search_memory
 
