@@ -431,15 +431,98 @@ def test_drain_loop_survives_a_failing_round(caplog, tmp_path):
     assert len(event.waits) == 2  # the loop went on after the bad round
 
 
-def test_no_drain_thread_when_reply_disabled(tmp_path):
-    assert _start_drain_thread(_reply_bridge(False), tmp_path, False) is None
-
-
-def test_drain_thread_is_started_and_daemon_when_reply_enabled(tmp_path):
-    thread = _start_drain_thread(_reply_bridge(), tmp_path, True)
-    assert thread is not None
+@pytest.mark.parametrize("reply_enabled", [True, False])
+def test_drain_thread_runs_whether_replies_are_on_or_off(reply_enabled,
+                                                          tmp_path):
+    thread = _start_drain_thread(_reply_bridge(reply_enabled),
+                                 tmp_path / "out", tmp_path / "read")
     assert thread.daemon  # a stray drainer must never hold the process open
     assert thread.is_alive()
+
+
+def test_drain_loop_drains_the_read_spool_too(tmp_path):
+    bridge = _reply_bridge()
+    bridge.handle(_update(text="gotowy"))
+    out_dir = tmp_path / "out"
+    read_dir = tmp_path / "read"
+    out_dir.mkdir()
+    read_dir.mkdir()
+    _spool(read_dir, "r1", {"what": "last"})
+    _drain_spool_loop(bridge, out_dir, _FakeStopEvent([False, True]),
+                      read_dir)
+    assert json.loads((read_dir / "r1.done.json").read_text()) == {
+        "ok": True, "count": 1}
+
+
+def test_read_and_out_requests_are_answered_when_replies_are_off(tmp_path):
+    bridge = _reply_bridge(False)
+    bridge.handle(_update(text="gotowy"))
+    out_dir = tmp_path / "out"
+    read_dir = tmp_path / "read"
+    out_dir.mkdir()
+    read_dir.mkdir()
+    _spool(read_dir, "r1", {"what": "last"})
+    _spool(out_dir, "r2", {"to": "last", "text": "cześć"})
+    _drain_spool_loop(bridge, out_dir, _FakeStopEvent([False, True]),
+                      read_dir)
+    assert json.loads((read_dir / "r1.done.json").read_text()) == {
+        "ok": True, "count": 1}
+    assert json.loads((out_dir / "r2.done.json").read_text()) == {
+        "ok": False, "why": "disabled"}
+
+
+def test_a_failing_outbox_drain_does_not_skip_read_drain(caplog, tmp_path):
+    bridge = _reply_bridge()
+    bridge.handle(_update(text="gotowy"))
+    out_dir = tmp_path / "out"
+    read_dir = tmp_path / "read"
+    out_dir.mkdir()
+    read_dir.mkdir()
+    _spool(read_dir, "r1", {"what": "last"})
+    reads: list[Path] = []
+    real_read = bridge.drain_read
+    bridge.drain_outbox = lambda spool: (_ for _ in ()).throw(  # type: ignore[method-assign]
+        RuntimeError("nope"))
+    bridge.drain_read = (  # type: ignore[method-assign]
+        lambda spool: (reads.append(spool), real_read(spool))[1])
+    caplog.set_level(logging.DEBUG)
+    _drain_spool_loop(bridge, out_dir, _FakeStopEvent([False, True]),
+                      read_dir)
+    assert reads == [read_dir]  # the read round still happened
+    assert "spool_error" in caplog.text
+    assert json.loads((read_dir / "r1.done.json").read_text())["ok"] is True
+
+
+def test_a_failing_read_drain_does_not_skip_outbox_drain(caplog, tmp_path):
+    bridge = _reply_bridge()
+    bridge.handle(_update(text="gotowy"))
+    out_dir = tmp_path / "out"
+    read_dir = tmp_path / "read"
+    out_dir.mkdir()
+    read_dir.mkdir()
+    _spool(out_dir, "r2", {"to": "last", "text": "cześć"})
+    drains: list[Path] = []
+    real_outbox = bridge.drain_outbox
+    bridge.drain_read = lambda spool: (_ for _ in ()).throw(  # type: ignore[method-assign]
+        RuntimeError("nope"))
+    bridge.drain_outbox = (  # type: ignore[method-assign]
+        lambda spool: (drains.append(spool), real_outbox(spool))[1])
+    caplog.set_level(logging.DEBUG)
+    _drain_spool_loop(bridge, out_dir, _FakeStopEvent([False, True]),
+                      read_dir)
+    assert drains == [out_dir]  # the outbox round still happened
+    assert "spool_error" in caplog.text
+    assert json.loads((out_dir / "r2.done.json").read_text()) == {"ok": True}
+
+
+def test_drain_loop_without_a_read_spool_does_not_drain_read(tmp_path):
+    bridge = _reply_bridge()
+    calls: list[Path] = []
+    bridge.drain_read = lambda spool: calls.append(spool)  # type: ignore[method-assign]
+    out_dir = tmp_path / "out"
+    out_dir.mkdir()
+    _drain_spool_loop(bridge, out_dir, _FakeStopEvent([False, True]))
+    assert calls == []
 
 
 _LAST_FILE = "telegram-last.json"

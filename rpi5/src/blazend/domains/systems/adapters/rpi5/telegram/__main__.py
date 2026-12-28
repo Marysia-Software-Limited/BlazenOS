@@ -38,33 +38,46 @@ def _out_spool() -> Path:
     return runtime_dir() / "telegram-out"
 
 
+def _read_spool() -> Path:
+    return runtime_dir() / "telegram-read"
+
+
 def _drain_spool_loop(bridge: Bridge, spool: Path,
-                      stop: threading.Event) -> None:
+                      stop: threading.Event,
+                      read_spool: Path | None = None) -> None:
     """One drain round per second until ``stop`` is set; never raises.
 
-    drain_outbox swallows its own file errors, but a round that raises for
-    any other reason must not end the thread: log the word ``spool_error``
-    and go on.
+    Each round drains the outgoing spool and, when ``read_spool`` is given,
+    the read spool. drain_outbox swallows its own file errors, but a round
+    that raises for any other reason must not end the thread — and must not
+    skip the other spool: each drain gets its own guard, logging the word
+    ``spool_error`` and going on.
     """
     while not stop.wait(_DRAIN_INTERVAL_S):
         try:
             bridge.drain_outbox(spool)
         except Exception:  # noqa: BLE001 — the drainer thread must not die
             log.warning("telegram: drain round failed — spool_error")
+        if read_spool is None:
+            continue
+        try:
+            bridge.drain_read(read_spool)
+        except Exception:  # noqa: BLE001 — the drainer thread must not die
+            log.warning("telegram: drain round failed — spool_error")
 
 
 def _start_drain_thread(bridge: Bridge, spool: Path,
-                        reply_enabled: bool) -> threading.Thread | None:
-    """Start the spool drainer when replies are on; None when they are off.
+                        read_spool: Path) -> threading.Thread:
+    """Start the one drainer for both spools, whether replies are on or off.
 
-    With replies off there is nothing to rush: the main loop drains before
-    each poll instead, so a request is still consumed and answered
-    "disabled" rather than piling up.
+    With replies off the main loop used to drain before each poll, which can
+    take 50 s; a read request must not wait that long. The drainer runs
+    always: with replies off drain_outbox still answers each outgoing
+    request "disabled", so nothing piles up.
     """
-    if not reply_enabled:
-        return None
     thread = threading.Thread(target=_drain_spool_loop,
-                              args=(bridge, spool, threading.Event()),
+                              args=(bridge, spool, threading.Event(),
+                                    read_spool),
                               name="telegram-drain", daemon=True)
     thread.start()
     return thread
@@ -140,13 +153,9 @@ def main() -> int:
     log.info("telegram bridge online as @%s (allowlist: %d chats)",
              (me or {}).get("username"), len(allowed))
     spool = _out_spool()
-    # One drainer only: the thread when replies are on, the main loop below
-    # when they are off (so a request is still consumed and answered).
-    drainer = _start_drain_thread(bridge, spool, reply_enabled)
+    _start_drain_thread(bridge, spool, _read_spool())
     offset = 0
     while True:
-        if drainer is None:
-            bridge.drain_outbox(spool)
         try:
             updates = api.get_updates(offset, poll_s)
         except TelegramError as exc:

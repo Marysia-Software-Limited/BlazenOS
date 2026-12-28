@@ -1280,17 +1280,18 @@ diff-reviews cleanly over SSH.
 ## Telegram bridge (`telegram.yaml`) — dictated replies (2026-12-28)
 
 `reply.enabled` (default `false`) turns on the outgoing half of the
-Telegram bridge. With it true the bridge drains `<runtime>/telegram-out/`
-once a second (a dictated reply must not wait for the long poll) and
+Telegram bridge. With it true the bridge sends the dictated replies and
 writes `<runtime>/telegram-last.json` with the last allow-listed sender's
 display name only — `{"name": …}`, no chat id, no text — so the
 orchestrator can say who a reply would go to. The file is removed at
 bridge start: the last sender lives in memory only, so after a restart
-there is nobody to answer until the next inbound message. With
-`reply.enabled` false no drain thread starts at all; a request that
-reaches the spool is still consumed and answered `disabled`, so the
-spool never piles up. The voice path (sentence forms, the read-back and
-the confirm/cancel step) is documented in
+there is nobody to answer until the next inbound message. The drain
+thread always runs, once a second, for the outgoing spool
+`<runtime>/telegram-out/` and the read spool `<runtime>/telegram-read/`
+(a read request must not wait for a long poll that can take 50 s); with
+`reply.enabled` false an outgoing request is still consumed and answered
+`disabled`, so the spool never piles up. The voice path (sentence forms,
+the read-back and the confirm/cancel step) is documented in
 [`04-VOICE-PIPELINE.md`](04-VOICE-PIPELINE.md) §Telegram bridge.
 
 A *new* message (2026-12-28) reads its addressee from `contacts:` — a
