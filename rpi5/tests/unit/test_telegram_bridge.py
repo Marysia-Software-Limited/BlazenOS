@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 from pathlib import Path
 
 from blazend.domains.systems.adapters.rpi5.telegram import (
@@ -309,6 +310,73 @@ def test_outbox_missing_spool_folder_does_not_raise(tmp_path):
                     reply_enabled=True)
     bridge.drain_outbox(tmp_path / "no-such-spool")
     assert http.calls == []
+
+
+def test_outbox_send_is_not_repeated_when_the_done_write_fails(
+        tmp_path, monkeypatch):
+    http = _FakeHttp()
+    bridge = Bridge(TelegramApi("tok", http), [111],
+                    on_text=lambda s, t: None,
+                    on_voice=lambda s, b: None,
+                    reply_enabled=True)
+    bridge.handle(_update(text="gotowy"))
+    _spool(tmp_path, "r1", {"to": "last", "text": "pierwszy"})
+
+    real_rename = Path.rename
+
+    def flaky_rename(self, target):
+        if self.name == "r1.done.json.tmp":
+            raise OSError("disk full")
+        return real_rename(self, target)
+
+    monkeypatch.setattr(Path, "rename", flaky_rename)
+    for _ in range(3):
+        bridge.drain_outbox(tmp_path)  # must not raise
+    sent = [c for c in http.calls
+            if c[0] == "sendMessage" and c[1]["text"] == "pierwszy"]
+    assert len(sent) == 1
+    # The failure after the send loses only the outcome file; the claimed
+    # request stays out of the way (a stale sweep removes it later).
+    assert not (tmp_path / "r1.json").exists()
+    assert (tmp_path / "r1.json.taken").exists()
+    assert not (tmp_path / "r1.done.json").exists()
+
+
+def test_outbox_claim_failure_sends_nothing(tmp_path, caplog, monkeypatch):
+    http = _FakeHttp()
+    bridge = Bridge(TelegramApi("tok", http), [111],
+                    on_text=lambda s, t: None,
+                    on_voice=lambda s, b: None,
+                    reply_enabled=True)
+    _spool(tmp_path, "r1", {"to": "last", "text": "hej"})
+
+    def broken_rename(self, target):
+        raise OSError("busy")
+
+    monkeypatch.setattr(Path, "rename", broken_rename)
+    caplog.set_level(logging.DEBUG)
+    bridge.drain_outbox(tmp_path)  # must not raise
+    assert http.calls == []
+    assert "telegram reply r1: spool_error" in caplog.text
+
+
+def test_outbox_stale_claimed_file_is_swept_without_sending(tmp_path):
+    http = _FakeHttp()
+    bridge = Bridge(TelegramApi("tok", http), [111],
+                    on_text=lambda s, t: None,
+                    on_voice=lambda s, b: None,
+                    reply_enabled=True)
+    fake_now = 1000.0
+    old = tmp_path / "r1.json.taken"
+    old.write_text("{}", encoding="utf-8")
+    os.utime(old, (fake_now - 120, fake_now - 120))  # a dead round's claim
+    fresh = tmp_path / "r2.json.taken"
+    fresh.write_text("{}", encoding="utf-8")
+    os.utime(fresh, (fake_now - 5, fake_now - 5))
+    bridge.drain_outbox(tmp_path, now=lambda: fake_now)
+    assert not old.exists()
+    assert fresh.exists()  # younger than the stale window: left alone
+    assert http.calls == []  # swept, never sent
 
 
 class _FakeStopEvent:
