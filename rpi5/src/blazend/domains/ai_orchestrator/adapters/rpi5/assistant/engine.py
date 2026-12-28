@@ -70,7 +70,7 @@ _CLOUD_ENGINES = frozenset({"gpt-5.5", "openai", "gemini", "claude"})
 _MEMORY_ACTIONS = frozenset({"note", "recall", "reminder"})
 
 _PL_HINT = re.compile(r"[ąćęłńóśźż]|\b(jest|czy|co|jak|mi|że|nie|tak|godzina|przypomnij|zapamiętaj|wiadomości)\b", re.IGNORECASE)
-_EN_HINT = re.compile(r"\b(the|what|is|remind|remember|news|please|time|tomorrow|at)\b", re.IGNORECASE)
+_EN_HINT = re.compile(r"\b(the|what|is|remind|remember|news|please|time|tomorrow|at|set|an|in|for|me|wake|call|minutes|hours)\b", re.IGNORECASE)
 
 
 def detect_lang(text: str) -> str:

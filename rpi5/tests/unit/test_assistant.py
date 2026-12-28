@@ -78,6 +78,22 @@ def test_detect_lang():
     assert detect_lang("what is the time") == "en"
 
 
+@pytest.mark.parametrize(("said", "lang"), [
+    ("set an alarm in 10 minutes", "en"),
+    ("remind me in an hour to call mum", "en"),
+    ("set a timer for five minutes", "en"),
+    ("wake me up at seven", "en"),
+    ("ustaw alarm za 10 minut", "pl"),
+    ("nastaw budzik na siodma", "pl"),
+    ("przypomnij mi za godzine", "pl"),
+    ("to jest alarm", "pl"),
+    ("a co z alarmem", "pl"),
+    ("timer na piec minut", "pl"),
+])
+def test_detect_lang_sentences(said, lang):
+    assert detect_lang(said) == lang
+
+
 # --- engine routing --------------------------------------------------------
 def _fake_transport(reply_text):
     def transport(_url, _body):
@@ -608,6 +624,16 @@ def test_engine_reminder_category(tmp_path, said, category, stored, spoken):
     r = a.route(said, now=NOW)
     assert r.action == "reminder" and r.data["category"] == category
     assert stored in r.data["text"] and spoken in r.text.lower()
+
+
+def test_engine_alarm_language(tmp_path):
+    a = _assistant(tmp_path)
+    a.awake = True
+    r = a.route("set an alarm in 10 minutes", now=NOW)
+    assert r.language == "en" and r.action == "reminder"
+    assert "budzik" not in r.text.lower()
+    p = a.route("ustaw alarm za 10 minut", now=NOW)
+    assert p.language == "pl"
 
 
 def test_engine_recall_reminders_broadened(tmp_path):
