@@ -25,16 +25,14 @@ def _env(monkeypatch, tmp_path):
     monkeypatch.setenv("BLAZEN_DATA_DIR", str(tmp_path))
 
 
-def test_classify_confirmation_matrix():
-    assert classify_confirmation("tak") == "confirmed"
-    assert classify_confirmation("Tak, potwierdzam!") == "confirmed"
-    assert classify_confirmation("zgadza się") == "confirmed"
-    assert classify_confirmation("nie") == "denied"
-    assert classify_confirmation("Nie, anuluj.") == "denied"
-    assert classify_confirmation("zamknij się") == "emotional"
-    assert classify_confirmation("spierdalaj") == "emotional"
-    assert classify_confirmation("włącz radiową Trójkę") == "other"
-    assert classify_confirmation("no i wtedy pojechaliśmy nad morze") == "other"
+@pytest.mark.parametrize(("said", "outcome"), [
+    ("tak", "confirmed"), ("Tak, potwierdzam!", "confirmed"), ("zgadza się", "confirmed"),
+    ("nie", "denied"), ("Nie, anuluj.", "denied"),
+    ("zamknij się", "emotional"), ("spierdalaj", "emotional"),
+    ("włącz radiową Trójkę", "other"), ("no i wtedy pojechaliśmy nad morze", "other"),
+])
+def test_classify_confirmation(said, outcome):
+    assert classify_confirmation(said) == outcome
 
 
 def test_confirmable_gate():
@@ -87,37 +85,33 @@ def _intent(name: str, text: str) -> Envelope:
                     data={"intent": name, "transcript": text, "language": "pl"})
 
 
-def test_confirmed_executes_stored_intent(tmp_path):
+@pytest.mark.parametrize("env", [
+    _miss("tak"),
+    _intent("wake_ack", "tak"),  # how a bare "tak" arrives from the router
+], ids=["miss", "wake_ack"])
+def test_confirmed_executes_stored_intent(tmp_path, env):
     stub = _pending_stub(tmp_path)
-    ok = asyncio.run(Orchestrator._resolve_confirmation(stub, _miss("tak")))
+    ok = asyncio.run(Orchestrator._resolve_confirmation(stub, env))
     assert ok and stub._confirm_pending is None
-    assert stub.executed and stub.executed[0]["intent"] == "radio_play"
+    assert [e["intent"] for e in stub.executed] == ["radio_play"]
     assert stub.executed[0]["confidence"] == 1.0  # human-confirmed
     assert ("confirmed", None) in stub.learned
 
 
-def test_bare_tak_arrives_as_wake_ack_intent(tmp_path):
+@pytest.mark.parametrize(("said", "outcome", "spoken"), [
+    ("nie", "denied", ""),                   # "Wycofuję."
+    ("zamknij się", "emotional", "rzepraszam"),
+    ("no i wtedy pojechaliśmy nad morze", "unconfirmed", None),  # babble: silent cancel
+])
+def test_anything_but_yes_cancels(tmp_path, said, outcome, spoken):
     stub = _pending_stub(tmp_path)
-    ok = asyncio.run(Orchestrator._resolve_confirmation(
-        stub, _intent("wake_ack", "tak")))
-    assert ok and stub.executed
-
-
-def test_denied_cancels_with_ack(tmp_path):
-    stub = _pending_stub(tmp_path)
-    ok = asyncio.run(Orchestrator._resolve_confirmation(stub, _miss("nie")))
-    assert ok and not stub.executed
-    assert stub.spoken  # "Wycofuję."
-    assert ("denied", None) in stub.learned
-
-
-def test_emotional_cancels_with_apology(tmp_path):
-    stub = _pending_stub(tmp_path)
-    ok = asyncio.run(Orchestrator._resolve_confirmation(
-        stub, _miss("zamknij się")))
-    assert ok and not stub.executed
-    assert any("rzepraszam" in s for s in stub.spoken)
-    assert ("emotional", None) in stub.learned
+    ok = asyncio.run(Orchestrator._resolve_confirmation(stub, _miss(said)))
+    assert ok and not stub.executed and stub._confirm_pending is None
+    assert (outcome, None) in stub.learned
+    if spoken is None:
+        assert not stub.spoken
+    else:
+        assert any(spoken in s for s in stub.spoken)
 
 
 def test_corrected_command_falls_through(tmp_path):
@@ -127,14 +121,6 @@ def test_corrected_command_falls_through(tmp_path):
     assert not ok  # caller processes the NEW command normally
     assert stub._confirm_pending is None
     assert ("corrected", "włącz dwójkę") in stub.learned
-
-
-def test_babble_means_unconfirmed(tmp_path):
-    stub = _pending_stub(tmp_path)
-    ok = asyncio.run(Orchestrator._resolve_confirmation(
-        stub, _miss("no i wtedy pojechaliśmy nad morze")))
-    assert ok and not stub.executed and not stub.spoken  # silent cancel
-    assert ("unconfirmed", None) in stub.learned
 
 
 def _ask_stub(tmp_path) -> types.SimpleNamespace:
@@ -161,41 +147,39 @@ def _ask_stub(tmp_path) -> types.SimpleNamespace:
     return stub
 
 
-def _unsure(intent: str, transcript: str, conf: float) -> Envelope:
-    return Envelope(topic="nlu.intent", source="nlu",
-                    data={"intent": intent, "transcript": transcript,
-                          "language": "pl", "confidence": conf})
+def _unsure(intent: str, transcript: str, conf: float, owner: bool | None) -> Envelope:
+    data = {"intent": intent, "transcript": transcript, "language": "pl", "confidence": conf}
+    if owner is not None:
+        data.update({"speaker_owner": owner, "speaker_sim": 0.41})
+    return Envelope(topic="nlu.intent", source="nlu", data=data)
 
 
-@pytest.mark.parametrize("transcript", [
-    "Dżesika, jak pogoda?", "Jessica, jak sport?", "Dziecika, jak pogoda?",
+@pytest.mark.parametrize(("intent", "transcript", "conf", "owner", "asks"), [
+    # jessica-ts events.jsonl 2026-09..11: every correctly heard command of
+    # Błazen's (conf 0.52-0.61 on whisper-small) died as `unconfirmed`. A spoken
+    # read-only answer addressed by name just runs.
+    ("weather_query", "Dżesika, jak pogoda?", 0.55, None, False),
+    ("weather_query", "Jessica, jak sport?", 0.55, None, False),
+    ("weather_query", "Dziecika, jak pogoda?", 0.55, None, False),
+    # No name in the transcript = no evidence the turn was for Jessica
+    # (TV "…więc pogoda…" after a false wake) — keep the dialog.
+    ("weather_query", "jaka jutro pogoda", 0.55, None, True),
+    # Actions keep the dialog whatever the transcript says.
+    ("radio_play", "Dżesika, włącz trójkę", 0.55, None, True),
+    # Live 2026-12-20 19:17: "Dżesika, puść trójkę." conf 0.59, owner — the
+    # dialog that followed lost the command under TV noise. Play just runs…
+    ("radio_play", "Dżesika, puść trójkę.", 0.59, True, False),
+    ("radio_play", "puść trójkę", 0.59, True, True),            # …not without the wake word
+    ("radio_play", "Dżesika, puść trójkę", 0.59, False, True),  # …nor in another voice
+    # …and no other action does, even in the owner's voice.
+    ("add_reminder", "Dżesika, przypomnij o leku", 0.5, True, True),
 ])
-def test_read_only_intent_with_wake_word_skips_the_dialog(tmp_path, transcript):
-    """jessica-ts events.jsonl 2026-09..11: every correctly heard command of
-    Błazen's (conf 0.52-0.61 on whisper-small) died as `unconfirmed`. A spoken
-    read-only answer addressed by name just runs."""
+def test_when_an_unsure_command_asks_first(tmp_path, intent, transcript, conf, owner, asks):
     stub = _ask_stub(tmp_path)
     deferred = asyncio.run(Orchestrator._maybe_ask_confirmation(
-        stub, _unsure("weather_query", transcript, 0.55)))
-    assert deferred is False
-    assert stub._confirm_pending is None and stub.spoken == []
-
-
-def test_read_only_intent_without_wake_word_still_asks(tmp_path):
-    """No name in the transcript = no evidence the turn was for Jessica
-    (TV "…więc pogoda…" after a false wake) — keep the dialog."""
-    stub = _ask_stub(tmp_path)
-    deferred = asyncio.run(Orchestrator._maybe_ask_confirmation(
-        stub, _unsure("weather_query", "jaka jutro pogoda", 0.55)))
-    assert deferred is True and stub._confirm_pending is not None
-
-
-def test_action_with_wake_word_still_asks(tmp_path):
-    """Actions keep the dialog whatever the transcript says."""
-    stub = _ask_stub(tmp_path)
-    deferred = asyncio.run(Orchestrator._maybe_ask_confirmation(
-        stub, _unsure("radio_play", "Dżesika, włącz trójkę", 0.55)))
-    assert deferred is True and stub.spoken
+        stub, _unsure(intent, transcript, conf, owner)))
+    assert deferred is asks
+    assert (stub._confirm_pending is not None) is asks and bool(stub.spoken) is asks
 
 
 def test_shipped_confirm_skip_list_is_read_only():
@@ -217,41 +201,6 @@ def test_shipped_confirm_skip_list_is_read_only():
     for name in cfg["confirm_skip_with_wake"]:
         intent = intents[name]
         assert intent["action"] == "say" or intent.get("tool") in read_only_tools, name
-
-
-def _unsure_voice(intent: str, transcript: str, conf: float,
-                  owner: bool) -> Envelope:
-    env = _unsure(intent, transcript, conf)
-    env.data.update({"speaker_owner": owner, "speaker_sim": 0.41})
-    return env
-
-
-def test_play_with_wake_word_in_owner_voice_runs_without_asking(tmp_path):
-    """Live 2026-12-20 19:17: "Dżesika, puść trójkę." conf 0.59, owner — the
-    dialog that followed lost the command under TV noise. Play just runs."""
-    stub = _ask_stub(tmp_path)
-    deferred = asyncio.run(Orchestrator._maybe_ask_confirmation(
-        stub, _unsure_voice("radio_play", "Dżesika, puść trójkę.", 0.59, True)))
-    assert deferred is False and stub.spoken == []
-
-
-@pytest.mark.parametrize(("transcript", "owner"), [
-    ("puść trójkę", True),            # no wake word in the transcript
-    ("Dżesika, puść trójkę", False),  # not the owner's voice
-])
-def test_play_without_wake_word_or_owner_still_asks(tmp_path, transcript, owner):
-    stub = _ask_stub(tmp_path)
-    deferred = asyncio.run(Orchestrator._maybe_ask_confirmation(
-        stub, _unsure_voice("radio_play", transcript, 0.59, owner)))
-    assert deferred is True and stub.spoken
-
-
-def test_non_play_action_in_owner_voice_still_asks(tmp_path):
-    stub = _ask_stub(tmp_path)
-    deferred = asyncio.run(Orchestrator._maybe_ask_confirmation(
-        stub, _unsure_voice("add_reminder", "Dżesika, przypomnij o leku", 0.5,
-                            True)))
-    assert deferred is True and stub.spoken
 
 
 def test_shipped_owner_skip_list_is_play_only():
