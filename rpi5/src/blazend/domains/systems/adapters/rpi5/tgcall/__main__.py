@@ -34,6 +34,7 @@ from blazend.domains.systems.adapters.rpi5.telegram.__main__ import (
     _announce,
     _decode_ogg,
 )
+from blazend.domains.systems.adapters.rpi5.tgcall import caller_label, kept_contacts
 from blazend.domains.voice_input.adapters.rpi5.audio import RingReader
 from blazend.domains.voice_input.adapters.rpi5.intercom import _open_player
 from blazend.ipc import runtime_dir
@@ -55,6 +56,7 @@ class Account:
         self.label = str(cfg.get("label", self.name))
         self.session_dir = Path(str(cfg.get("session_dir", ""))).expanduser()
         self.allowed = {int(u) for u in (cfg.get("allowed_callers") or [])}
+        self.contacts = kept_contacts(cfg.get("contacts"))
         self.speak_messages = bool(cfg.get("speak_messages", True))
         self.max_call_s = max_call_s
         self.client = Client(
@@ -155,9 +157,10 @@ class Account:
             return
         try:
             user = await self.client.get_users(chat_id)
-            caller = user.first_name or str(chat_id)
+            profile = user.first_name
         except Exception:  # noqa: BLE001
-            caller = str(chat_id)
+            profile = None
+        caller = caller_label(chat_id, profile, self.contacts)
         log.info("%s: incoming Telegram call from %s (%s)",
                  self.name, caller, chat_id)
         verdict = await self._voice_answer(f"{caller}, przez Telegram")

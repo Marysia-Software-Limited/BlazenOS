@@ -7,7 +7,10 @@ calls) and gives each one ears and a mouth in the room:
 - an **incoming private call** from an allowlisted Telegram user rings
   through the orchestrator's ``<runtime>/call/`` spool — Jessica announces
   "Połączenie przez Telegram od: X" and the household answers by VOICE
-  ("odbierz"/"odrzuć"), exactly like a node↔node intercom ring;
+  ("odbierz"/"odrzuć"), exactly like a node↔node intercom ring; X is the
+  household's own name for the caller when the account's contacts list has
+  one, else the Telegram profile name, else "nieznany numer" — never a
+  number or an id;
 - on accept the call goes full duplex on raw frames: the mic ring →
   ``send_frame`` (16 kHz mono upsampled to 48 kHz), incoming ``StreamFrames``
   → ``aplay jabra_out`` under the ``speaking`` marker;

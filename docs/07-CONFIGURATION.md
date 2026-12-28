@@ -1318,6 +1318,13 @@ too. The voice path is documented in
 [`04-VOICE-PIPELINE.md`](04-VOICE-PIPELINE.md) §Reading the messages
 again.
 
+**Telegram call bridge (`telegram-call.yaml`).** An account may carry a
+`contacts:` list — entries of `{name, user: <id>}`, empty by default, and
+separate from the bot bridge's `contacts:` above. The name Jessica speaks
+for an incoming call is the contact's `name` when that id is listed, else
+the Telegram profile name, else "nieznany numer" / "an unknown caller" —
+never a number or an id. The operator's log still carries the id.
+
 ## Schema validation
 
 `configs/_schema/*.json` holds JSON Schema for every config file. The
