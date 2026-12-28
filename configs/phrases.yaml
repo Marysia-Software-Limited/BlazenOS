@@ -1098,6 +1098,32 @@ messages:
     pl: "Jeszcze tego nie potrafię."
     en: "I can't do that yet."
 
+  # -- telegram: the dictated reply to the last message ----------------------
+  telegram.reply.ask:
+    pl: "Do {name}: {text}. Wysłać?"
+    en: "To {name}: {text}. Send it?"
+  telegram.reply.sent:
+    pl: "Wysłane."
+    en: "Sent."
+  telegram.reply.failed:
+    pl: "Nie udało się wysłać."
+    en: "It did not send."
+  telegram.reply.unknown:
+    pl: "Nie wiem, czy wyszło."
+    en: "I do not know whether it went."
+  telegram.reply.nobody:
+    pl: "Nie ma nikogo, komu odpowiedzieć."
+    en: "There is nobody to answer."
+  telegram.reply.empty:
+    pl: "Co mam wysłać?"
+    en: "What should I send?"
+  telegram.reply.too_long:
+    pl: "To za długie. Powiedz krócej."
+    en: "That is too long. Say it shorter."
+  telegram.reply.disabled:
+    pl: "Odpowiedzi na Telegramie są wyłączone."
+    en: "Telegram replies are switched off."
+
 # ---------------------------------------------------------------------------
 # tables: enumerated lookups (key → per-language value). Used where a language
 # spells a bounded set of values in words.
