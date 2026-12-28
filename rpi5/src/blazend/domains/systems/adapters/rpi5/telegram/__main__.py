@@ -133,7 +133,9 @@ def main() -> int:
     api = TelegramApi(token)
     bridge = Bridge(api, allowed, _speak_text, _play_voice,
                     reply_enabled=reply_enabled,
-                    last_file=runtime_dir() / "telegram-last.json")
+                    last_file=runtime_dir() / "telegram-last.json",
+                    contacts=cfg.get("contacts") or [],
+                    contacts_file=runtime_dir() / "telegram-contacts.json")
     me = api.call("getMe")
     log.info("telegram bridge online as @%s (allowlist: %d chats)",
              (me or {}).get("username"), len(allowed))

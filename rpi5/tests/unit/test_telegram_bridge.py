@@ -533,6 +533,72 @@ ANNA = {"name": "Anna", "aliases": ["Ani"], "chat": 111}
 OLEK = {"name": "Olek", "aliases": [], "chat": 222}
 
 
+_CONTACTS_FILE = "telegram-contacts.json"
+
+
+def _contacts_file_bridge(tmp_path, reply_enabled=True,
+                          allowlist=(111,), contacts=(ANNA,)):
+    return Bridge(TelegramApi("tok", _FakeHttp()), list(allowlist),
+                  on_text=lambda s, t: None,
+                  on_voice=lambda s, b: None,
+                  reply_enabled=reply_enabled,
+                  contacts=list(contacts),
+                  contacts_file=tmp_path / _CONTACTS_FILE)
+
+
+def test_contacts_file_holds_names_and_aliases_but_no_chat_id(tmp_path):
+    contacts_file = tmp_path / _CONTACTS_FILE
+    _contacts_file_bridge(tmp_path, allowlist=[111, 222],
+                          contacts=[ANNA, OLEK])
+    assert json.loads(contacts_file.read_text(encoding="utf-8")) == {
+        "contacts": [{"name": "Anna", "aliases": ["Ani"]},
+                     {"name": "Olek", "aliases": []}]}
+    text = contacts_file.read_text(encoding="utf-8")
+    assert "111" not in text and "222" not in text  # never a chat id
+
+
+def test_contacts_file_not_written_when_reply_disabled(tmp_path):
+    _contacts_file_bridge(tmp_path, reply_enabled=False)
+    assert not (tmp_path / _CONTACTS_FILE).exists()
+
+
+def test_start_removes_an_old_contacts_file(tmp_path):
+    old = tmp_path / _CONTACTS_FILE
+    old.write_text('{"stale": true}', encoding="utf-8")
+    _contacts_file_bridge(tmp_path, reply_enabled=False)
+    assert not old.exists()
+
+
+def test_start_rewrites_an_old_contacts_file_when_reply_enabled(tmp_path):
+    old = tmp_path / _CONTACTS_FILE
+    old.write_text('{"stale": true}', encoding="utf-8")
+    _contacts_file_bridge(tmp_path, contacts=[ANNA])
+    assert json.loads(old.read_text(encoding="utf-8")) == {
+        "contacts": [{"name": "Anna", "aliases": ["Ani"]}]}
+
+
+def test_contacts_file_drops_a_contact_off_the_allowlist(tmp_path):
+    contacts_file = tmp_path / _CONTACTS_FILE
+    _contacts_file_bridge(tmp_path, allowlist=[111], contacts=[ANNA, OLEK])
+    assert json.loads(contacts_file.read_text(encoding="utf-8")) == {
+        "contacts": [{"name": "Anna", "aliases": ["Ani"]}]}
+
+
+def test_failing_contacts_file_write_does_not_stop_the_bridge(
+        tmp_path, caplog):
+    missing = tmp_path / "no-such-folder" / _CONTACTS_FILE
+    caplog.set_level(logging.DEBUG)
+    bridge = Bridge(TelegramApi("tok", _FakeHttp()), [111],
+                    on_text=lambda s, t: None,
+                    on_voice=lambda s, b: None,
+                    reply_enabled=True,
+                    contacts=[ANNA],
+                    contacts_file=missing)  # must not raise
+    assert bridge is not None
+    assert "spool_error" in caplog.text
+    assert "Anna" not in caplog.text  # the log holds no name
+
+
 def test_outbox_reply_to_a_contact_name_resolves_to_its_chat(tmp_path):
     http = _FakeHttp()
     bridge = _contacts_bridge(http, [111], [ANNA])

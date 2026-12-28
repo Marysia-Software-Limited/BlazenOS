@@ -60,6 +60,9 @@ _TAKEN_STALE_S = 60.0
 # Suffix of a file being written: .tmp then renamed, so a reader never
 # sees half a file.
 _TMP_SUFFIX = ".tmp"
+# The log word for any failing contacts-file operation: the file may be
+# missing or stale, but the bridge always keeps running.
+_CONTACTS_FILE_FAILED = "telegram: contacts write failed — spool_error"
 
 
 class TelegramError(RuntimeError):
@@ -164,7 +167,8 @@ class Bridge:
                  on_voice: Callable[[str, bytes], None],
                  *, reply_enabled: bool = False,
                  last_file: Path | None = None,
-                 contacts: list[dict[str, Any]] | None = None) -> None:
+                 contacts: list[dict[str, Any]] | None = None,
+                 contacts_file: Path | None = None) -> None:
         self._api = api
         self._allowed = set(int(c) for c in allowed_chats)
         self._on_text = on_text
@@ -207,6 +211,46 @@ class Bridge:
         if dropped:
             log.warning("telegram: %d contact(s) ignored — not_allowed",
                         dropped)
+        # The kept contacts are spilled for the orchestrator, like the
+        # last-sender file: names and aliases only, never a chat id. An
+        # old file is removed at EVERY start, so a restart never leaves
+        # the previous list behind; a new one is written only when
+        # replies are on.
+        self._contacts_file = contacts_file
+        if contacts_file is not None:
+            self._forget_contacts_file()
+        if reply_enabled and contacts_file is not None:
+            self._write_contacts_file()
+
+    def _forget_contacts_file(self) -> None:
+        """Remove the old contacts file, whether or not a new one is
+        written. A failing removal never stops the bridge."""
+        if self._contacts_file is None:
+            return
+        try:
+            self._contacts_file.unlink(missing_ok=True)
+        except OSError:
+            log.warning(_CONTACTS_FILE_FAILED)
+
+    def _write_contacts_file(self) -> None:
+        """Spill the kept contacts — names and aliases ONLY, never a chat
+        id — as ``.tmp`` then renamed, like the last-sender file. A
+        failing write never stops the bridge, and the log carries no
+        name."""
+        if self._contacts_file is None:
+            return
+        payload: dict[str, Any] = {
+            "contacts": [
+                {"name": c["name"], "aliases": c["aliases"]}
+                for c in self._contacts]}
+        tmp = self._contacts_file.with_name(
+            self._contacts_file.name + _TMP_SUFFIX)
+        try:
+            tmp.write_text(json.dumps(payload, ensure_ascii=False),
+                           encoding="utf-8")
+            tmp.rename(self._contacts_file)
+        except OSError:
+            log.warning(_CONTACTS_FILE_FAILED)
 
     def _forget_last_file(self) -> None:
         """Remove the old last-sender file: after a restart there is

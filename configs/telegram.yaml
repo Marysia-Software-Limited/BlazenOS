@@ -21,3 +21,7 @@ allowed_chats: []         # Telegram chat IDs allowed to reach this node
 reply:
   enabled: false          # send dictated replies from <runtime>/telegram-out/
                           # to the last allow-listed sender (memory only)
+contacts: []              # e.g. {name: Anna, aliases: [Ani, Anię], chat: 111} —
+                          # the aliases hold the inflected forms the owner
+                          # says; a contact whose chat is not in
+                          # allowed_chats is ignored
