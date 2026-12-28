@@ -402,6 +402,20 @@ intents:
     action: enter_dictation
     target: email.reply
 
+  # Answering the last spoken Telegram message: the whole rest of the sentence
+  # is the reply text. Stands AFTER email_reply, whose "odpowiedz"/"reply"
+  # sentences (with the wake name) keep going to the email dictation. The
+  # separator class takes a colon, a bare space (speech has none) and the
+  # comma whisper writes.
+  - name: telegram_reply
+    triggers:
+      pl:
+        - "\\bodpowiedz[\\s,:]+(?P<text>.+)"
+      en:
+        - "\\breply[\\s,:]+(?P<text>.+)"
+    action: tool_call
+    tool: telegram.send_reply
+
   - name: facebook_messenger
     triggers:
       en:

@@ -142,6 +142,13 @@ _COMMANDS = {
         "jessico, naucz sie mojego glosu"],
     ("voice_learn", "en"): ["learn my voice", "Jessica, learn my voice"],
     ("privacy_what_do_you_know", "pl"): ["co o mnie wiesz", "Dżesika, co wiesz o mnie?"],
+    # Telegram reply; email_reply stands earlier in the file, so the sentences
+    # holding its own "odpowiedz"/"reply" keep going to it
+    ("telegram_reply", "pl"): ["odpowiedz: będę za godzinę", "odpowiedz będę za godzinę"],
+    ("telegram_reply", "en"): ["reply: I will be there in an hour",
+                               "reply I will be there in an hour"],
+    ("email_reply", "pl"): ["jess, odpowiedz"],
+    ("email_reply", "en"): ["Jessica, reply"],
 }
 
 
@@ -208,6 +215,9 @@ _NOT_COMMANDS = {
     ("add_reminder", "pl"): ["obudź się"],
     ("voice_learn", "pl"): ["nauczyłem się wczoraj nowego wiersza",
                             "ona uczy się głosek z dzieckiem"],
+    # the noun forms of the reply words are not the command
+    ("telegram_reply", "pl"): ["jej odpowiedź była długa"],
+    ("telegram_reply", "en"): ["there was no reply"],
 }
 
 
@@ -252,6 +262,22 @@ def test_english_volume_to_a_number_is_not_louder(
 def test_memory_search_captures_the_query(cmd, query):
     intent, slots = _route(cmd, "pl")
     assert intent == "memory_search" and slots["query"].rstrip(".?!") == query
+
+
+# The separator between the command and the reply text: a colon, a bare space
+# (speech has no colons), or the comma whisper writes — and the whole rest of
+# the sentence is the text.
+@pytest.mark.parametrize(("q", "lang", "text"), [
+    ("odpowiedz: będę za godzinę", "pl", "będę za godzinę"),
+    ("odpowiedz będę za godzinę", "pl", "będę za godzinę"),
+    ("odpowiedz, będę za godzinę", "pl", "będę za godzinę"),
+    ("reply: I will be there in an hour", "en", "I will be there in an hour"),
+    ("reply I will be there in an hour", "en", "I will be there in an hour"),
+    ("reply, I will be there in an hour", "en", "I will be there in an hour"),
+])
+def test_telegram_reply_captures_the_rest_of_the_sentence(q, lang, text):
+    name, params = _route(q, lang)
+    assert (name, params.get("text")) == ("telegram_reply", text)
 
 
 _DAY_AND_PLACE = [
