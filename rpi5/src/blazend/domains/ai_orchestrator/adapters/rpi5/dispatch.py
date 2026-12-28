@@ -124,6 +124,7 @@ class IntentDispatcher:
         # tmp_path and a recording fake instead of the live node.
         self._runtime_dir: Callable[[], Path] = runtime_dir
         self._wait_outcome: Callable[..., str] = telegram_reply.wait_outcome
+        self._wait_read: Callable[..., tuple[str, int]] = telegram_reply.wait_read
         allowed = self._allow.get("languages.pinned", {}).get("allowed_values", ["pl", "en"])
         self._supported = tuple(c for c in allowed if c)
         # Runtime language envelope (system.yaml languages.enabled — PL-only
@@ -352,6 +353,37 @@ class IntentDispatcher:
         return DispatchResult(msg(phrase, lang), lang, action,
                               data={"intent": "telegram_reply", "outcome": outcome})
 
+    def _telegram_read(self, what: str, lang: str) -> DispatchResult:
+        """Stage a read request and wait for the bridge to speak the messages.
+
+        The bridge itself speaks, so a successful read says NOTHING here;
+        only nothing-to-read, no answer, or failure gets a voice. A pending
+        confirmation is not touched by a read.
+        """
+        runtime = self._runtime_dir()
+        telegram_reply.sweep(runtime)
+        request_id = telegram_reply.read_request(runtime, what)
+        if not request_id:
+            # Nothing was staged, so nothing can come back: say it failed
+            # instead of waiting for a done file that cannot arrive.
+            return DispatchResult(msg("telegram.read.failed", lang), lang,
+                                  "denied",
+                                  data={"intent": "telegram_read",
+                                        "outcome": "not_staged"})
+        outcome, count = self._wait_read(runtime, request_id)
+        data: dict[str, object] = {"intent": "telegram_read", "outcome": outcome,
+                                   "count": count}
+        if outcome == "read" and count > 0:
+            return DispatchResult("", lang, "tool", data=data)
+        if outcome == "read":
+            return DispatchResult(msg("telegram.read.none", lang), lang,
+                                  "tool", data=data)
+        if outcome == "unknown":
+            return DispatchResult(msg("telegram.read.unknown", lang), lang,
+                                  "denied", data=data)
+        return DispatchResult(msg("telegram.read.failed", lang), lang,
+                              "denied", data=data)
+
     def _cancel(self, lang: str) -> DispatchResult:
         if not self._live_pending():
             return DispatchResult(msg("confirm.nothing_to_cancel", lang), lang, "noop")
@@ -464,6 +496,10 @@ class IntentDispatcher:
             return self._telegram_reply(params, lang)
         if tool == "telegram.send_message":
             return self._telegram_send(params, lang)
+        if tool == "telegram.read_last":
+            return self._telegram_read("last", lang)
+        if tool == "telegram.read_all":
+            return self._telegram_read("all", lang)
         if tool in _TOOL_INTENTS:
             res = self._tools().run(tool, params, lang)
             return DispatchResult(res.text, lang, "tool", data={"tool": tool, "ok": res.ok, **res.payload})

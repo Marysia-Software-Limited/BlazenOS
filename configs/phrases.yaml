@@ -1132,6 +1132,15 @@ messages:
   telegram.send.gone:
     pl: "Nie ma już takiego kontaktu."
     en: "That contact is gone."
+  telegram.read.none:
+    pl: "Nie mam żadnych wiadomości z Telegrama."
+    en: "I have no Telegram messages."
+  telegram.read.unknown:
+    pl: "Mostek Telegrama nie odpowiada."
+    en: "The Telegram bridge does not answer."
+  telegram.read.failed:
+    pl: "Nie udało się przeczytać wiadomości."
+    en: "I could not read the messages."
 
 # ---------------------------------------------------------------------------
 # tables: enumerated lookups (key → per-language value). Used where a language

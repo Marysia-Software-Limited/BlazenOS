@@ -49,6 +49,9 @@ _NEW_PHRASES = [
     "telegram.send.no_contact",
     "telegram.send.no_contacts",
     "telegram.send.gone",
+    "telegram.read.none",
+    "telegram.read.unknown",
+    "telegram.read.failed",
 ]
 
 
@@ -367,6 +370,9 @@ def test_sweep_removes_old_read_done_files_too(tmp_path):
 _INTENTS = {"intents": [
     {"name": "telegram_reply", "action": "tool_call", "tool": "telegram.send_reply"},
     {"name": "telegram_send", "action": "tool_call", "tool": "telegram.send_message"},
+    {"name": "telegram_read_last", "action": "tool_call",
+     "tool": "telegram.read_last"},
+    {"name": "telegram_read", "action": "tool_call", "tool": "telegram.read_all"},
     {"name": "apply_change", "action": "confirm_loud"},
     {"name": "cancel_change", "action": "cancel_pending"},
     {"name": "reboot", "action": "mutate",
@@ -817,3 +823,93 @@ def test_telegram_send_contact_gone_between_question_and_confirmation(tmp_path):
     assert r.action == "denied" and r.data["outcome"] == "no_contact"
     assert r.speak == msg("telegram.send.gone", "pl")
     assert len(calls) == 1
+
+
+# ----- dispatcher: telegram.read_last / telegram.read_all --------------------
+
+
+def _read_recorder(outcome: str, count: int, calls: list) -> object:
+    """A wait_read stand-in: records the request id, answers the pair."""
+    def wait(runtime: Path, request_id: str, timeout_s: float = 5.0):
+        calls.append(request_id)
+        return outcome, count
+    return wait
+
+
+def _read_files(tmp_path: Path) -> list[Path]:
+    rd = tmp_path / "telegram-read"
+    return sorted(rd.glob("*.json")) if rd.exists() else []
+
+
+@pytest.mark.parametrize("intent, what", [
+    ("telegram_read_last", "last"),
+    ("telegram_read", "all"),
+])
+def test_read_stages_one_request_and_speaks_nothing(tmp_path, intent, what):
+    d, _ = _dispatcher(tmp_path)
+    calls: list = []
+    d._wait_read = lambda runtime, request_id, **kw: (
+        calls.append(request_id) or ("read", 2))
+    r = d.dispatch(intent, {}, "pl")
+    assert len(calls) == 1
+    staged = _read_files(tmp_path)
+    assert len(staged) == 1
+    assert json.loads(staged[0].read_text(encoding="utf-8")) == {"what": what}
+    # the bridge speaks the messages itself, so Jessica says nothing.
+    assert r.speak == "" and r.action == "tool"
+    assert r.data == {"intent": "telegram_read", "outcome": "read", "count": 2}
+    assert _out_files(tmp_path) == []          # a read writes nothing out
+
+
+@pytest.mark.parametrize("outcome, count, phrase", [
+    ("read", 0, "telegram.read.none"),
+    ("unknown", 0, "telegram.read.unknown"),
+    ("speak_failed", 0, "telegram.read.failed"),
+])
+def test_read_outcomes_say_what_happened(tmp_path, outcome, count, phrase):
+    d, _ = _dispatcher(tmp_path)
+    d._wait_read = _read_recorder(outcome, count, [])
+    r = d.dispatch("telegram_read_last", {}, "pl")
+    assert r.speak == msg(phrase, "pl")
+    assert r.action == ("tool" if outcome == "read" else "denied")
+    assert r.data == {"intent": "telegram_read", "outcome": outcome,
+                      "count": count}
+
+
+def test_read_unknown_phrase_english(tmp_path):
+    d, _ = _dispatcher(tmp_path)
+    d._wait_read = _read_recorder("unknown", 0, [])
+    r = d.dispatch("telegram_read_last", {}, "en")
+    assert r.speak == msg("telegram.read.unknown", "en")
+
+
+def test_read_unstaged_fails_without_waiting(tmp_path, monkeypatch):
+    d, _ = _dispatcher(tmp_path)
+    calls: list = []
+    d._wait_read = lambda runtime, request_id, **kw: (
+        calls.append(request_id) or ("read", 2))
+    monkeypatch.setattr(telegram_reply_module, "read_request",
+                        lambda runtime, what: "")
+    r = d.dispatch("telegram_read_last", {}, "pl")
+    assert r.action == "denied"
+    assert r.speak == msg("telegram.read.failed", "pl")
+    assert r.data == {"intent": "telegram_read", "outcome": "not_staged"}
+    # nothing was staged, so no answer can arrive: no wait happened.
+    assert calls == []
+
+
+def test_read_keeps_a_pending_reply(tmp_path):
+    d, _ = _dispatcher(tmp_path)
+    _write_last(tmp_path, {"name": "Ala"})
+    d._wait_outcome = _recorder("sent", [])
+    d._wait_read = _read_recorder("read", 2, [])
+    ask = d.dispatch("telegram_reply", {"text": "będę za godzinę"}, "pl")
+    assert ask.action == "pending"
+    r = d.dispatch("telegram_read_last", {}, "pl")
+    assert r.speak == "" and r.action == "tool"
+    assert d.awaits_confirmation          # the read did not touch the pending
+    done = d.dispatch("apply_change", {}, "pl")
+    assert done.action == "confirmed" and done.data["outcome"] == "sent"
+    assert len(_out_files(tmp_path)) == 1
+    payload = json.loads(_out_files(tmp_path)[0].read_text(encoding="utf-8"))
+    assert payload == {"to": "last", "text": "będę za godzinę"}
