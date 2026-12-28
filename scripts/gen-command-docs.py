@@ -176,11 +176,14 @@ DESC: dict[str, str] = {
     "voice_learn": "Uczy się głosu właściciela (5 próbek + imię). Zasila profil głosu (voice-ID) i model wake.",
     "telegram_reply": ("Odpowiada na ostatnią wiadomość z Telegrama: treść "
                        "(parametr `text`) jest czytana głosowo i wysyłana "
-                       "dopiero po potwierdzeniu „tak”. Formy jednoznaczne "
-                       "(„odpisz …”, „odpowiedz na telegramie …”, „reply on "
-                       "telegram …”, „text back …”) pasują zawsze; gołe "
-                       "„odpowiedz …” nie pasuje, gdy stoi po nim „mi / na / "
-                       "po / proszę / czy”."),
+                       "dopiero po potwierdzeniu „tak”. Komenda nazywa kanał "
+                       "albo adresata: „odpisz …”, „odpisz/odpowiedz na "
+                       "telegramie …”, „odpisz/odpowiedz mu|jej|im …”, "
+                       "„reply on telegram …”, „text back …”, „text "
+                       "him|her|them back …”, „reply to him|her|them …”; "
+                       "wiodące „że” / „that” nie należy do treści. Gołe "
+                       "„odpowiedz …” i „reply …” nie są komendą — te same "
+                       "czasowniki otwierają też pytanie lub prośbę."),
 }
 
 

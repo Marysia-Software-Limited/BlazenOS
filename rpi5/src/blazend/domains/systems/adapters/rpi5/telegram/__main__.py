@@ -21,7 +21,6 @@ from pathlib import Path
 
 from blazend.config import load
 from blazend.domains.systems.adapters.rpi5.telegram import (
-    _TMP_SUFFIX,
     Bridge,
     TelegramApi,
     TelegramError,
@@ -75,8 +74,7 @@ def _announce(text: str) -> None:
     spool = runtime_dir() / "announce"
     spool.mkdir(exist_ok=True)
     name = f"tg-{int(time.time())}-{uuid.uuid4().hex[:6]}.json"
-    tmp = spool / f"{name}{_TMP_SUFFIX}"  # .tmp then rename: a reader
-    # never sees a half-written file, and the *.json glob skips it
+    tmp = spool / f"{name}.tmp"  # .tmp suffix: pathlib globs match dotfiles
     tmp.write_text(json.dumps({"text": text, "lang": "pl"}, ensure_ascii=False),
                    encoding="utf-8")
     tmp.rename(spool / name)

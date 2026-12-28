@@ -1,18 +1,19 @@
 # Komenda: `telegram_reply`
 
-> Odpowiada na ostatnią wiadomość z Telegrama: treść (parametr `text`) jest czytana głosowo i wysyłana dopiero po potwierdzeniu „tak”. Formy jednoznaczne („odpisz …”, „odpowiedz na telegramie …”, „reply on telegram …”, „text back …”) pasują zawsze; gołe „odpowiedz …” nie pasuje, gdy stoi po nim „mi / na / po / proszę / czy”.
+> Odpowiada na ostatnią wiadomość z Telegrama: treść (parametr `text`) jest czytana głosowo i wysyłana dopiero po potwierdzeniu „tak”. Komenda nazywa kanał albo adresata: „odpisz …”, „odpisz/odpowiedz na telegramie …”, „odpisz/odpowiedz mu|jej|im …”, „reply on telegram …”, „text back …”, „text him|her|them back …”, „reply to him|her|them …”; wiodące „że” / „that” nie należy do treści. Gołe „odpowiedz …” i „reply …” nie są komendą — te same czasowniki otwierają też pytanie lub prośbę.
 
 ## Wyzwalacze (PL — runtime)
 
-- „bodpowiedz na telegramie[s,:]+P<text>.+”
-- „bodpisz?: na telegramie?[s,:]+P<text>.+”
-- „bodpowiedz[s,:]+P<text>?:[ws]|j?:|i?:|n?:|p?:|c?:.”
+- „bod?:pisz[s,:]+?:mu[s,:]+?:żes+?P<text>.+”
+- „bodpowiedz na telegramie[s,:]+?:żes+?P<text>.+”
+- „bodpisz?: na telegramie?[s,:]+?:żes+?P<text>.+”
 
 ## Triggers (EN — asset, wyłączony w runtime)
 
+- "btext ?:him back[s,:]+?:thats+?P<text>.+"
+- "breply to ?:him[s,:]+?:thats+?P<text>.+"
 - "breply on telegram[s,:]+P<text>.+"
-- "btext back[s,:]+P<text>.+"
-- "breply[s,:]+P<text>?:[ws]|i?:|m?:|p?:|pleasew."
+- "btext back[s,:]+?:thats+?P<text>.+"
 
 ## Parametry
 
