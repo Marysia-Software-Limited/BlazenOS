@@ -21,6 +21,7 @@ from pathlib import Path
 
 from blazend.config import load
 from blazend.domains.systems.adapters.rpi5.telegram import (
+    _TMP_SUFFIX,
     Bridge,
     TelegramApi,
     TelegramError,
@@ -74,7 +75,8 @@ def _announce(text: str) -> None:
     spool = runtime_dir() / "announce"
     spool.mkdir(exist_ok=True)
     name = f"tg-{int(time.time())}-{uuid.uuid4().hex[:6]}.json"
-    tmp = spool / f"{name}.tmp"  # .tmp suffix: pathlib globs match dotfiles
+    tmp = spool / f"{name}{_TMP_SUFFIX}"  # .tmp then rename: a reader
+    # never sees a half-written file, and the *.json glob skips it
     tmp.write_text(json.dumps({"text": text, "lang": "pl"}, ensure_ascii=False),
                    encoding="utf-8")
     tmp.rename(spool / name)
@@ -132,7 +134,8 @@ def main() -> int:
     reply_enabled = bool((cfg.get("reply") or {}).get("enabled", False))
     api = TelegramApi(token)
     bridge = Bridge(api, allowed, _speak_text, _play_voice,
-                    reply_enabled=reply_enabled)
+                    reply_enabled=reply_enabled,
+                    last_file=runtime_dir() / "telegram-last.json")
     me = api.call("getMe")
     log.info("telegram bridge online as @%s (allowlist: %d chats)",
              (me or {}).get("username"), len(allowed))

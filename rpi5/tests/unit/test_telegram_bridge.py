@@ -438,3 +438,85 @@ def test_drain_thread_is_started_and_daemon_when_reply_enabled(tmp_path):
     assert thread is not None
     assert thread.daemon  # a stray drainer must never hold the process open
     assert thread.is_alive()
+
+
+_LAST_FILE = "telegram-last.json"
+
+
+def _last_file_bridge(tmp_path, reply_enabled=True):
+    return Bridge(TelegramApi("tok", _FakeHttp()), [111],
+                  on_text=lambda s, t: None,
+                  on_voice=lambda s, b: None,
+                  reply_enabled=reply_enabled,
+                  last_file=tmp_path / _LAST_FILE)
+
+
+def test_last_file_holds_only_the_name_after_an_allowlisted_message(tmp_path):
+    last = tmp_path / _LAST_FILE
+    bridge = _last_file_bridge(tmp_path)
+    bridge.handle(_update(text="gotowy"))
+    assert json.loads(last.read_text(encoding="utf-8")) == {"name": "Beret"}
+    # Every allow-listed message refreshes it — name only, never a chat id
+    # or the text: the orchestrator may say WHO, not what.
+    bridge.handle({"update_id": 8,
+                   "message": {"chat": {"id": 111},
+                               "from": {"first_name": "Ola"},
+                               "text": "hej"}})
+    assert json.loads(last.read_text(encoding="utf-8")) == {"name": "Ola"}
+
+
+def test_stranger_message_writes_no_last_file(tmp_path):
+    last = tmp_path / _LAST_FILE
+    bridge = _last_file_bridge(tmp_path)
+    assert bridge.handle(_update(chat=999, text="kto tu?")) == "rejected"
+    assert not last.exists()
+
+
+def test_reply_disabled_writes_no_last_file(tmp_path):
+    last = tmp_path / _LAST_FILE
+    bridge = _last_file_bridge(tmp_path, reply_enabled=False)
+    assert bridge.handle(_update(text="gotowy")) == "spoken"
+    assert not last.exists()
+
+
+def test_failing_last_file_write_does_not_stop_the_bridge(
+        tmp_path, caplog, monkeypatch):
+    spoken: list[tuple[str, str]] = []
+    bridge = Bridge(TelegramApi("tok", _FakeHttp()), [111],
+                    on_text=lambda s, t: spoken.append((s, t)),
+                    on_voice=lambda s, b: None,
+                    reply_enabled=True,
+                    last_file=tmp_path / _LAST_FILE)
+
+    def broken_write(self, data, *args, **kwargs):
+        raise OSError("disk full")
+
+    monkeypatch.setattr(Path, "write_text", broken_write)
+    caplog.set_level(logging.DEBUG)
+    assert bridge.handle(_update(text="gotowy")) == "spoken"
+    assert spoken == [("Beret", "gotowy")]
+    assert "spool_error" in caplog.text
+    assert "Beret" not in caplog.text  # the log holds no name
+    assert "111" not in caplog.text    # nor the chat id
+
+
+def test_failing_last_file_removal_at_start_does_not_stop_the_bridge(
+        tmp_path, caplog, monkeypatch):
+    last = tmp_path / _LAST_FILE
+    last.write_text('{"name": "Kim"}', encoding="utf-8")
+
+    def broken_unlink(self, missing_ok=False):
+        raise OSError("busy")
+
+    monkeypatch.setattr(Path, "unlink", broken_unlink)
+    caplog.set_level(logging.DEBUG)
+    _last_file_bridge(tmp_path)  # must not raise
+    assert "spool_error" in caplog.text
+    assert last.exists()
+
+
+def test_start_removes_an_old_last_file(tmp_path):
+    last = tmp_path / _LAST_FILE
+    last.write_text('{"name": "Kim"}', encoding="utf-8")
+    _last_file_bridge(tmp_path)
+    assert not last.exists()  # after a restart there is nobody to answer

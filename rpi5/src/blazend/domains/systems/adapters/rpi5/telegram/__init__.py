@@ -18,8 +18,11 @@ answered, so the bot does not advertise its owner). The bot token lives in
 ``secrets.env`` (``BLAZEN_TELEGRAM_TOKEN``), never in git.
 
 A dictated reply is SENT from the outgoing spool (``<runtime>/telegram-out/``,
-``reply.enabled``) to the last allow-listed sender, remembered in memory only;
-the outcome of every request lands back in the spool as ``<id>.done.json``.
+``reply.enabled``) to the last allow-listed sender; with replies on, the
+sender's display name also lands in ``<runtime>/telegram-last.json`` (name
+only — no chat id, no text), so a later piece can say WHO a reply would go
+to without ever learning a chat id. The outcome of every request lands back
+in the spool as ``<id>.done.json``.
 
 Real Telegram *calls* are MTProto territory (a bot cannot make them) — this
 bridge deliberately starts with messages; ``intercom.yaml``'s peer seam is
@@ -54,6 +57,9 @@ _DONE_SUFFIX = ".done.json"
 # A claimed file older than this is a dead round's leftover, swept unseen.
 _TAKEN_SUFFIX = ".json.taken"
 _TAKEN_STALE_S = 60.0
+# Suffix of a file being written: .tmp then renamed, so a reader never
+# sees half a file.
+_TMP_SUFFIX = ".tmp"
 
 
 class TelegramError(RuntimeError):
@@ -156,16 +162,52 @@ class Bridge:
     def __init__(self, api: TelegramApi, allowed_chats: list[int],
                  on_text: Callable[[str, str], None],
                  on_voice: Callable[[str, bytes], None],
-                 *, reply_enabled: bool = False) -> None:
+                 *, reply_enabled: bool = False,
+                 last_file: Path | None = None) -> None:
         self._api = api
         self._allowed = set(int(c) for c in allowed_chats)
         self._on_text = on_text
         self._on_voice = on_voice
         self._reply_enabled = reply_enabled
+        # Where the last sender's display name is spilled for whoever must
+        # say WHO a reply would go to (the orchestrator); None keeps it in
+        # memory only. Tests point it at tmp_path.
+        self._last_file = last_file
         # Chat id + display name of the last allow-listed sender; memory
         # only, so a restart simply means "nobody to answer" until the
         # next inbound message.
         self._last_sender: tuple[int, str] | None = None
+        if last_file is not None:
+            self._forget_last_file()
+
+    def _forget_last_file(self) -> None:
+        """Remove the old last-sender file: after a restart there is
+        nobody to answer, because the last sender lives in memory only.
+        A failing removal never stops the bridge."""
+        if self._last_file is None:
+            return
+        try:
+            self._last_file.unlink(missing_ok=True)
+        except OSError:
+            log.warning("telegram: last-sender removal failed — spool_error")
+
+    def _remember_last(self, sender: str) -> None:
+        """Spill the sender's display name — and nothing else.
+
+        The file holds exactly ``{"name": ...}``: no chat id, no text, so
+        a reader may say WHO a reply would go to without ever learning a
+        chat id. Written as ``.tmp`` then renamed; a failing write never
+        stops the bridge, and the log carries no name and no chat id."""
+        if self._last_file is None:
+            return
+        tmp = self._last_file.with_name(
+            self._last_file.name + _TMP_SUFFIX)
+        try:
+            tmp.write_text(json.dumps({"name": sender}, ensure_ascii=False),
+                           encoding="utf-8")
+            tmp.rename(self._last_file)
+        except OSError:
+            log.warning("telegram: last-sender write failed — spool_error")
 
     def handle(self, update: dict[str, Any]) -> str:
         msg = parse_update(update)
@@ -179,6 +221,8 @@ class Bridge:
                         msg.chat_id, msg.sender)
             return "rejected"
         self._last_sender = (msg.chat_id, msg.sender)
+        if self._reply_enabled:
+            self._remember_last(msg.sender)
         if msg.kind == "text":
             self._on_text(msg.sender, msg.text[:_TEXT_MAX])
             self._api.send_message(msg.chat_id, "✓ przeczytane na głos u Jessiki")
@@ -307,7 +351,7 @@ class Bridge:
     def _finish_reply(self, spool: Path, req_id: str, taken: Path,
                       ok: bool, why: str) -> None:
         done = spool / f"{req_id}{_DONE_SUFFIX}"
-        tmp = spool / f"{done.name}.tmp"
+        tmp = spool / f"{done.name}{_TMP_SUFFIX}"
         payload: dict[str, Any] = {"ok": ok}
         if not ok:
             payload["why"] = why
