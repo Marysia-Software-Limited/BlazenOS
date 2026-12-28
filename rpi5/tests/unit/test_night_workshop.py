@@ -310,6 +310,8 @@ def test_the_ladders_command_line_and_environment(tmp_path):
         assert cmd[cmd.index(flag) + 1] == value
     # Word by word, as the project's checks.yaml has it.
     assert "bash:make --no-print-directory check-night" in cmd
+    # Single test files may be run too.
+    assert "bash:cd" in cmd and "bash:../.venv/bin/python -m pytest" in cmd
     env = rig.envs["llm-gate"]
     assert env["BLAZEN_GATEWAY_TOKEN"] == "t"
     assert "PYTHONPATH" not in env and "ANTHROPIC_API_KEY" not in env
@@ -577,21 +579,20 @@ def test_tests_alone_are_nothing_to_install(tmp_path):
 
 
 @pytest.mark.parametrize(
-    "unit",
-    ["blazend.target", "blazend-audio-in", "blazend-audio-in.service", " blazend-audio-in ",
-     "blazend-env", "blazend-self-improve", "blazend-self-improve.timer", "blazend-*",
-     "sshd", "--all"],
+    "units",
+    [
+        (),
+        *(("blazend-brain", bad) for bad in (
+            "blazend.target", "blazend-audio-in", "blazend-audio-in.service", " blazend-audio-in ",
+            "blazend-env", "blazend-self-improve", "blazend-self-improve.timer", "blazend-*",
+            "sshd", "--all")),
+    ],
 )  # fmt: skip
-def test_forbidden_units(tmp_path, unit):
-    assert check_units(["blazend-brain", unit])[0] == []
-    rig = Rig(tmp_path, apply=True, restart_units=("blazend-brain", unit))
+def test_no_or_forbidden_units_mean_no_apply(tmp_path, units):
+    assert check_units(units)[0] == []
+    rig = Rig(tmp_path, apply=True, restart_units=units)
     assert rig.night().outcome == "kept"
     assert rig.untouched() and rig.units() == []
-
-
-def test_no_units_means_no_apply(tmp_path):
-    rig = Rig(tmp_path, apply=True, restart_units=())
-    assert rig.night().outcome == "kept" and rig.untouched()
 
 
 @pytest.mark.parametrize("units", [["blazend-asr"], ["blazend-nlu", "blazend-asr"]])
@@ -742,13 +743,6 @@ def test_a_gate_that_is_red_before_any_change_starts_no_ladder(tmp_path):
     assert rig.ran("llm-gate") == []
     env = rig.envs["make check-night"]
     assert not any("TOKEN" in k or "KEY" in k or k.startswith("BLAZEN") for k in env)
-
-
-def test_the_agent_may_run_single_test_files(tmp_path):
-    rig = Rig(tmp_path)
-    rig.night()
-    (cmd,) = rig.ran("llm-gate")
-    assert "bash:cd" in cmd and "bash:../.venv/bin/python -m pytest" in cmd
 
 
 def test_a_night_without_a_change_is_tried_once_more_on_the_deep_model(tmp_path):
