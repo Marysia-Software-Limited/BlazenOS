@@ -10,6 +10,10 @@ from blazend.domains.systems.adapters.rpi5.telegram import (
     TelegramApi,
     parse_update,
 )
+from blazend.domains.systems.adapters.rpi5.telegram.__main__ import (
+    _drain_spool_loop,
+    _start_drain_thread,
+)
 
 
 class _FakeHttp:
@@ -305,3 +309,64 @@ def test_outbox_missing_spool_folder_does_not_raise(tmp_path):
                     reply_enabled=True)
     bridge.drain_outbox(tmp_path / "no-such-spool")
     assert http.calls == []
+
+
+class _FakeStopEvent:
+    """Scripted ``threading.Event``: wait() pops and returns the next answer."""
+
+    def __init__(self, answers: list[bool]) -> None:
+        self._answers = list(answers)
+        self.waits: list[float] = []
+
+    def wait(self, timeout: float) -> bool:
+        self.waits.append(timeout)
+        return self._answers.pop(0)
+
+
+def _reply_bridge(reply_enabled: bool = True) -> Bridge:
+    return Bridge(TelegramApi("tok", _FakeHttp()), [111],
+                  on_text=lambda s, t: None,
+                  on_voice=lambda s, b: None,
+                  reply_enabled=reply_enabled)
+
+
+def test_drain_loop_drains_every_round_until_the_event_is_set(tmp_path):
+    bridge = _reply_bridge()
+    bridge.handle(_update(text="gotowy"))
+    _spool(tmp_path, "r1", {"to": "last", "text": "będę za godzinę"})
+    drains: list[Path] = []
+    real_drain = bridge.drain_outbox
+    bridge.drain_outbox = (  # type: ignore[method-assign]
+        lambda spool: (drains.append(spool), real_drain(spool))[1])
+    event = _FakeStopEvent([False, False, True])
+    _drain_spool_loop(bridge, tmp_path, event)
+    assert drains == [tmp_path, tmp_path]
+    # Three waits for two rounds: the last one (True) is what ends the loop.
+    assert event.waits == [1.0, 1.0, 1.0]  # no real sleeping in the test
+    # The first round already answered the dictated reply.
+    assert json.loads((tmp_path / "r1.done.json").read_text()) == {"ok": True}
+
+
+def test_drain_loop_survives_a_failing_round(caplog, tmp_path):
+    bridge = _reply_bridge()
+
+    def boom(spool: Path) -> None:
+        raise RuntimeError("nope")
+
+    bridge.drain_outbox = boom  # type: ignore[method-assign]
+    event = _FakeStopEvent([False, True])
+    caplog.set_level(logging.DEBUG)
+    _drain_spool_loop(bridge, tmp_path, event)
+    assert "spool_error" in caplog.text
+    assert len(event.waits) == 2  # the loop went on after the bad round
+
+
+def test_no_drain_thread_when_reply_disabled(tmp_path):
+    assert _start_drain_thread(_reply_bridge(False), tmp_path, False) is None
+
+
+def test_drain_thread_is_started_and_daemon_when_reply_enabled(tmp_path):
+    thread = _start_drain_thread(_reply_bridge(), tmp_path, True)
+    assert thread is not None
+    assert thread.daemon  # a stray drainer must never hold the process open
+    assert thread.is_alive()
