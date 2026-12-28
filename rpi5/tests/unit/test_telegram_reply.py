@@ -22,9 +22,11 @@ from blazend.domains.ai_orchestrator.adapters.rpi5.assistant.telegram_reply impo
     contact_for,
     contact_names,
     last_name,
+    read_request,
     send_request,
     sweep,
     wait_outcome,
+    wait_read,
 )
 from blazend.domains.ai_orchestrator.adapters.rpi5.dispatch import (
     IntentDispatcher,
@@ -253,6 +255,111 @@ def test_sweep_removes_old_and_keeps_fresh(tmp_path):
 
 def test_sweep_never_raises_on_a_missing_directory(tmp_path):
     sweep(tmp_path / "no-such-dir")  # must not raise
+
+
+# ----- read_request / wait_read (piece 4a) -----------------------------------
+
+
+def _read_done(tmp_path: Path, req_id: str, payload: object) -> Path:
+    out = tmp_path / "telegram-read"
+    out.mkdir(parents=True, exist_ok=True)
+    done = out / f"{req_id}.done.json"
+    done.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
+    return done
+
+
+@pytest.mark.parametrize("what", ["last", "all"])
+def test_read_request_writes_the_exact_file(tmp_path, what):
+    req_id = read_request(tmp_path, what)
+    assert req_id
+    read = tmp_path / "telegram-read"
+    payload = json.loads((read / f"{req_id}.json").read_text(encoding="utf-8"))
+    assert payload == {"what": what}
+    # .tmp was renamed away — a reader never sees a half file.
+    assert list(read.glob("*.tmp")) == []
+
+
+def test_read_request_ids_differ(tmp_path):
+    assert read_request(tmp_path, "last") != read_request(tmp_path, "last")
+
+
+def test_read_request_is_empty_when_the_folder_cannot_be_made(tmp_path):
+    (tmp_path / "telegram-read").write_text("not a folder", encoding="utf-8")
+    assert read_request(tmp_path, "last") == ""
+
+
+def test_send_request_still_writes_the_exact_file(tmp_path):
+    req_id = send_request(tmp_path, "hi")
+    out = tmp_path / "telegram-out"
+    payload = json.loads((out / f"{req_id}.json").read_text(encoding="utf-8"))
+    assert payload == {"to": "last", "text": "hi"}
+
+
+def test_wait_read_ok_with_count_removes_the_done_file(tmp_path):
+    done = _read_done(tmp_path, "r1", {"ok": True, "count": 3})
+    clock = _FakeClock()
+    assert wait_read(tmp_path, "r1", sleep=clock.sleep,
+                     now=clock.now) == ("read", 3)
+    assert not done.exists()
+
+
+def test_wait_read_ok_without_count_is_zero(tmp_path):
+    _read_done(tmp_path, "r1", {"ok": True})
+    clock = _FakeClock()
+    assert wait_read(tmp_path, "r1", sleep=clock.sleep,
+                     now=clock.now) == ("read", 0)
+
+
+def test_wait_read_ok_with_a_bad_count_is_zero(tmp_path):
+    _read_done(tmp_path, "r1", {"ok": True, "count": "x"})
+    clock = _FakeClock()
+    assert wait_read(tmp_path, "r1", sleep=clock.sleep,
+                     now=clock.now) == ("read", 0)
+
+
+def test_wait_read_returns_the_reason_word(tmp_path):
+    _read_done(tmp_path, "r1", {"ok": False, "why": "speak_failed"})
+    clock = _FakeClock()
+    assert wait_read(tmp_path, "r1", sleep=clock.sleep,
+                     now=clock.now) == ("speak_failed", 0)
+
+
+def test_wait_read_no_reason_word_is_failed(tmp_path):
+    _read_done(tmp_path, "r1", {"ok": False})
+    clock = _FakeClock()
+    assert wait_read(tmp_path, "r1", sleep=clock.sleep,
+                     now=clock.now) == ("failed", 0)
+
+
+def test_wait_read_unreadable_done_is_failed(tmp_path):
+    done = _read_done(tmp_path, "r1", {"ok": True})
+    done.write_text("{broken", encoding="utf-8")
+    clock = _FakeClock()
+    assert wait_read(tmp_path, "r1", sleep=clock.sleep,
+                     now=clock.now) == ("failed", 0)
+    assert not done.exists()
+
+
+def test_wait_read_no_file_in_time_is_unknown(tmp_path):
+    clock = _FakeClock()
+    result = wait_read(tmp_path, "r1", timeout_s=1.0,
+                       sleep=clock.sleep, now=clock.now)
+    assert result == ("unknown", 0)
+    assert clock.sleeps > 0
+    assert clock.t - 1000.0 >= 1.0
+
+
+def test_sweep_removes_old_read_done_files_too(tmp_path):
+    read = tmp_path / "telegram-read"
+    read.mkdir()
+    old = read / "old.done.json"
+    fresh = read / "fresh.done.json"
+    old.write_text("{}", encoding="utf-8")
+    fresh.write_text("{}", encoding="utf-8")
+    os.utime(old, (1000.0, 1000.0))
+    sweep(tmp_path, max_age_s=300.0, now=lambda: 1400.0)
+    assert not old.exists()
+    assert fresh.exists()
 
 
 # ----- the dispatcher side (PIECE 3b) ----------------------------------------
