@@ -17,6 +17,10 @@ The sender gets a ✓ confirmation; a chat NOT on the allowlist is ignored
 answered, so the bot does not advertise its owner). The bot token lives in
 ``secrets.env`` (``BLAZEN_TELEGRAM_TOKEN``), never in git.
 
+A dictated reply is SENT from the outgoing spool (``<runtime>/telegram-out/``,
+``reply.enabled``) to the last allow-listed sender, remembered in memory only;
+the outcome of every request lands back in the spool as ``<id>.done.json``.
+
 Real Telegram *calls* are MTProto territory (a bot cannot make them) — this
 bridge deliberately starts with messages; ``intercom.yaml``'s peer seam is
 where a future call-capable transport plugs in.
@@ -31,15 +35,19 @@ import urllib.parse
 import urllib.request
 from collections.abc import Callable
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any
 
 log = logging.getLogger(__name__)
 
 _API = "https://api.telegram.org"
-# Spoken-text cap for an incoming text message (announce channel speaks it).
+# Spoken-text cap for an incoming text message (announce channel speaks it);
+# an outgoing reply is held to the same cap.
 _TEXT_MAX = 500
 # Voice notes longer than this are refused (the room is not a podcast venue).
 _VOICE_MAX_S = 120
+# Suffix of the outcome file the bridge writes next to each spool request.
+_DONE_SUFFIX = ".done.json"
 
 
 class TelegramError(RuntimeError):
@@ -141,11 +149,17 @@ class Bridge:
 
     def __init__(self, api: TelegramApi, allowed_chats: list[int],
                  on_text: Callable[[str, str], None],
-                 on_voice: Callable[[str, bytes], None]) -> None:
+                 on_voice: Callable[[str, bytes], None],
+                 *, reply_enabled: bool = False) -> None:
         self._api = api
         self._allowed = set(int(c) for c in allowed_chats)
         self._on_text = on_text
         self._on_voice = on_voice
+        self._reply_enabled = reply_enabled
+        # Chat id + display name of the last allow-listed sender; memory
+        # only, so a restart simply means "nobody to answer" until the
+        # next inbound message.
+        self._last_sender: tuple[int, str] | None = None
 
     def handle(self, update: dict[str, Any]) -> str:
         msg = parse_update(update)
@@ -158,6 +172,7 @@ class Bridge:
             log.warning("telegram: ignoring chat %s (%s) — not allowlisted",
                         msg.chat_id, msg.sender)
             return "rejected"
+        self._last_sender = (msg.chat_id, msg.sender)
         if msg.kind == "text":
             self._on_text(msg.sender, msg.text[:_TEXT_MAX])
             self._api.send_message(msg.chat_id, "✓ przeczytane na głos u Jessiki")
@@ -174,6 +189,71 @@ class Bridge:
         self._api.send_message(
             msg.chat_id, "✗ obsługuję tylko tekst i wiadomości głosowe")
         return "unsupported"
+
+    def drain_outbox(self, spool: Path) -> None:
+        """Send queued reply requests from the outgoing spool, once each.
+
+        Every ``<id>.json`` request (``{"to": "last" | chat_id, "text": ...}``)
+        becomes ``<id>.done.json`` — written as ``.tmp`` then renamed, like
+        the other spools — so the orchestrator can speak the outcome; the
+        request file is removed either way. The message text is logged at
+        DEBUG only: it is the person's own words, not operator data.
+        """
+        if not self._reply_enabled:
+            return
+        for req in sorted(spool.glob("*.json")):
+            if req.name.endswith(_DONE_SUFFIX):
+                continue
+            req_id = req.stem
+            try:
+                request = json.loads(req.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                self._finish_reply(spool, req_id, False, "unreadable")
+                continue
+            chat_id, why = self._reply_recipient(request.get("to"))
+            text = str(request.get("text") or "")
+            ok = True
+            if chat_id is None:
+                ok = False
+            elif not text:
+                ok, why = False, "empty"
+            elif len(text) > _TEXT_MAX:
+                ok, why = False, "too_long"
+            else:
+                try:
+                    self._api.send_message(chat_id, text)
+                except TelegramError as exc:
+                    ok, why = False, str(exc)
+            log.info("telegram reply %s: %s", req_id,
+                     "sent" if ok else why)
+            log.debug("telegram reply %s text: %r", req_id, text)
+            self._finish_reply(spool, req_id, ok, "" if ok else why)
+
+    def _reply_recipient(self, to: Any) -> tuple[int | None, str]:
+        """Resolve a request's ``to`` to a chat id, or (None, why)."""
+        if to == "last":
+            if self._last_sender is None:
+                return None, "nobody"
+            return self._last_sender[0], ""
+        try:
+            chat_id = int(to)
+        except (TypeError, ValueError):
+            return None, "not_allowed"
+        if chat_id not in self._allowed:
+            return None, "not_allowed"
+        return chat_id, ""
+
+    def _finish_reply(self, spool: Path, req_id: str, ok: bool,
+                      why: str) -> None:
+        done = spool / f"{req_id}{_DONE_SUFFIX}"
+        tmp = spool / f"{done.name}.tmp"
+        payload: dict[str, Any] = {"ok": ok}
+        if not ok:
+            payload["why"] = why
+        tmp.write_text(json.dumps(payload, ensure_ascii=False),
+                       encoding="utf-8")
+        tmp.rename(done)
+        (spool / f"{req_id}.json").unlink(missing_ok=True)
 
 
 __all__ = ["Bridge", "Incoming", "TelegramApi", "TelegramError", "parse_update"]

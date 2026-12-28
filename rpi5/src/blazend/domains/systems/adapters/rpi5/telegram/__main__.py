@@ -90,13 +90,18 @@ def main() -> int:
     token = os.environ.get("BLAZEN_TELEGRAM_TOKEN", "")
     allowed = [int(c) for c in (cfg.get("allowed_chats") or [])]
     poll_s = int(cfg.get("poll_timeout_s", 50))
+    reply_enabled = bool((cfg.get("reply") or {}).get("enabled", False))
     api = TelegramApi(token)
-    bridge = Bridge(api, allowed, _speak_text, _play_voice)
+    bridge = Bridge(api, allowed, _speak_text, _play_voice,
+                    reply_enabled=reply_enabled)
     me = api.call("getMe")
     log.info("telegram bridge online as @%s (allowlist: %d chats)",
              (me or {}).get("username"), len(allowed))
     offset = 0
     while True:
+        # Drain the outgoing spool before each (long) poll: a dictated
+        # reply must not wait for the next inbound message.
+        bridge.drain_outbox(runtime_dir() / "telegram-out")
         try:
             updates = api.get_updates(offset, poll_s)
         except TelegramError as exc:
