@@ -8,6 +8,7 @@ The "Słucham?" prompt is rate-limited so the over-firing wake model can't chant
 """
 from __future__ import annotations
 
+import json
 import types
 from pathlib import Path
 
@@ -45,20 +46,26 @@ def _err(code: str) -> Envelope:
     return Envelope(topic="error", source="blazend-asr", data={"code": code, "message": code})
 
 
-@pytest.mark.asyncio
-async def test_no_speech_prompts_slucham(tmp_path):
-    orch, spoken = _orch(tmp_path)
-    await orch._on_envelope("asr", _err("asr.no_speech"))
-    assert spoken == [orch._cues["listening"]]
+@pytest.mark.parametrize(("code", "times", "radio_playing", "cues"), [
+    pytest.param("asr.no_speech", 1, False, ["listening"], id="no-speech"),
+    pytest.param("asr.no_speech", 2, False, ["listening"], id="no-speech-rate-limited"),
+    # the duck is the feedback there
+    pytest.param("asr.no_speech", 1, True, [], id="no-speech-silent-over-a-stream"),
+    # asr.false_wake (2026-12-03): the transcript showed nobody addressed
+    # Jessica — no cue of any kind, however often it repeats, and it never
+    # chains toward the repeat-to-learn request.
+    pytest.param("asr.false_wake", 4, False, [], id="false-wake-silent"),
+    pytest.param("asr.no_text", 1, False, ["not_understood"], id="no-text"),
+    # Hallucination/empty drops (no `reason: low_conf`) are false-wake noise:
+    # a burst gets one rate-limited cue and never chains toward the request.
+    pytest.param("asr.no_text", 4, False, ["not_understood"], id="noise-never-asks-to-repeat"),
+])
+async def test_cue_for_an_asr_fault(tmp_path, code, times, radio_playing, cues):
+    orch, spoken = _orch(tmp_path, radio_playing=radio_playing)
+    for _ in range(times):
+        await orch._on_envelope("asr", _err(code))
+    assert spoken == [orch._cues[c] for c in cues]
     assert orch._cues["listening"] == "Słucham?"
-
-
-@pytest.mark.asyncio
-async def test_no_speech_is_rate_limited(tmp_path):
-    orch, spoken = _orch(tmp_path)
-    await orch._on_envelope("asr", _err("asr.no_speech"))
-    await orch._on_envelope("asr", _err("asr.no_speech"))  # within cooldown → suppressed
-    assert spoken == [orch._cues["listening"]]
 
 
 @pytest.mark.asyncio
@@ -69,32 +76,6 @@ async def test_no_speech_prompts_again_after_cooldown(tmp_path):
     orch._listening_cue_at -= _LISTENING_CUE_COOLDOWN_S + 1
     await orch._on_envelope("asr", _err("asr.no_speech"))
     assert spoken == [orch._cues["listening"], orch._cues["listening"]]
-
-
-@pytest.mark.asyncio
-async def test_no_speech_silent_over_a_stream(tmp_path):
-    orch, spoken = _orch(tmp_path, radio_playing=True)  # duck is the feedback there
-    await orch._on_envelope("asr", _err("asr.no_speech"))
-    assert spoken == []
-
-
-@pytest.mark.asyncio
-async def test_false_wake_verdict_is_silent(tmp_path):
-    """asr.false_wake (2026-12-03): the transcript showed nobody addressed
-    Jessica — no cue of any kind, however often it repeats, and it never
-    chains toward the repeat-to-learn request."""
-    orch, spoken = _orch(tmp_path)
-    for _ in range(4):
-        await orch._on_envelope("asr", _err("asr.false_wake"))
-    assert spoken == []
-
-
-@pytest.mark.asyncio
-async def test_no_text_still_prompts_not_understood(tmp_path):
-    # Guard the sibling cue (#50) — distinct code, distinct phrase, no cooldown.
-    orch, spoken = _orch(tmp_path)
-    await orch._on_envelope("asr", _err("asr.no_text"))
-    assert spoken == [orch._cues["not_understood"]]
 
 
 def _low_conf() -> Envelope:
@@ -116,16 +97,6 @@ async def test_second_miss_asks_to_repeat_for_learning(tmp_path):
     assert spoken == [orch._cues["not_understood"], orch._cues["learn_repeat"]]
     assert orch._cues["learn_repeat"] == (
         "Powiedz słowo dżesika i swoją komendę ponownie, abym mogła się nauczyć.")
-
-
-@pytest.mark.asyncio
-async def test_noise_drops_never_ask_to_repeat(tmp_path):
-    """Hallucination/empty drops (no `reason: low_conf`) are false-wake noise:
-    they keep the old rate-limited cue and never chain toward the request."""
-    orch, spoken = _orch(tmp_path)
-    for _ in range(4):
-        await orch._on_envelope("asr", _err("asr.no_text"))
-    assert spoken == [orch._cues["not_understood"]]  # burst → one cue, no ask
 
 
 @pytest.mark.asyncio
@@ -292,35 +263,26 @@ def test_resolve_peer_matches_aliases_and_skips_self(tmp_path, monkeypatch):
     assert orch._resolve_peer("zadzwoń do mamy") is None
 
 
-@pytest.mark.asyncio
-async def test_call_accept_answers_the_pending_ring(tmp_path):
+@pytest.mark.parametrize(("intent", "said", "answer", "cue"), [
+    pytest.param("call_accept", "odbierz", "accept", "call_accepting", id="accept"),
+    pytest.param("call_reject", "odrzuć", "reject", "call_rejecting", id="reject"),
+    # no intent matched (nlu.miss): the ring still takes a whole sentence
+    pytest.param(None, "Halo, czy mnie słyszysz?", "accept", "call_accepting", id="free-text"),
+])
+async def test_a_spoken_answer_reaches_the_pending_ring(tmp_path, intent, said, answer, cue):
     orch, spoken = _orch(tmp_path)
-    orch._dispatcher = object()  # type: ignore[assignment]  # gate for nlu.intent
+    data = {"transcript": said, "language": "pl"}
+    if intent:
+        orch._dispatcher = object()  # type: ignore[assignment]  # gate for nlu.intent
+        data["intent"] = intent
     (tmp_path / "call").mkdir()
     orch._call_incoming = {"id": "abc123", "from": "Beret", "until": 10**9}
     await orch._on_envelope("nlu", Envelope(
-        topic="nlu.intent", source="blazend-nlu",
-        data={"intent": "call_accept", "transcript": "odbierz", "language": "pl"}))
-    assert spoken == [orch._cues["call_accepting"]]
+        topic="nlu.intent" if intent else "nlu.miss", source="blazend-nlu", data=data))
+    assert spoken == [orch._cues[cue]]
     assert orch._call_incoming is None
-    import json as _json
-    answer = _json.loads((tmp_path / "call" / "answer-abc123.json").read_text())
-    assert answer == {"answer": "accept"}
-
-
-@pytest.mark.asyncio
-async def test_call_reject_writes_reject(tmp_path):
-    orch, spoken = _orch(tmp_path)
-    orch._dispatcher = object()  # type: ignore[assignment]
-    (tmp_path / "call").mkdir()
-    orch._call_incoming = {"id": "xyz", "from": "Błazen", "until": 10**9}
-    await orch._on_envelope("nlu", Envelope(
-        topic="nlu.intent", source="blazend-nlu",
-        data={"intent": "call_reject", "transcript": "odrzuć", "language": "pl"}))
-    assert spoken == [orch._cues["call_rejecting"]]
-    import json as _json
-    assert _json.loads((tmp_path / "call" / "answer-xyz.json").read_text())[
-        "answer"] == "reject"
+    assert json.loads((tmp_path / "call" / "answer-abc123.json").read_text()) == {
+        "answer": answer}
 
 
 def test_classify_call_answer_accepts_sentences():
@@ -337,20 +299,6 @@ def test_classify_call_answer_accepts_sentences():
         assert classify_call_answer(t) == "reject", t
     for t in ("która godzina", "włącz radio", ""):
         assert classify_call_answer(t) is None, t
-
-
-@pytest.mark.asyncio
-async def test_ring_accepts_free_text_via_nlu_miss(tmp_path):
-    orch, spoken = _orch(tmp_path)
-    (tmp_path / "call").mkdir()
-    orch._call_incoming = {"id": "tg1", "from": "Beret", "until": 10**9}
-    await orch._on_envelope("nlu", Envelope(
-        topic="nlu.miss", source="blazend-nlu",
-        data={"transcript": "Halo, czy mnie słyszysz?", "language": "pl"}))
-    assert spoken == [orch._cues["call_accepting"]]
-    import json as _json
-    assert _json.loads((tmp_path / "call" / "answer-tg1.json").read_text())[
-        "answer"] == "accept"
 
 
 # ----- language marker + owner notices (2026-12-23) -----------------------------

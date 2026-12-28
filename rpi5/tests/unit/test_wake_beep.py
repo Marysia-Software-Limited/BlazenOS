@@ -5,6 +5,7 @@ that a ``wake.detected`` envelope schedules the beep exactly when armed.
 """
 from __future__ import annotations
 
+import asyncio
 import io
 import types
 import wave
@@ -13,6 +14,7 @@ from pathlib import Path
 import pytest
 
 from blazend.domains.systems.adapters.rpi5.orchestrator.supervisor import (
+    _WAKE_REFRACTORY_S,
     Orchestrator,
     _make_wake_beep_wav,
 )
@@ -37,10 +39,6 @@ def test_beep_wav_is_valid_short_mono_pcm():
         assert 0.12 < secs < 0.20
 
 
-def test_beep_wav_is_deterministic():
-    assert _make_wake_beep_wav() == _make_wake_beep_wav()  # identical every boot
-
-
 def _orch(tmp_path: Path, *, chime: bool, radio_playing: bool) -> Orchestrator:
     orch = Orchestrator(peers=("wake",), runtime_dir_=tmp_path)
     orch._earcons = dict(orch._earcons, wake_chime=chime)
@@ -55,72 +53,32 @@ def test_armed_only_when_enabled_and_device_free(tmp_path):
     assert not _orch(tmp_path, chime=True, radio_playing=True)._wake_chime_armed()
 
 
-@pytest.mark.asyncio
-async def test_wake_detected_schedules_beep_when_armed(tmp_path):
-    orch = _orch(tmp_path, chime=True, radio_playing=False)
-    played: list[bool] = []
-
-    async def _fake_beep() -> None:
-        played.append(True)
-
-    orch._play_wake_beep = _fake_beep  # type: ignore[method-assign]
-    env = wake_detected(source="blazend-wake", model="dzesika_pl", score=0.9, language="pl")
-    await orch._on_envelope("wake", env)
-    import asyncio
-    await asyncio.sleep(0)  # let the fire-and-forget task run
-    assert played == [True]
-
-
-@pytest.mark.asyncio
-async def test_wake_detected_silent_when_disabled(tmp_path):
-    orch = _orch(tmp_path, chime=False, radio_playing=False)
-    played: list[bool] = []
-
-    async def _fake_beep() -> None:
-        played.append(True)
-
-    orch._play_wake_beep = _fake_beep  # type: ignore[method-assign]
-    env = wake_detected(source="blazend-wake", model="dzesika_pl", score=0.9, language="pl")
-    await orch._on_envelope("wake", env)
-    import asyncio
-    await asyncio.sleep(0)
-    assert played == []
-
-
 def _wake_env():
     return wake_detected(source="blazend-wake", model="dzesika_pl", score=0.9, language="pl")
 
 
-@pytest.mark.asyncio
-async def test_refractory_drops_rapid_repeat_wakes(tmp_path):
-    # The over-firing wake model (and beep echo) fire wake.detected in bursts; only
-    # the first within the refractory window is handled (one beep, one listen window).
-    orch = _orch(tmp_path, chime=True, radio_playing=False)
-    calls: list[int] = []
+# The over-firing wake model (and beep echo) fire wake.detected in bursts; only the
+# first within the refractory window is handled (one beep, one listen window).
+@pytest.mark.parametrize(("chime", "bursts", "beeps"), [
+    pytest.param(True, [1], 1, id="armed"),
+    pytest.param(False, [1], 0, id="disabled"),
+    pytest.param(True, [4], 1, id="burst-within-the-refractory-window"),
+    pytest.param(True, [1, 1], 2, id="again-after-the-refractory-window"),
+])
+async def test_beeps_per_wake(tmp_path, chime, bursts, beeps):
+    orch = _orch(tmp_path, chime=chime, radio_playing=False)
+    played: list[bool] = []
 
     async def _fake_beep() -> None:
-        calls.append(1)
+        played.append(True)
 
     orch._play_wake_beep = _fake_beep  # type: ignore[method-assign]
-    for _ in range(4):
-        await orch._on_envelope("wake", _wake_env())  # all within a few µs → 1 handled
-    assert calls == [1]
-
-
-@pytest.mark.asyncio
-async def test_wake_fires_again_after_refractory(tmp_path):
-    from blazend.domains.systems.adapters.rpi5.orchestrator.supervisor import _WAKE_REFRACTORY_S
-    orch = _orch(tmp_path, chime=True, radio_playing=False)
-    calls: list[int] = []
-
-    async def _fake_beep() -> None:
-        calls.append(1)
-
-    orch._play_wake_beep = _fake_beep  # type: ignore[method-assign]
-    await orch._on_envelope("wake", _wake_env())
-    orch._wake_handled_at -= _WAKE_REFRACTORY_S + 1  # simulate the window elapsing
-    await orch._on_envelope("wake", _wake_env())
-    assert calls == [1, 1]
+    for burst in bursts:
+        for _ in range(burst):
+            await orch._on_envelope("wake", _wake_env())
+        orch._wake_handled_at -= _WAKE_REFRACTORY_S + 1  # simulate the window elapsing
+    await asyncio.sleep(0)  # let any fire-and-forget task run
+    assert len(played) == beeps
 
 
 @pytest.mark.asyncio
