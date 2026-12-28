@@ -163,7 +163,8 @@ class Bridge:
                  on_text: Callable[[str, str], None],
                  on_voice: Callable[[str, bytes], None],
                  *, reply_enabled: bool = False,
-                 last_file: Path | None = None) -> None:
+                 last_file: Path | None = None,
+                 contacts: list[dict[str, Any]] | None = None) -> None:
         self._api = api
         self._allowed = set(int(c) for c in allowed_chats)
         self._on_text = on_text
@@ -179,6 +180,33 @@ class Bridge:
         self._last_sender: tuple[int, str] | None = None
         if last_file is not None:
             self._forget_last_file()
+        # Addressable contacts (name, aliases, chat id) for outbox replies
+        # addressed by name; only well-formed entries whose chat is on the
+        # allow-list are kept. A dropped entry is logged as a count only, so
+        # no name or chat id leaks into the log.
+        self._contacts: list[dict[str, Any]] = []
+        dropped = 0
+        for entry in contacts or []:
+            name: Any = None
+            chat: int | None = None
+            aliases: Any = []
+            try:
+                name = entry["name"]
+                chat = int(entry["chat"])
+                aliases = entry.get("aliases") or []
+            except (TypeError, KeyError, ValueError):
+                pass
+            if (not isinstance(name, str) or not name.strip()
+                    or chat is None or chat not in self._allowed
+                    or not isinstance(aliases, list)
+                    or not all(isinstance(a, str) for a in aliases)):
+                dropped += 1
+                continue
+            self._contacts.append(
+                {"name": name, "aliases": list(aliases), "chat": chat})
+        if dropped:
+            log.warning("telegram: %d contact(s) ignored — not_allowed",
+                        dropped)
 
     def _forget_last_file(self) -> None:
         """Remove the old last-sender file: after a restart there is
@@ -244,7 +272,7 @@ class Bridge:
                      now: Callable[[], float] = time.time) -> None:
         """Send queued reply requests from the outgoing spool, once each.
 
-        Every ``<id>.json`` request (``{"to": "last" | chat_id, "text": ...}``)
+        Every ``<id>.json`` request (``{"to": "last" | chat_id | contact name, "text": ...}``)
         is first CLAIMED — renamed to ``<id>.json.taken``, a name the
         ``*.json`` glob does not match — so the send happens at most once:
         a failure after the send loses only the outcome file, never the
@@ -343,10 +371,18 @@ class Bridge:
         try:
             chat_id = int(to)
         except (TypeError, ValueError):
-            return None, "not_allowed"
-        if chat_id not in self._allowed:
-            return None, "not_allowed"
-        return chat_id, ""
+            chat_id = None
+        if chat_id is not None:
+            if chat_id not in self._allowed:
+                return None, "not_allowed"
+            return chat_id, ""
+        if isinstance(to, str):
+            wanted = to.strip().casefold()
+            for contact in self._contacts:
+                if contact["name"].strip().casefold() == wanted:
+                    return contact["chat"], ""
+            return None, "no_contact"
+        return None, "not_allowed"
 
     def _finish_reply(self, spool: Path, req_id: str, taken: Path,
                       ok: bool, why: str) -> None:

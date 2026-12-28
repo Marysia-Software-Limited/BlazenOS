@@ -520,3 +520,90 @@ def test_start_removes_an_old_last_file(tmp_path):
     last.write_text('{"name": "Kim"}', encoding="utf-8")
     _last_file_bridge(tmp_path)
     assert not last.exists()  # after a restart there is nobody to answer
+
+
+def _contacts_bridge(http, allowlist, contacts):
+    return Bridge(TelegramApi("tok", http), allowlist,
+                  on_text=lambda s, t: None,
+                  on_voice=lambda s, b: None,
+                  reply_enabled=True, contacts=contacts)
+
+
+ANNA = {"name": "Anna", "aliases": ["Ani"], "chat": 111}
+OLEK = {"name": "Olek", "aliases": [], "chat": 222}
+
+
+def test_outbox_reply_to_a_contact_name_resolves_to_its_chat(tmp_path):
+    http = _FakeHttp()
+    bridge = _contacts_bridge(http, [111], [ANNA])
+    _spool(tmp_path, "r1", {"to": "anna", "text": "hi"})
+    bridge.drain_outbox(tmp_path)
+    assert json.loads((tmp_path / "r1.done.json").read_text())["ok"] is True
+    sends = [c for c in http.calls if c[0] == "sendMessage"]
+    assert len(sends) == 1
+    assert sends[0][1]["chat_id"] == 111
+    assert not (tmp_path / "r1.json").exists()
+
+
+def test_outbox_reply_to_an_unknown_contact_name_is_no_contact(tmp_path):
+    http = _FakeHttp()
+    bridge = _contacts_bridge(http, [111], [ANNA])
+    _spool(tmp_path, "r1", {"to": "Zenon", "text": "hi"})
+    bridge.drain_outbox(tmp_path)
+    assert json.loads((tmp_path / "r1.done.json").read_text()) == {
+        "ok": False, "why": "no_contact"}
+    assert [c for c in http.calls if c[0] == "sendMessage"] == []
+    assert not (tmp_path / "r1.json").exists()
+
+
+def test_outbox_a_contact_off_the_allowlist_is_dropped_with_a_count_warning(
+        tmp_path, caplog):
+    http = _FakeHttp()
+    with caplog.at_level(logging.WARNING):
+        bridge = _contacts_bridge(http, [111], [ANNA, OLEK])
+        _spool(tmp_path, "r1", {"to": "Olek", "text": "hi"})
+        bridge.drain_outbox(tmp_path)
+    assert json.loads((tmp_path / "r1.done.json").read_text()) == {
+        "ok": False, "why": "no_contact"}
+    warns = [r.getMessage() for r in caplog.records
+             if r.levelno == logging.WARNING]
+    assert len(warns) == 1
+    assert "1" in warns[0]
+    assert "Olek" not in warns[0]
+    assert "222" not in warns[0]
+
+
+def test_outbox_a_contact_name_send_does_not_log_the_name_or_chat(
+        tmp_path, caplog):
+    http = _FakeHttp()
+    bridge = _contacts_bridge(http, [111], [ANNA])
+    with caplog.at_level(logging.INFO):
+        _spool(tmp_path, "r1", {"to": "anna", "text": "hi"})
+        bridge.drain_outbox(tmp_path)
+    logged = " ".join(r.getMessage() for r in caplog.records)
+    assert "anna" not in logged.casefold()
+    assert "111" not in logged
+    assert "hi" not in logged
+
+
+def test_bridge_contacts_keeps_only_wellformed_entries(tmp_path):
+    http = _FakeHttp()
+    bridge = _contacts_bridge(
+        http, [111],
+        [{"aliases": []}, {"name": "X", "chat": "abc"}, "junk", ANNA])
+    _spool(tmp_path, "r1", {"to": "anna", "text": "hi"})
+    bridge.drain_outbox(tmp_path)
+    assert json.loads((tmp_path / "r1.done.json").read_text())["ok"] is True
+    sends = [c for c in http.calls if c[0] == "sendMessage"]
+    assert len(sends) == 1
+    assert sends[0][1]["chat_id"] == 111
+
+
+def test_outbox_a_contact_alias_is_not_resolved(tmp_path):
+    http = _FakeHttp()
+    bridge = _contacts_bridge(http, [111], [ANNA])
+    _spool(tmp_path, "r1", {"to": "Ani", "text": "hi"})
+    bridge.drain_outbox(tmp_path)
+    assert json.loads((tmp_path / "r1.done.json").read_text()) == {
+        "ok": False, "why": "no_contact"}
+    assert [c for c in http.calls if c[0] == "sendMessage"] == []
