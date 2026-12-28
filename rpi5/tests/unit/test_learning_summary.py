@@ -100,23 +100,14 @@ def _orch(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[Orchestrator
 
 
 @pytest.mark.asyncio
-async def test_orchestrator_speaks_the_summary_once_when_quiet(tmp_path, monkeypatch):
+@pytest.mark.parametrize("playing", [False, True])
+async def test_the_summary_is_spoken_once_and_never_over_playback(tmp_path, monkeypatch, playing):
     orch, spoken = _orch(tmp_path, monkeypatch)
+    orch._radio = types.SimpleNamespace(playing=playing)  # type: ignore[assignment]
     _report(tmp_path)
     rep = reports.morning_due(MORNING, 8, tmp_path)
     assert rep is not None
     await orch._speak_morning_summary(rep)
-    assert spoken == ["W nocy przybyły mi dwa nowe sformułowania poleceń."]
-    assert reports.morning_due(MORNING, 8, tmp_path) is None
-
-
-@pytest.mark.asyncio
-async def test_summary_waits_for_playback_to_end(tmp_path, monkeypatch):
-    orch, spoken = _orch(tmp_path, monkeypatch)
-    orch._radio = types.SimpleNamespace(playing=True)  # type: ignore[assignment]
-    _report(tmp_path)
-    rep = reports.morning_due(MORNING, 8, tmp_path)
-    assert rep is not None
-    await orch._speak_morning_summary(rep)
-    assert spoken == []  # never over the radio
-    assert reports.morning_due(MORNING, 8, tmp_path) is not None  # still due next time
+    assert spoken == ([] if playing else ["W nocy przybyły mi dwa nowe sformułowania poleceń."])
+    # Over the radio nothing was said, so it is still due the next time.
+    assert (reports.morning_due(MORNING, 8, tmp_path) is not None) is playing
