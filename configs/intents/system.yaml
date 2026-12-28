@@ -933,7 +933,7 @@ intents:
   - name: list_notes
     triggers:
       pl:
-        - "co (pami(ę|e)tasz|zapami(ę|e)ta(ł|l)a(ś|s)?)|jakie mam notatki|moje notatki|przeczytaj notatki|pokaż notatki"
+        - "co (pami(ę|e)tasz|zapami(ę|e)ta(ł|l)a(ś|s)?)|jakie mam notatki|moje notatki|przeczytaj notatki|poka(ż|z) notatki"
       en:
         - "what do you remember|list notes"
         - "^\\W*(?:(?:hey|ok|okay|please|jess\\w*|what|s|are|show|tell|read|list|check|give|me|out|all|of)\\W+)*my notes"

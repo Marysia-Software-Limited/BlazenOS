@@ -121,7 +121,8 @@ _COMMANDS = {
                               "look in memos for wifi"],
     ("list_notes", "en"): ["list my notes", "read my notes", "what are my notes",
                            "show my notes", "my notes"],
-    ("list_notes", "pl"): ["przeczytaj notatki", "pokaż notatki", "moje notatki"],
+    ("list_notes", "pl"): ["przeczytaj notatki", "pokaż notatki", "pokaz notatki",
+                           "moje notatki"],
     ("memory_search", "pl"): ["poszukaj w notatkach wifi", "poszukaj w moich notatkach wifi",
                               "poszukaj w nagraniach wifi", "poszukaj w pamięci wifi"],
     ("library_search", "pl"): ["znajdź coś spokojnego"],   # bare: not a memory search
