@@ -170,6 +170,13 @@ _COMMANDS = {
                                "reply to him: I will be there in an hour",
                                "reply to her: I will be there in an hour",
                                "reply to them: I will be there in an hour"],
+    ("telegram_send", "pl"): ["napisz do Ani na telegramie: kup mleko",
+                              "wyślij do Ani na telegramie, że będę później",
+                              "napisz na telegramie do Ani: kup mleko",
+                              "napisz do Jana Kowalskiego na telegramie kup mleko"],
+    ("telegram_send", "en"): ["message Anna on telegram: buy milk",
+                              "text Anna on telegram that I will be late",
+                              "message John Smith on telegram buy milk"],
     ("email_reply", "pl"): ["jess, odpowiedz"],
     ("email_reply", "en"): ["Jessica, reply"],
 }
@@ -265,6 +272,9 @@ _NOT_COMMANDS = {
                                "reply tonight",
                                "reply to my question", "reply in English",
                                "reply please", "reply me"],
+    ("telegram_send", "pl"): ["napisz do Ani list", "napisz notatkę",
+                              "napisz do Ani na telegramie"],
+    ("telegram_send", "en"): ["message me later", "text Anna on telegram"],
 }
 
 
@@ -344,6 +354,23 @@ def test_english_memory_search_captures_the_query(cmd, query):
 def test_telegram_reply_captures_the_rest_of_the_sentence(q, lang, text):
     name, params = _route(q, lang)
     assert (name, params.get("text")) == ("telegram_reply", text)
+
+
+@pytest.mark.parametrize(("q", "lang", "who", "text"), [
+    ("napisz do Ani na telegramie: kup mleko", "pl", "Ani", "kup mleko"),
+    ("wyślij do Ani na telegramie, że będę później", "pl", "Ani",
+     "będę później"),
+    ("napisz na telegramie do Ani: kup mleko", "pl", "Ani", "kup mleko"),
+    ("napisz do Jana Kowalskiego na telegramie kup mleko", "pl",
+     "Jana Kowalskiego", "kup mleko"),
+    ("message Anna on telegram: buy milk", "en", "Anna", "buy milk"),
+    ("text Anna on telegram that I will be late", "en", "Anna",
+     "I will be late"),
+])
+def test_telegram_send_captures_who_and_text(q, lang, who, text):
+    name, params = _route(q, lang)
+    assert (name, params.get("who"), params.get("text")) == (
+        "telegram_send", who, text)
 
 
 _DAY_AND_PLACE = [

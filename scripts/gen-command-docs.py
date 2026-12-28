@@ -174,6 +174,9 @@ DESC: dict[str, str] = {
     "weather_query": ("Mówi pogodę: teraz albo na „jutro” / „pojutrze” / dzień tygodnia („w sobotę”: "
                       "najbliższa sobota; szansa opadów, niebo, najniższa i najwyższa temperatura), dla podanej miejscowości lub domyślnej. Gdy prognozy na ten dzień nie ma, mówi to."),
     "voice_learn": "Uczy się głosu właściciela (5 próbek + imię). Zasila profil głosu (voice-ID) i model wake.",
+    "telegram_send": ("Wysyła nową wiadomość na Telegramie do nazwanej osoby "
+                      "z listy kontaktów: treść czyta na głos i wysyła "
+                      "dopiero po „potwierdzam”."),
     "telegram_reply": ("Odpowiada na ostatnią wiadomość z Telegrama: treść "
                        "(parametr `text`) jest czytana głosowo i wysyłana "
                        "dopiero po potwierdzeniu „tak”. Komenda nazywa kanał "

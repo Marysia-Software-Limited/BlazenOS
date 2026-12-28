@@ -427,6 +427,20 @@ intents:
     action: tool_call
     tool: telegram.send_reply
 
+  # A NEW message to a named contact. The channel is always named ("na
+  # telegramie" / "on telegram"), so "napisz do Ani list" and "message me
+  # later" stay out. "who" is one or two words, as spoken (maybe inflected).
+  - name: telegram_send
+    params: "who — do kogo; text — treść wiadomości"
+    triggers:
+      pl:
+        - "\\b(?:napisz|wy(?:ś|s)lij)\\s+do\\s+(?P<who>\\w+(?:\\s+\\w+)?)\\s+na\\s+telegramie[\\s,:]+(?:że\\s+)?(?P<text>.+)"
+        - "\\b(?:napisz|wy(?:ś|s)lij)\\s+na\\s+telegramie\\s+do\\s+(?P<who>\\w+)[\\s,:]+(?:że\\s+)?(?P<text>.+)"
+      en:
+        - "\\b(?:message|text)\\s+(?P<who>\\w+(?:\\s+\\w+)?)\\s+on\\s+telegram[\\s,:]+(?:that\\s+)?(?P<text>.+)"
+    action: tool_call
+    tool: telegram.send_message
+
   - name: facebook_messenger
     triggers:
       en:
