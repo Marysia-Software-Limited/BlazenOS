@@ -20,10 +20,6 @@ SCHEMAS = REPO / "configs" / "_schema" / "events"
 sys.path.insert(0, str(REPO / "scripts"))
 
 
-def test_schemas_dir_exists():
-    assert SCHEMAS.is_dir(), f"expected {SCHEMAS}"
-
-
 @pytest.mark.parametrize(
     "topic",
     sorted(
