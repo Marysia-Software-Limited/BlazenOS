@@ -31,7 +31,7 @@ from blazend.i18n import msg
 
 __all__ = ["NAME_MAX", "caller_label", "kept_contacts"]
 
-#: a spoken name longer than this is a phone number or noise, not a name
+#: a spoken name is cut to this many characters
 NAME_MAX = 60
 
 
