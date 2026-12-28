@@ -20,7 +20,7 @@ from blazend.domains.systems.adapters.rpi5.orchestrator.supervisor import (
 )
 from blazend.events import Envelope
 
-REPO = Path(__file__).resolve().parents[2]
+REPO = Path(__file__).resolve().parents[3]
 
 
 @pytest.fixture(autouse=True)
@@ -254,7 +254,7 @@ async def test_announce_garbage_is_dropped_silently(tmp_path):
 def test_resolve_peer_matches_aliases_and_skips_self(tmp_path, monkeypatch):
     # The shared fixture points at rpi5/configs (cue fallbacks don't care);
     # peer resolution needs the real repo configs/intercom.yaml.
-    monkeypatch.setenv("BLAZEN_CONFIG_ROOT", str(REPO.parent / "configs"))
+    monkeypatch.setenv("BLAZEN_CONFIG_ROOT", str(REPO / "configs"))
     orch, _ = _orch(tmp_path)
     peer = orch._resolve_peer("zadzwoń do błazna")
     assert peer and peer["host"] == "jessica-ts"
@@ -311,7 +311,7 @@ def _bilingual(tmp_path, monkeypatch, *, notices: bool = True):
         "languages:\n  enabled: [pl, en]\n  default: pl\n  pinned: pl\n", encoding="utf-8")
     (site / "notify.yaml").write_text(
         f"enabled: {'true' if notices else 'false'}\n", encoding="utf-8")
-    monkeypatch.setenv("BLAZEN_CONFIG_ROOT", f"{REPO.parent / 'configs'}:{site}")
+    monkeypatch.setenv("BLAZEN_CONFIG_ROOT", f"{REPO / 'configs'}:{site}")
     monkeypatch.setenv("BLAZEN_RUNTIME_DIR", str(tmp_path))
     monkeypatch.setenv("BLAZEN_DATA_DIR", str(tmp_path / "state" / "data"))
     return _announce_orch(tmp_path)

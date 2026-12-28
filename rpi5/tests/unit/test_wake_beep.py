@@ -20,7 +20,7 @@ from blazend.domains.systems.adapters.rpi5.orchestrator.supervisor import (
 )
 from blazend.events import wake_detected
 
-REPO = Path(__file__).resolve().parents[2]
+REPO = Path(__file__).resolve().parents[3]
 
 
 @pytest.fixture(autouse=True)
