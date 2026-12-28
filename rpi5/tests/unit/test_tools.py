@@ -6,14 +6,17 @@ phrasing and the tool.response shape with injected fakes (no network).
 
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, datetime, timedelta
+from pathlib import Path
 from typing import Any
 
 import pytest
 
 from blazend.domains.ai_orchestrator.adapters.rpi5.assistant.weather import WeatherClient
+from blazend.domains.ai_orchestrator.adapters.rpi5.dispatch import _TOOL_INTENTS
 from blazend.domains.ai_orchestrator.adapters.rpi5.tool_server import ToolService
 from blazend.domains.ai_orchestrator.adapters.rpi5.tools import Tools
+from blazend.domains.context.adapters.rpi5.memory import MemoryItem, MemoryStore
 from blazend.events import TOPIC_TOOL_REQUEST, TOPIC_TOOL_RESPONSE, Envelope
 
 
@@ -49,7 +52,6 @@ class _FakeMemory:
         return None  # no ASR clip in unit tests → plain text-note path
 
     def memory_items(self) -> list[Any]:
-        from blazend.domains.context.adapters.rpi5.memory import MemoryItem
         return [MemoryItem(id=n.id, kind="note", text=n.text, title=n.title)
                 for n in self._notes]
 
@@ -78,6 +80,13 @@ class _FakeRadio:
 
 def _tools(**kw: Any) -> Tools:
     return Tools(**kw)  # type: ignore[arg-type]
+
+
+def _store_tools(tmp_path: Path) -> Tools:
+    """Tools over a real (empty) memory store."""
+    t = _tools(openai=_FakeOpenAi(available=False), news=_FakeNews())
+    t.memory = MemoryStore(tmp_path / "m.json")
+    return t
 
 
 def test_recall_notes_lists_recent() -> None:
@@ -112,13 +121,12 @@ def test_radio_stop() -> None:
     assert t.radio_stop("en").text == "Turning off the radio."
 
 
-def test_remember_stores_note() -> None:
+def test_run_remember_stores_note() -> None:
     mem = _FakeMemory([])
-    t = _tools(memory=mem)
-    res = t.remember("kup mleko", "pl")
+    res = _tools(memory=mem).run("context.remember", {"text": "kup mleko"}, "pl")
     assert res.ok and res.action == "note"
     assert mem.added == ["kup mleko"]
-    assert "Zapamiętałam: kup mleko." == res.text
+    assert res.text == "Zapamiętałam: kup mleko."
 
 
 def test_remember_empty_asks_what() -> None:
@@ -126,20 +134,11 @@ def test_remember_empty_asks_what() -> None:
     assert res.text == "What should I remember?"
 
 
-def test_set_name_capitalises_and_stores() -> None:
+def test_run_set_name_capitalises_and_stores() -> None:
     mem = _FakeMemory([])
-    res = _tools(memory=mem).set_name("paweł", "pl")
+    res = _tools(memory=mem).run("context.set_name", {"name": "paweł"}, "pl")
     assert mem.profile["name"] == "Paweł"
     assert "Paweł" in res.text and res.action == "profile"
-
-
-def test_run_routes_memory_writes() -> None:
-    mem = _FakeMemory([])
-    t = _tools(memory=mem)
-    t.run("context.remember", {"text": "oddać książkę"}, "pl")
-    t.run("context.set_name", {"name": "Ala"}, "pl")
-    assert mem.added == ["oddać książkę"]
-    assert mem.profile["name"] == "Ala"
 
 
 @pytest.mark.parametrize(("kind", "category", "word"), [
@@ -149,10 +148,7 @@ def test_run_routes_memory_writes() -> None:
 def test_the_triggers_own_word_gives_the_category(tmp_path, kind, category, word) -> None:
     """"ustaw alarm za 10 minut": the trigger keeps "alarm" out of the text, so it
     arrives as ``kind`` (2026-12-25: such an alarm was stored as a plain reminder)."""
-    from blazend.domains.context.adapters.rpi5.memory import MemoryStore
-    t = _tools(openai=_FakeOpenAi(available=False), news=_FakeNews())
-    t.memory = MemoryStore(tmp_path / "m.json")
-    res = t.run("context.add_reminder", {"text": "za 10 minut", "kind": kind}, "pl")
+    res = _store_tools(tmp_path).run("context.add_reminder", {"text": "za 10 minut", "kind": kind}, "pl")
     assert res.ok and res.payload.get("category") == category
     assert word in res.text
 
@@ -219,30 +215,22 @@ def _weather(daily: dict) -> WeatherClient:
     return WeatherClient(transport=transport)
 
 
-def test_weather_reports_rain_probability_and_range() -> None:
+def test_weather_leads_with_rain_probability_then_the_range() -> None:
+    # The weather answer LEADS with rain and drops wind / feels-like so the
+    # probability isn't buried.
     wc = _weather({"precipitation_probability_max": [70],
                    "temperature_2m_max": [24.0], "temperature_2m_min": [15.0]})
     res = _tools(weather=wc).weather_now(None, "pl")
-    assert res.ok
-    assert "Szansa opadów 70%" in res.text        # rain probability, spoken first
-    assert "od 15 do 24" in res.text              # today's range
-    assert res.payload.get("rain_prob") == 70
+    assert res.ok and res.payload.get("rain_prob") == 70
+    assert res.text.index("Szansa opadów 70%") < res.text.index("Teraz")  # rain first
+    assert "od 15 do 24" in res.text                                      # today's range
+    assert "wiatr" not in res.text and "Odczuwalna" not in res.text       # trimmed
 
 
 def test_weather_omits_rain_when_absent() -> None:
     # No daily block (older payload) → no rain sentence, still answers.
     res = _tools(weather=_weather({})).weather_now(None, "pl")
     assert res.ok and "Szansa opadów" not in res.text
-
-
-def test_weather_focuses_on_rain_probability() -> None:
-    # The weather answer LEADS with rain and drops wind / feels-like so the
-    # probability isn't buried.
-    wc = _weather({"precipitation_probability_max": [70],
-                   "temperature_2m_max": [24.0], "temperature_2m_min": [15.0]})
-    res = _tools(weather=wc).weather_now(None, "pl")
-    assert res.text.index("Szansa opadów 70%") < res.text.index("Teraz")  # rain first
-    assert "wiatr" not in res.text and "Odczuwalna" not in res.text         # trimmed
 
 
 _TWO_DAYS = {"precipitation_probability_max": [70, 40], "weather_code": [3, 61],
@@ -257,17 +245,6 @@ def test_weather_tomorrow(when: str, lang: str, text: str) -> None:
     res = _tools(weather=_weather(_TWO_DAYS)).run(
         "weather.query", {"place": None, "when": when}, lang)
     assert res.ok and res.action == "weather" and res.text == text
-
-
-@pytest.mark.parametrize(("when", "lang", "text"), [
-    ("jutro", "pl", "Nie mam prognozy pogody na jutro."),
-    ("pojutrze", "pl", "Nie mam prognozy pogody na pojutrze."),
-    ("tomorrow", "en", "I don't have a weather forecast for tomorrow."),
-])
-def test_weather_tomorrow_missing_is_not_today(when: str, lang: str, text: str) -> None:
-    today_only = {k: v[:1] for k, v in _TWO_DAYS.items()}
-    res = _tools(weather=_weather(today_only)).weather_now(None, lang, when)
-    assert not res.ok and res.text == text
 
 
 def test_weather_without_a_day_is_still_now() -> None:
@@ -300,45 +277,59 @@ def test_rain_forecast_leads_with_chance_then_peak_then_tomorrow() -> None:
     assert "Jutro 40%." in res.text
 
 
-def test_rain_forecast_tomorrow_when_asked() -> None:
-    res = _tools(weather=_rain_weather()).rain_forecast(None, "jutro", "pl")
-    assert res.ok and res.payload.get("when") == "tomorrow"
-    assert res.text == "Jutro szansa opadów 40%."
+# 2026-12-27 is a Sunday, so "sobotę" is the last of the seven days.
+_SUNDAY = date(2026, 12, 27)
+_WEEK = {"precipitation_probability_max": [70, 10, 20, 30, 50, 60, 40],
+         "weather_code": [3, 0, 0, 0, 0, 3, 61],
+         "temperature_2m_max": [24.0, 1.0, 1.0, 1.0, 1.0, 5.0, 7.4],
+         "temperature_2m_min": [15.0, 0.0, 0.0, 0.0, 0.0, -1.0, 2.0]}
+
+_NO_RAIN_PL = "Nie mam dostępu do prognozy opadów."
 
 
-def test_rain_forecast_tomorrow_without_a_number_is_not_todays() -> None:
-    res = _tools(weather=_rain_weather(days_max=(76,))).rain_forecast(None, "jutro", "pl")
-    assert not res.ok and res.text == "Nie mam dostępu do prognozy opadów."
-    assert res.payload.get("reason") == "rain_no_data"
+@pytest.mark.parametrize(("when", "lang", "days_max", "text"), [
+    ("jutro", "pl", (76, 40), "Jutro szansa opadów 40%."),
+    ("pojutrze", "pl", (76, 40, 15), "Pojutrze szansa opadów 15%."),
+    ("the day after tomorrow", "en", (76, 40, 15), "The day after tomorrow the chance of rain is 15%."),
+])
+def test_rain_forecast_of_the_asked_day(when: str, lang: str, days_max: tuple[int, ...], text: str) -> None:
+    res = _tools(weather=_rain_weather(days_max=days_max)).rain_forecast(None, when, lang)
+    assert res.ok and res.text == text
+    assert res.payload.get("when") == ("tomorrow" if when == "jutro" else "day_after")
 
 
-def test_rain_forecast_the_day_after_tomorrow() -> None:
-    res = _tools(weather=_rain_weather(days_max=(76, 40, 15))).rain_forecast(None, "pojutrze", "pl")
-    assert res.ok and res.text == "Pojutrze szansa opadów 15%."
-    en = _tools(weather=_rain_weather(days_max=(76, 40, 15))).rain_forecast(
-        None, "the day after tomorrow", "en")
-    assert en.text == "The day after tomorrow the chance of rain is 15%."
-    # no number for that day → she says so, never today's chance in its place
-    none = _tools(weather=_rain_weather()).rain_forecast(None, "pojutrze", "pl")
-    assert not none.ok and none.text == "Nie mam dostępu do prognozy opadów."
+# no number for that day → she says so, never today's chance in its place
+@pytest.mark.parametrize(("when", "lang", "days_max", "text"), [
+    ("jutro", "pl", (76,), _NO_RAIN_PL),
+    ("pojutrze", "pl", (76, 40), _NO_RAIN_PL),
+    ("sobotę", "pl", (70,), _NO_RAIN_PL),
+    ("poniedziałek", "pl", (70,), _NO_RAIN_PL),
+    ("saturday", "en", (70,), "I don't have access to the rain forecast."),
+])
+def test_rain_forecast_without_that_days_number_is_not_another_day(
+        when: str, lang: str, days_max: tuple[int, ...], text: str) -> None:
+    res = _tools(weather=_rain_weather(days_max=days_max)).rain_forecast(None, when, lang, today=_SUNDAY)
+    assert not res.ok and res.text == text and res.payload.get("reason") == "rain_no_data"
 
 
-def test_rain_forecast_says_the_city_that_was_named() -> None:
+@pytest.mark.parametrize(("place", "when", "lang", "text"), [
+    ("Gdańsku", "", "pl", "Gdańsk: Szansa opadów dziś 70%. Jutro 10%."),
+    ("Gdańsku", "jutro", "pl", "Gdańsk: Jutro szansa opadów 10%."),
+    ("Gdańsku", "pojutrze", "pl", "Gdańsk: Pojutrze szansa opadów 20%."),
+    ("Gdańsku", "sobotę", "pl", "Gdańsk: W sobotę szansa opadów 40%."),
+    ("Gdańsk", "tomorrow", "en", "Gdańsk: Tomorrow the chance of rain is 10%."),
+    ("Gdansk", "Saturday", "en", "Gdańsk: On Saturday the chance of rain is 40%."),
+    # no city in the question → no name in the answer
+    (None, "jutro", "pl", "Jutro szansa opadów 10%."),
+])
+def test_rain_forecast_says_the_city_that_was_named(
+        place: str | None, when: str, lang: str, text: str) -> None:
     def transport(url: str) -> dict:
         if "geocoding" in url:
             return {"results": [{"name": "Gdańsk", "latitude": 54.35, "longitude": 18.65}]}
-        return {
-            "current": {"time": "2026-07-11T11:00", "temperature_2m": 19.0},
-            "daily": {"precipitation_probability_max": [76, 40, 15]},
-            "hourly": {"time": [], "precipitation_probability": []},
-        }
+        return {"current": {}, "daily": _WEEK}
     tools = _tools(weather=WeatherClient(transport=transport))
-    assert tools.rain_forecast("Gdańsku", "", "pl").text.startswith("Gdańsk: Szansa opadów dziś 76%.")
-    assert tools.rain_forecast("Gdańsku", "jutro", "pl").text == "Gdańsk: Jutro szansa opadów 40%."
-    assert tools.rain_forecast("Gdańsku", "pojutrze", "pl").text == "Gdańsk: Pojutrze szansa opadów 15%."
-    assert tools.rain_forecast("Gdańsk", "tomorrow", "en").text == "Gdańsk: Tomorrow the chance of rain is 40%."
-    # no city in the question → no name in the answer
-    assert tools.rain_forecast(None, "jutro", "pl").text == "Jutro szansa opadów 40%."
+    assert tools.rain_forecast(place, when, lang, today=_SUNDAY).text == text
 
 
 def test_rain_forecast_for_a_time_after_w_names_no_city() -> None:
@@ -360,14 +351,6 @@ def test_rain_forecast_for_a_city_that_is_not_found_names_the_one_answered() -> 
     assert tools.rain_forecast("Xyzowie", "jutro", "pl").text == f"{place}: Jutro szansa opadów 40%."
 
 
-# 2026-12-27 is a Sunday, so "sobotę" is the last of the seven days.
-_SUNDAY = date(2026, 12, 27)
-_WEEK = {"precipitation_probability_max": [70, 10, 20, 30, 50, 60, 40],
-         "weather_code": [3, 0, 0, 0, 0, 3, 61],
-         "temperature_2m_max": [24.0, 1.0, 1.0, 1.0, 1.0, 5.0, 7.4],
-         "temperature_2m_min": [15.0, 0.0, 0.0, 0.0, 0.0, -1.0, 2.0]}
-
-
 @pytest.mark.parametrize(("when", "lang", "text"), [
     ("sobotę", "pl", "W sobotę szansa opadów 40%."),
     ("wtorek", "pl", "We wtorek szansa opadów 20%."),
@@ -378,29 +361,6 @@ _WEEK = {"precipitation_probability_max": [70, 10, 20, 30, 50, 60, 40],
 def test_rain_forecast_on_a_weekday(when: str, lang: str, text: str) -> None:
     res = _tools(weather=_weather(_WEEK)).rain_forecast(None, when, lang, today=_SUNDAY)
     assert res.ok and res.action == "rain" and res.text == text
-
-
-def test_rain_forecast_on_a_weekday_in_a_city() -> None:
-    def transport(url: str) -> dict:
-        if "geocoding" in url:
-            return {"results": [{"name": "Gdańsk", "latitude": 54.35, "longitude": 18.65}]}
-        return {"current": {}, "daily": _WEEK}
-    tools = _tools(weather=WeatherClient(transport=transport))
-    assert tools.rain_forecast("Gdańsku", "sobotę", "pl", today=_SUNDAY).text == \
-        "Gdańsk: W sobotę szansa opadów 40%."
-    assert tools.rain_forecast("Gdansk", "Saturday", "en", today=_SUNDAY).text == \
-        "Gdańsk: On Saturday the chance of rain is 40%."
-
-
-@pytest.mark.parametrize(("when", "lang", "text"), [
-    ("sobotę", "pl", "Nie mam dostępu do prognozy opadów."),
-    ("poniedziałek", "pl", "Nie mam dostępu do prognozy opadów."),
-    ("saturday", "en", "I don't have access to the rain forecast."),
-])
-def test_rain_forecast_on_a_weekday_without_data_is_not_another_day(when: str, lang: str, text: str) -> None:
-    today_only = {"precipitation_probability_max": [70]}
-    res = _tools(weather=_weather(today_only)).rain_forecast(None, when, lang, today=_SUNDAY)
-    assert not res.ok and res.text == text
 
 
 def test_todays_weekday_is_today() -> None:
@@ -422,12 +382,17 @@ def test_weather_on_a_weekday(when: str, lang: str, text: str) -> None:
     assert res.ok and res.action == "weather" and res.text == text
 
 
-@pytest.mark.parametrize(("when", "lang", "text"), [
-    ("sobotę", "pl", "Nie mam prognozy pogody na sobotę."),
-    ("saturday", "en", "I don't have a weather forecast for Saturday."),
+@pytest.mark.parametrize(("days", "when", "lang", "text"), [
+    (1, "jutro", "pl", "Nie mam prognozy pogody na jutro."),
+    (1, "pojutrze", "pl", "Nie mam prognozy pogody na pojutrze."),
+    (1, "tomorrow", "en", "I don't have a weather forecast for tomorrow."),
+    (2, "sobotę", "pl", "Nie mam prognozy pogody na sobotę."),
+    (2, "saturday", "en", "I don't have a weather forecast for Saturday."),
 ])
-def test_weather_on_a_weekday_without_data(when: str, lang: str, text: str) -> None:
-    res = _tools(weather=_weather(_TWO_DAYS)).weather_now(None, lang, when, today=_SUNDAY)
+def test_weather_without_that_days_data_is_not_another_day(
+        days: int, when: str, lang: str, text: str) -> None:
+    daily = {k: v[:days] for k, v in _TWO_DAYS.items()}
+    res = _tools(weather=_weather(daily)).weather_now(None, lang, when, today=_SUNDAY)
     assert not res.ok and res.text == text
 
 
@@ -547,24 +512,20 @@ class _FakeBooks:
         return self.books[:limit]
 
 
-def test_audiobook_list_speaks_menu() -> None:
+@pytest.mark.parametrize(("titles", "count"), [
+    (["Metro 2033", "Alicja w Krainie Czarów", "Anna Karenina"], "3 audiobooki"),
+    ([f"Książka {i}" for i in range(1, 29)], "28 audiobooków"),
+], ids=["few", "many"])
+def test_audiobook_list_reads_the_whole_shelf(titles: list[str], count: str) -> None:
     t = _tools()
-    t.audiobooks = _FakeBooks(["Metro 2033", "Alicja w Krainie Czarów", "Anna Karenina"])  # type: ignore[assignment]
-    res = t.audiobook_list("pl")
-    assert res.ok and res.payload.get("count") == 3
-    # every title, in catalog order (2026-10-12: the whole shelf, not a sample)
-    assert res.text.index("Metro 2033") < res.text.index("Alicja w Krainie Czarów") \
-        < res.text.index("Anna Karenina")
-    assert "3 audiobooki" in res.text  # Polish count agreement
-    assert "przeczytaj" in res.text.lower()
-
-
-def test_audiobook_list_reads_the_whole_shelf() -> None:
-    t = _tools()
-    titles = [f"Książka {i}" for i in range(1, 29)]
     t.audiobooks = _FakeBooks(titles)  # type: ignore[assignment]
     res = t.audiobook_list("pl")
-    assert all(x in res.text for x in titles) and "28 audiobooków" in res.text
+    assert res.ok and res.payload.get("count") == len(titles)
+    assert count in res.text  # Polish count agreement
+    # every title, in catalog order (2026-10-12: the whole shelf, not a sample)
+    at = [res.text.index(x) for x in titles]
+    assert at == sorted(at)
+    assert "przeczytaj" in res.text.lower()
 
 
 def test_audiobook_list_empty() -> None:
@@ -651,32 +612,24 @@ def test_failed_web_search_is_explained_on_the_floor() -> None:
     assert quiet.ok and not quiet.text.startswith("Nie udało")
 
 
-def test_new_brief_tools_are_dispatchable() -> None:
+@pytest.mark.parametrize("tool", ["news.brief", "news.sport", "help.commands", "context.delete_reminder"])
+def test_new_tools_are_dispatchable(tool: str) -> None:
     """news.sport went live in tools.run() but was missing from the fast-path
     dispatcher whitelist — 'jak sport' answered 'Jeszcze tego nie potrafię.'
-    (live 2026-08-21). Pin the news/help family into _TOOL_INTENTS."""
-    from blazend.domains.ai_orchestrator.adapters.rpi5.dispatch import _TOOL_INTENTS
-    for tool in ("news.brief", "news.sport", "help.commands"):
-        assert tool in _TOOL_INTENTS, tool
+    (live 2026-08-21)."""
+    assert tool in _TOOL_INTENTS
 
 
-def test_wake_me_becomes_a_clean_alarm(tmp_path, monkeypatch) -> None:
+def test_wake_me_becomes_a_clean_alarm(tmp_path) -> None:
     """"obudź mnie o 7:00" → category alarm, task defaults to 'budzik' (the
     verb is stripped), spoken confirmation names the time."""
-    from blazend.domains.context.adapters.rpi5.memory import MemoryStore
-    t = _tools(openai=_FakeOpenAi(available=False), news=_FakeNews())
-    t.memory = MemoryStore(tmp_path / "m.json")
-    res = t.add_reminder("obudź mnie o 7:00", "pl")
+    res = _store_tools(tmp_path).add_reminder("obudź mnie o 7:00", "pl")
     assert res.ok and res.payload.get("category") == "alarm"
     assert "budzik" in res.text and "07:00" in res.text
 
 
 def test_delete_reminder_by_time_and_next(tmp_path) -> None:
-    from datetime import datetime, timedelta
-
-    from blazend.domains.context.adapters.rpi5.memory import MemoryStore
-    t = _tools(openai=_FakeOpenAi(available=False), news=_FakeNews())
-    t.memory = MemoryStore(tmp_path / "m.json")
+    t = _store_tools(tmp_path)
     now = datetime.now()
     t.memory.add_reminder("budzik", due=now + timedelta(hours=2), now=now, category="alarm")
     t.memory.add_reminder("spotkanie", due=now + timedelta(hours=5), now=now, category="event")
@@ -695,11 +648,7 @@ def test_delete_reminder_by_time_and_next(tmp_path) -> None:
 
 
 def test_delete_all_reminders(tmp_path) -> None:
-    from datetime import datetime, timedelta
-
-    from blazend.domains.context.adapters.rpi5.memory import MemoryStore
-    t = _tools(openai=_FakeOpenAi(available=False), news=_FakeNews())
-    t.memory = MemoryStore(tmp_path / "m.json")
+    t = _store_tools(tmp_path)
     now = datetime.now()
     for hours, text in [(5, "spotkanie"), (2, "herbata")]:
         t.memory.add_reminder(text, due=now + timedelta(hours=hours), now=now)
@@ -707,8 +656,3 @@ def test_delete_all_reminders(tmp_path) -> None:
     assert res.payload.get("cancelled") == 2
     assert "herbata" in res.text and "spotkanie" in res.text
     assert not t.memory.pending()
-
-
-def test_alarm_tools_are_dispatchable() -> None:
-    from blazend.domains.ai_orchestrator.adapters.rpi5.dispatch import _TOOL_INTENTS
-    assert "context.delete_reminder" in _TOOL_INTENTS
