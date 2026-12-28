@@ -123,6 +123,35 @@ def test_wake_and_owner_segments_are_transcribed_before_older_ones(home):
     assert "czekają — przy wybudzeniu: 0, przy poleceniu właściciela: 0, inne: 1" in md
 
 
+def test_two_pending_days_share_one_wake_then_owner_order(home):
+    """26.12: 132 segments waited with two days pending; the newer day's wake and
+    owner segments go before the older day's rest."""
+    older = -86400
+    for s, text in (
+        (older, "co u ciebie"),
+        (older + 100, "how are you"),
+        (0, "podgłośnij"),
+        (100, "louder"),
+        (200, "dżesika, włącz światło"),
+        (300, "jessica, turn on the light"),
+    ):
+        home.heard(s, text)
+    home.event(3, "executed", speaker_sim=OWNER)
+    home.event(103, "executed", speaker_sim=OWNER)
+    home.event(199, "wake_fired", reason="command")
+    home.event(299, "wake_rejected", reason="below_threshold")
+    rep = home.night(budget=5)
+    assert home.order == [
+        "dżesika, włącz światło",
+        "jessica, turn on the light",
+        "podgłośnij",
+        "louder",
+        "co u ciebie",
+    ]
+    assert rep.transcribe.done == {"wake": 2, "owner": 2, "other": 1}
+    assert rep.transcribe.waiting == {"other": 1}
+
+
 def test_transcripts_stay_in_time_order_for_the_knowledge_base(home):
     home.heard(0, "first")
     home.heard(100, "second")
@@ -325,11 +354,6 @@ def test_the_digest_is_reported_even_when_a_later_step_fails(home, monkeypatch):
 
 def test_tuning_is_skipped_when_the_embedder_is_down(tmp_path):
     """Weights measured without query vectors must not replace the tuned ones."""
-    import json
-    from types import SimpleNamespace
-
-    from blazend.domains.ai_orchestrator.adapters.rpi5.learning import day_review
-
     class Down:
         def embed_query(self, text):
             raise TimeoutError("timed out")
@@ -345,7 +369,7 @@ def test_tuning_is_skipped_when_the_embedder_is_down(tmp_path):
     (tmp_path / "tuning.json").write_text('{"w_vec": 1.0, "w_fts": 0.5}', encoding="utf-8")
     k = SimpleNamespace(root=tmp_path, embedder=Down(), store=Store(),
                         search_params=lambda: {"w_vec": 1.0, "w_fts": 0.5, "min_cos": 0.4})
-    out = day_review.tune(k)
+    out = dr.tune(k)
     assert out["embed_failed"] == 12
     assert "tuned" not in out
     assert json.loads((tmp_path / "tuning.json").read_text()) == {"w_vec": 1.0, "w_fts": 0.5}

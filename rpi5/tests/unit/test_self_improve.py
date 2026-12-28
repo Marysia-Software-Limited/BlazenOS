@@ -12,6 +12,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import numpy as np
+import pytest
 import yaml
 
 from blazend.domains.ai_orchestrator.adapters.rpi5.assistant.command_index import (
@@ -76,6 +77,14 @@ def test_window_and_config_parse():
     assert NightlyCfg.from_config(None).enabled is False  # appliance default
 
 
+def test_the_shipped_budget_covers_a_day_of_segments():
+    """24.12: 2278 segments waited for another night; the default was too small."""
+    shipped = yaml.safe_load((REPO / "configs" / "learning.yaml").read_text(encoding="utf-8"))
+    budget = NightlyCfg.from_config(shipped["nightly"]).max_segments
+    assert budget == int(shipped["nightly"]["max_segments"])
+    assert budget >= 6000, f"max_segments={budget}: a day of segments waits for the next night"
+
+
 def test_gpu_guard_counts_only_foreign_vram():
     out = "111, 600\n222, 5000\n333, 300\n"
 
@@ -90,27 +99,22 @@ def test_gpu_guard_counts_only_foreign_vram():
     assert foreign_gpu_mib(run=missing) == 0  # no NVIDIA GPU → nothing to guard
 
 
-def test_the_run_waits_for_a_model_that_unloads():
-    """26.12: the coding model held 22 GB at 02:00 and was gone at 02:18."""
-    held, slept = iter([22342, 22342, 900]), []
-    left = wait_for_gpu(NightlyCfg(gpu_wait_min=45), probe=lambda: next(held), sleep=slept.append)
-    assert left == 900
-    assert slept == [60.0, 60.0]
-
-
-def test_a_game_is_not_waited_for_longer_than_the_limit():
-    slept: list[float] = []
-    left = wait_for_gpu(NightlyCfg(gpu_wait_min=3), probe=lambda: 9000, sleep=slept.append)
-    assert left == 9000
-    assert len(slept) == 3
-
-
-def test_a_free_gpu_and_the_window_end_do_not_wait():
-    slept: list[float] = []
-    assert wait_for_gpu(NightlyCfg(), probe=lambda: 100, sleep=slept.append) == 100
-    assert wait_for_gpu(NightlyCfg(), probe=lambda: 9000, sleep=slept.append, give_up=lambda: True) == 9000
-    assert wait_for_gpu(NightlyCfg(gpu_wait_min=0), probe=lambda: 9000, sleep=slept.append) == 9000
-    assert slept == []
+@pytest.mark.parametrize(
+    ("held", "wait_min", "window_over", "left", "minutes"),
+    [
+        # 26.12: the coding model held 22 GB at 02:00 and was gone at 02:18.
+        pytest.param([22342, 22342, 900], 45, False, 900, 2, id="a model that unloads"),
+        pytest.param([9000] * 4, 3, False, 9000, 3, id="a game, up to the limit"),
+        pytest.param([100], 45, False, 100, 0, id="a free gpu"),
+        pytest.param([9000], 45, True, 9000, 0, id="the window ended"),
+        pytest.param([9000], 0, False, 9000, 0, id="waiting switched off"),
+    ],
+)
+def test_how_long_the_run_waits_for_the_gpu(held, wait_min, window_over, left, minutes):
+    probes, slept = iter(held), []
+    assert wait_for_gpu(NightlyCfg(gpu_wait_min=wait_min), probe=lambda: next(probes),
+                        sleep=slept.append, give_up=lambda: window_over) == left
+    assert slept == [60.0] * minutes
 
 
 # -- what is learned ---------------------------------------------------------------
