@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import logging
 
 from blazend.domains.systems.adapters.rpi5.telegram import (
     Bridge,
@@ -117,7 +118,7 @@ def test_outbox_reply_without_a_last_sender_says_nobody(tmp_path):
     assert not (tmp_path / "r1.json").exists()
 
 
-def test_outbox_reply_failed_send_is_recorded(tmp_path):
+def test_outbox_reply_failed_send_is_recorded(tmp_path, caplog):
     def http(url: str, data: bytes | None, timeout: float) -> bytes:
         method = url.rsplit("/", 1)[-1]
         params = json.loads(data.decode()) if data else {}
@@ -132,10 +133,15 @@ def test_outbox_reply_failed_send_is_recorded(tmp_path):
                     reply_enabled=True)
     bridge.handle(_update(text="gotowy"))
     _spool(tmp_path, "r1", {"to": "last", "text": "hej"})
+    caplog.set_level(logging.DEBUG)
     bridge.drain_outbox(tmp_path)
-    done = json.loads((tmp_path / "r1.done.json").read_text())
-    assert done["ok"] is False and done["why"]
+    assert json.loads((tmp_path / "r1.done.json").read_text()) == {
+        "ok": False, "why": "send_failed"}
     assert not (tmp_path / "r1.json").exists()
+    # The reason WORD, not the exception text — the text may carry a chat
+    # id or the message itself, and neither may reach the log.
+    assert "telegram reply r1: send_failed" in caplog.text
+    assert "bot was blocked" not in caplog.text
 
 
 def test_outbox_reply_to_a_chat_not_on_the_allowlist_is_refused(tmp_path):
@@ -172,7 +178,7 @@ def test_outbox_reply_empty_or_too_long_is_not_sent(tmp_path):
                    for c in http.calls)
 
 
-def test_outbox_disabled_reads_nothing(tmp_path):
+def test_outbox_disabled_consumes_and_says_disabled(tmp_path):
     http = _FakeHttp()
     bridge = Bridge(TelegramApi("tok", http), [111],
                     on_text=lambda s, t: None,
@@ -180,6 +186,56 @@ def test_outbox_disabled_reads_nothing(tmp_path):
     bridge.handle(_update(text="gotowy"))
     _spool(tmp_path, "r1", {"to": "last", "text": "hej"})
     bridge.drain_outbox(tmp_path)
-    assert (tmp_path / "r1.json").exists()          # untouched
-    assert not (tmp_path / "r1.done.json").exists()
+    assert json.loads((tmp_path / "r1.done.json").read_text()) == {
+        "ok": False, "why": "disabled"}
+    assert not (tmp_path / "r1.json").exists()
+    # The only sendMessage is the ✓ confirmation from handle(): the reply
+    # itself is consumed, answered and dropped, never sent.
     assert len([c for c in http.calls if c[0] == "sendMessage"]) == 1
+
+
+def test_outbox_reply_log_holds_only_the_id_and_the_outcome(tmp_path, caplog):
+    http = _FakeHttp()
+    bridge = Bridge(TelegramApi("tok", http), [111],
+                    on_text=lambda s, t: None,
+                    on_voice=lambda s, b: None,
+                    reply_enabled=True)
+    bridge.handle(_update(text="gotowy"))
+    _spool(tmp_path, "r1", {"to": "last", "text": "będę za godzinę"})
+    caplog.set_level(logging.DEBUG)
+    bridge.drain_outbox(tmp_path)
+    assert "telegram reply r1: sent" in caplog.text
+    # Never the message text, never the chat id — at any level.
+    assert "będę za godzinę" not in caplog.text
+    assert "111" not in caplog.text
+
+
+def test_outbox_last_sender_is_not_a_stranger(tmp_path):
+    http = _FakeHttp()
+    bridge = Bridge(TelegramApi("tok", http), [111],
+                    on_text=lambda s, t: None,
+                    on_voice=lambda s, b: None,
+                    reply_enabled=True)
+    bridge.handle(_update(text="gotowy"))             # 111: the last sender
+    bridge.handle(_update(chat=999, text="kto tu?"))  # a stranger, rejected
+    _spool(tmp_path, "r1", {"to": "last", "text": "tu"})
+    bridge.drain_outbox(tmp_path)
+    sent = [c for c in http.calls if c[0] == "sendMessage"]
+    # The reply goes to the allow-listed sender, not to the stranger: a
+    # rejected message must not take over "last".
+    assert sent[-1][1] == {"chat_id": 111, "text": "tu"}
+
+
+def test_outbox_reply_unreadable_is_recorded(tmp_path, caplog):
+    http = _FakeHttp()
+    bridge = Bridge(TelegramApi("tok", http), [111],
+                    on_text=lambda s, t: None,
+                    on_voice=lambda s, b: None,
+                    reply_enabled=True)
+    (tmp_path / "r1.json").write_text("{nie json", encoding="utf-8")
+    caplog.set_level(logging.DEBUG)
+    bridge.drain_outbox(tmp_path)
+    assert json.loads((tmp_path / "r1.done.json").read_text()) == {
+        "ok": False, "why": "unreadable"}
+    assert not (tmp_path / "r1.json").exists()
+    assert "telegram reply r1: unreadable" in caplog.text

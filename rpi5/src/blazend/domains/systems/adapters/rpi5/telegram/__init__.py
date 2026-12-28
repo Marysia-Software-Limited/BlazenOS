@@ -196,38 +196,45 @@ class Bridge:
         Every ``<id>.json`` request (``{"to": "last" | chat_id, "text": ...}``)
         becomes ``<id>.done.json`` — written as ``.tmp`` then renamed, like
         the other spools — so the orchestrator can speak the outcome; the
-        request file is removed either way. The message text is logged at
-        DEBUG only: it is the person's own words, not operator data.
+        request file is removed either way. With ``reply.enabled`` false a
+        request is still consumed and answered (``why`` "disabled"), so the
+        spool never piles up. The log line carries the request id and the
+        outcome word only — never the text, never the chat id: those are
+        the person's own words, not operator data.
         """
-        if not self._reply_enabled:
-            return
         for req in sorted(spool.glob("*.json")):
             if req.name.endswith(_DONE_SUFFIX):
                 continue
             req_id = req.stem
-            try:
-                request = json.loads(req.read_text(encoding="utf-8"))
-            except (OSError, ValueError):
-                self._finish_reply(spool, req_id, False, "unreadable")
-                continue
-            chat_id, why = self._reply_recipient(request.get("to"))
-            text = str(request.get("text") or "")
-            ok = True
-            if chat_id is None:
-                ok = False
-            elif not text:
-                ok, why = False, "empty"
-            elif len(text) > _TEXT_MAX:
-                ok, why = False, "too_long"
+            if not self._reply_enabled:
+                ok, why = False, "disabled"
             else:
-                try:
-                    self._api.send_message(chat_id, text)
-                except TelegramError as exc:
-                    ok, why = False, str(exc)
-            log.info("telegram reply %s: %s", req_id,
-                     "sent" if ok else why)
-            log.debug("telegram reply %s text: %r", req_id, text)
+                ok, why = self._drain_request(spool, req_id)
+            log.info("telegram reply %s: %s", req_id, "sent" if ok else why)
             self._finish_reply(spool, req_id, ok, "" if ok else why)
+
+    def _drain_request(self, spool: Path, req_id: str) -> tuple[bool, str]:
+        """Read one spool request and send it; return (ok, why)."""
+        try:
+            request = json.loads(
+                (spool / f"{req_id}.json").read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return False, "unreadable"
+        chat_id, why = self._reply_recipient(request.get("to"))
+        text = str(request.get("text") or "")
+        if chat_id is None:
+            return False, why
+        if not text:
+            return False, "empty"
+        if len(text) > _TEXT_MAX:
+            return False, "too_long"
+        try:
+            self._api.send_message(chat_id, text)
+        except TelegramError:
+            # The exception text may carry a chat id or the message; the
+            # log and the done file get the reason word instead.
+            return False, "send_failed"
+        return True, ""
 
     def _reply_recipient(self, to: Any) -> tuple[int | None, str]:
         """Resolve a request's ``to`` to a chat id, or (None, why)."""
