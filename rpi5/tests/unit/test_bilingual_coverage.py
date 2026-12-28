@@ -87,16 +87,10 @@ def test_persona_jessica():
     assert ack.get("pl"), "missing pl ack_phrases"
 
 
-# Intents that are purely internal (no spoken user triggers) are exempt.
-INTENT_EXEMPT_FROM_BILINGUAL = set()
-
-
 def test_intents_have_both_languages():
     data = _load(CFG / "intents" / "system.yaml")
     for intent in data.get("intents", []):
         name = intent["name"]
-        if name in INTENT_EXEMPT_FROM_BILINGUAL:
-            continue
         triggers = intent.get("triggers")
         assert isinstance(triggers, dict), (
             f"intent {name}: triggers must be a {{en:[...], pl:[...]}} mapping"

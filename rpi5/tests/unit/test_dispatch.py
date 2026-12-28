@@ -4,6 +4,8 @@ from __future__ import annotations
 import types
 
 from blazend.domains.ai_orchestrator.adapters.rpi5.dispatch import IntentDispatcher, SettingsStore
+from blazend.domains.systems.adapters.rpi5.orchestrator.supervisor import Orchestrator
+from blazend.events import Envelope
 
 INTENTS = {"intents": [
     {"name": "volume_up", "action": "mutate", "mutate": {"key": "audio.volume", "delta": 10}},
@@ -38,6 +40,11 @@ def _disp(tmp_path, enabled=("pl", "en")):
     return IntentDispatcher(INTENTS, POLICY,
                             SettingsStore(tmp_path / "settings.json"),
                             enabled_langs=enabled)
+
+
+def _say(intent: str, language: str = "pl", **params: str) -> Envelope:
+    return Envelope(topic="nlu.intent", source="blazend-nlu",
+                    data={"intent": intent, "language": language, "params": params})
 
 
 def test_say_action_speaks_bilingual_response(tmp_path):
@@ -167,61 +174,38 @@ def test_languages_list_tool(tmp_path):
 
 
 def test_orchestrator_mirrors_language_pin(tmp_path):
-    from blazend.domains.systems.adapters.rpi5.orchestrator.supervisor import Orchestrator
-    from blazend.events import Envelope
-
     disp = _disp(tmp_path)
     orch = Orchestrator(runtime_dir_=tmp_path, dispatcher=disp)
-    reply = orch._dispatch_intent(
-        Envelope(topic="nlu.intent", source="blazend-nlu",
-                 data={"intent": "switch_language", "language": "en", "params": {"lang": "polish"}})
-    )
+    reply = orch._dispatch_intent(_say("switch_language", "en", lang="polish"))
     assert reply is not None and reply.data["language"] == "pl"
     assert disp.pinned_language() == "pl"
 
 
 def test_orchestrator_dispatches_nlu_intent(tmp_path):
-    from blazend.domains.systems.adapters.rpi5.orchestrator.supervisor import Orchestrator
-    from blazend.events import Envelope
-
     orch = Orchestrator(runtime_dir_=tmp_path, dispatcher=_disp(tmp_path))
-    reply = orch._dispatch_intent(
-        Envelope(topic="nlu.intent", source="blazend-nlu",
-                 data={"intent": "volume_up", "language": "pl", "params": {}})
-    )
+    reply = orch._dispatch_intent(_say("volume_up"))
     assert reply is not None and reply.topic == "brain.reply" and "40%" in reply.data["text"]
     assert reply.data["action"] == "command.applied"
 
-    none = orch._dispatch_intent(
-        Envelope(topic="nlu.intent", source="blazend-nlu",
-                 data={"intent": "unknown_intent", "language": "pl", "params": {}})
-    )
-    assert none is None
+    assert orch._dispatch_intent(_say("unknown_intent")) is None
 
 
 def test_stop_withdraws_a_change_that_waits_for_its_confirmation(tmp_path):
-    from blazend.domains.systems.adapters.rpi5.orchestrator.supervisor import Orchestrator
-    from blazend.events import Envelope
-
-    def say(intent: str) -> Envelope:
-        return Envelope(topic="nlu.intent", source="blazend-nlu",
-                        data={"intent": intent, "language": "pl", "params": {}})
-
     disp = _disp(tmp_path)
     orch = Orchestrator(runtime_dir_=tmp_path, dispatcher=disp)
-    orch._dispatch_intent(say("reboot"))
+    orch._dispatch_intent(_say("reboot"))
     assert disp.awaits_confirmation
-    reply = orch._dispatch_intent(say("stop_talking"))  # "anuluj", "stop"
+    reply = orch._dispatch_intent(_say("stop_talking"))  # "anuluj", "stop"
     assert reply is not None and reply.data["action"] == "command.cancelled"
     assert not disp.awaits_confirmation
-    assert orch._dispatch_intent(say("apply_change")).data["action"] == "command.noop"
+    assert orch._dispatch_intent(_say("apply_change")).data["action"] == "command.noop"
     # with nothing waiting, stop is the plain interrupt it was
-    plain = orch._dispatch_intent(say("stop_talking"))
+    plain = orch._dispatch_intent(_say("stop_talking"))
     assert plain is None or plain.data.get("action") != "command.cancelled"
     # a stream keeps the word: "stop" stops the radio, the change still waits
-    orch._dispatch_intent(say("reboot"))
+    orch._dispatch_intent(_say("reboot"))
     orch._radio = types.SimpleNamespace(playing=True)  # type: ignore[assignment]
-    assert orch._dispatch_intent(say("stop_talking")).data["action"] == "music_stop"
+    assert orch._dispatch_intent(_say("stop_talking")).data["action"] == "music_stop"
     assert disp.awaits_confirmation
 
 
