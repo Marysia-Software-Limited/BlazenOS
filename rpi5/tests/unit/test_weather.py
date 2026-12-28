@@ -27,12 +27,6 @@ def _client(*, forecast=None, geo=None):
     return WeatherClient(transport=transport)
 
 
-def test_default_location_is_krakow():
-    c = WeatherClient(transport=lambda url: {"current": {}})
-    assert c.default_place.name == "Kraków"
-    assert round(c.default_place.latitude, 1) == 50.1
-
-
 def test_current_parses_open_meteo_payload():
     cond = _client().current()
     assert cond.place == "Kraków"
@@ -44,17 +38,6 @@ def test_current_parses_open_meteo_payload():
 def test_current_uses_passed_place():
     cond = _client().current(Place("London", 51.5, -0.12))
     assert cond.place == "London"
-
-
-def test_geocode_resolves_named_city():
-    c = _client(geo=[{"name": "Warszawa", "latitude": 52.23, "longitude": 21.01}])
-    place = c.geocode("Warszawa")
-    assert place is not None and place.name == "Warszawa"
-    assert round(place.latitude, 1) == 52.2
-
-
-def test_geocode_returns_none_when_not_found():
-    assert _client(geo=[]).geocode("Xyzzy") is None
 
 
 def _atlas(*towns: str) -> WeatherClient:
@@ -80,6 +63,7 @@ def test_a_city_after_w_is_found_by_its_name():
                        ("Gdańsk", "Gdańsk"), ("Kraków", "Kraków")):
         place = c.geocode(said, "pl")
         assert place is not None and place.name == name, said
+        assert (place.latitude, place.longitude) == (1.0, 2.0)
     assert c.geocode("Xyzzyqwu", "pl") is None
 
 
@@ -109,12 +93,10 @@ def test_describe_code_is_bilingual():
     assert "unknown" in describe_code(123, "en")
 
 
-def _rain_client(*, now="2026-07-11T11:00", days_max=(76, 40), hourly=None):
+def _rain_client(*, now="2026-07-11T11:00", days_max=(76, 40)):
     times = ["2026-07-11T09:00", "2026-07-11T10:00", "2026-07-11T11:00",
              "2026-07-11T12:00", "2026-07-11T13:00", "2026-07-11T14:00"]
-    probs = [10, 20, 30, 80, 50, 40]
-    if hourly is not None:
-        times, probs = hourly
+    probs = [10, 99, 30, 80, 50, 40]
 
     def transport(url):
         if "geocoding-api" in url:
@@ -128,36 +110,13 @@ def _rain_client(*, now="2026-07-11T11:00", days_max=(76, 40), hourly=None):
     return WeatherClient(transport=transport)
 
 
-def test_rain_today_and_tomorrow_maxima():
+def test_rain_maxima_and_the_peak_hour_from_now_onward():
+    # now=11:00 → the window starts at 11:00; peak is the 12:00 bucket at 80%,
+    # not the 99% at 10:00, which is in the past.
     o = _rain_client().rain()
     assert o.today_max == 76 and o.tomorrow_max == 40
-
-
-def test_rain_peak_hour_from_now_onward():
-    # now=11:00 → the window starts at 11:00; peak is the 12:00 bucket at 80%.
-    o = _rain_client().rain()
     assert o.peak_hour == 12 and o.peak_prob == 80
     assert o.next_hours[0] == (11, 30)          # starts at "now", not midnight
-
-
-def test_rain_ignores_past_hours():
-    # A big spike at 10:00 (before now=11:00) must not become the peak.
-    hourly = (["2026-07-11T10:00", "2026-07-11T11:00", "2026-07-11T12:00"],
-              [99, 20, 45])
-    o = _rain_client(hourly=hourly).rain()
-    assert o.peak_hour == 12 and o.peak_prob == 45  # 99% at 10:00 is in the past
-
-
-def test_rain_asks_for_a_third_day_only_for_the_day_after():
-    urls: list[str] = []
-
-    def transport(url):
-        urls.append(url)
-        return {"current": {}, "daily": {"precipitation_probability_max": [76, 40, 15]}}
-
-    c = WeatherClient(transport=transport)
-    assert c.rain().day_after_max is None and "forecast_days=2" in urls[-1]
-    assert c.rain(ahead=2).day_after_max == 15 and "forecast_days=3" in urls[-1]
 
 
 def test_rain_handles_missing_daily():
@@ -199,12 +158,6 @@ def test_day_without_rain_data_still_answers():
     assert f is not None and f.rain_prob is None
 
 
-def test_days_ahead():
-    for text, n in (("", 0), ("dziś", 0), ("jutro", 1), ("tomorrow", 1),
-                    ("pojutrze", 2), ("the day after tomorrow", 2)):
-        assert days_ahead(text) == n, text
-
-
 def test_a_part_of_the_day_is_not_looked_up_as_a_city():
     c = _client(geo=[{"name": "Nocy", "latitude": 1.0, "longitude": 1.0}])
     for text in ("nocy", "południe", "the morning"):
@@ -227,7 +180,7 @@ def test_imperial_units_when_configured(monkeypatch, tmp_path):
 
 def test_a_time_after_w_is_not_a_city() -> None:
     for t in ("nocy", "sobotę", "piątek", "tym tygodniu", "ciągu dnia", "najbliższych dniach",
-              "weekend", "the morning", "", None):
+              "weekend", "the morning", "sobotę i", "", None):
         assert not names_a_place(t), t
     for t in ("Gdańsku", "Nowym Sączu", "Sobótce"):
         assert names_a_place(t), t
@@ -238,6 +191,7 @@ _SUNDAY = date(2026, 12, 27)
 
 
 @pytest.mark.parametrize(("text", "n"), [
+    ("", 0), ("dziś", 0), ("jutro", 1), ("tomorrow", 1), ("the day after tomorrow", 2),
     ("poniedziałek", 1), ("poniedzialek", 1), ("wtorek", 2), ("środa", 3), ("środę", 3), ("srode", 3),
     ("czwartek", 4), ("piątek", 5), ("piatek", 5), ("sobota", 6), ("Sobotę", 6), ("sobote", 6),
     ("monday", 1), ("Tuesday", 2), ("wednesday", 3), ("thursday", 4), ("Friday", 5), ("saturday", 6),
@@ -247,7 +201,7 @@ _SUNDAY = date(2026, 12, 27)
     ("jaka pogoda w piątek w Gdańsku", 5), ("weather in London on Friday", 5),
     ("jaka pogoda jutro, bo w sobotę wyjazd", 1), ("pojutrze", 2), ("w Sobótce", 0),
 ])
-def test_days_ahead_to_a_weekday(text, n):
+def test_days_ahead(text, n):
     assert days_ahead(text, _SUNDAY) == n
 
 
@@ -261,7 +215,7 @@ def test_the_first_weekday_named_is_the_asked_one():
     assert named_weekday("jutro") is None and named_weekday("dziś") is None
 
 
-def test_rain_asks_for_as_many_days_as_the_weekday_needs():
+def test_rain_asks_for_as_many_days_as_the_question_needs():
     urls: list[str] = []
 
     def transport(url):
@@ -269,10 +223,9 @@ def test_rain_asks_for_as_many_days_as_the_weekday_needs():
         return {"current": {}, "daily": {"precipitation_probability_max": [1, 2, 3, 4, 5, 6, None]}}
 
     c = WeatherClient(transport=transport)
+    assert c.rain().day_after_max is None and "forecast_days=2" in urls[-1]
+    assert c.rain(ahead=2).day_after_max == 3 and "forecast_days=3" in urls[-1]
     assert c.rain(ahead=5).asked_max == 6 and "forecast_days=6" in urls[-1]
     assert c.rain(ahead=6).asked_max is None and "forecast_days=7" in urls[-1]
 
 
-def test_a_weekday_with_more_words_is_not_a_city():
-    assert not names_a_place("sobotę i")
-    assert names_a_place("Sobótce")
