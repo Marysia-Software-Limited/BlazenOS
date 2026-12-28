@@ -384,7 +384,7 @@ out. The voice path is deliberately two-step — nothing leaves the house on
 the first sentence:
 
 - Trigger forms, all explicit (a bare „odpowiedz …" / "reply …" is not a
-  trigger — the intent stands after `email_reply`): PL „odpisz/powiedz
+  trigger — the intent stands after `email_reply`): PL „odpisz/odpowiedz
   mu/jej/im [,] że …", „odpowiedz na telegramie [,] że …", „odpisz [na
   telegramie] [,] że …"; EN "text him/her/them back that …", "reply to
   him/her/them that …", "reply on telegram …", "text back that …".
