@@ -177,6 +177,12 @@ DESC: dict[str, str] = {
     "telegram_send": ("Wysyła nową wiadomość na Telegramie do nazwanej osoby "
                       "z listy kontaktów: treść czyta na głos i wysyła "
                       "dopiero po „potwierdzam”."),
+    "telegram_read_last": ("Czyta jeszcze raz ostatnią wiadomość tekstową z "
+                           "Telegrama (z pamięci mostka; po restarcie nie ma "
+                           "czego czytać)."),
+    "telegram_read": ("Czyta jeszcze raz ostatnie wiadomości tekstowe z "
+                      "Telegrama, od najstarszej (najwyżej 20, z pamięci "
+                      "mostka)."),
     "telegram_reply": ("Odpowiada na ostatnią wiadomość z Telegrama: treść "
                        "(parametr `text`) jest czytana głosowo i wysyłana "
                        "dopiero po „potwierdzam”. Komenda nazywa kanał "

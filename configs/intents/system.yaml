@@ -441,6 +441,30 @@ intents:
     action: tool_call
     tool: telegram.send_message
 
+  # Read the last Telegram message(s) again. The singular form needs no
+  # channel ("wiadomość" alone is not the news); the plural form must name
+  # Telegram, or it would take "przeczytaj wiadomości" from the news. "co
+  # napisała/napisał" counts only as the whole sentence, so "co napisał
+  # Sienkiewicz" stays a question.
+  - name: telegram_read_last
+    triggers:
+      pl:
+        - "\\bprzeczytaj\\s+ostatni(ą|a)\\s+wiadomo(ś|s)(ć|c)(\\s+z\\s+telegrama)?[\\s.?!…]*$"
+        - "^\\W*(?:(?:hej\\s+|ok\\s+)?(?:d(ż|z)esi\\w*|jessi\\w*)[\\s,.?!]+)?co\\s+napisa(ł|l)a?[\\s.?!…]*$"
+      en:
+        - "\\bread\\s+(me\\s+)?the\\s+last\\s+(telegram\\s+)?message[\\s.?!…]*$"
+    action: tool_call
+    tool: telegram.read_last
+
+  - name: telegram_read
+    triggers:
+      pl:
+        - "\\bprzeczytaj\\s+(wszystkie\\s+)?wiadomo(ś|s)ci\\s+z\\s+telegrama[\\s.?!…]*$"
+      en:
+        - "\\bread\\s+(me\\s+)?(my|the)\\s+telegram\\s+messages[\\s.?!…]*$"
+    action: tool_call
+    tool: telegram.read_all
+
   - name: facebook_messenger
     triggers:
       en:

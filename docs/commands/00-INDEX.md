@@ -6,7 +6,7 @@ zrozumiałam”; rozmowę z LLM otwiera wyłącznie komenda `ai_query`
 („sprawdź …”). Plik generowany przez `scripts/gen-command-docs.py` —
 opisy edytuj w mapach DESC/ENGINE_COMMANDS tego skryptu.
 
-Komend: **106**.
+Komend: **108**.
 
 | Komenda | Opis |
 |---|---|
@@ -97,6 +97,8 @@ Komend: **106**.
 | [`stop_talking`](stop_talking.md) | Natychmiast przerywa wypowiedź/przetwarzanie. |
 | [`switch_language`](switch_language.md) | Przełącza język (runtime: polski). |
 | [`switch_voice`](switch_voice.md) | Zmienia głos TTS. |
+| [`telegram_read`](telegram_read.md) | Czyta jeszcze raz ostatnie wiadomości tekstowe z Telegrama, od najstarszej (najwyżej 20, z pamięci mostka). |
+| [`telegram_read_last`](telegram_read_last.md) | Czyta jeszcze raz ostatnią wiadomość tekstową z Telegrama (z pamięci mostka; po restarcie nie ma czego czytać). |
 | [`telegram_reply`](telegram_reply.md) | Odpowiada na ostatnią wiadomość z Telegrama: treść (parametr `text`) jest czytana głosowo i wysyłana dopiero po „potwierdzam”. |
 | [`telegram_send`](telegram_send.md) | Wysyła nową wiadomość na Telegramie do nazwanej osoby z listy kontaktów: treść czyta na głos i wysyła dopiero po „potwierdzam”. |
 | [`time_query`](time_query.md) | Mówi aktualny czas (lokalny zegar, bez LLM). |

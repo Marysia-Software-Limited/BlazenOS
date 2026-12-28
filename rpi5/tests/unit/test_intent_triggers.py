@@ -93,7 +93,8 @@ _COMMANDS = {
     ("news_brief", "pl"): [
         "Jessica? Jakie wieści?",            # the exact live transcript that missed
         "jakie są wieści", "co w wiadomościach", "co słychać", "co na świecie", "aktualności",
-        "jakie są wiadomości", "podaj wiadomości", "wiadomości ze świata"],
+        "jakie są wiadomości", "podaj wiadomości", "wiadomości ze świata",
+        "przeczytaj wiadomości", "przeczytaj wiadomości ze świata"],
     ("news_brief", "en"): ["what's the news", "any headlines", "what's happening"],
     # stands before news_brief: the generic "wiadomości…" must not swallow these
     ("sport_brief", "pl"): ["jak sport", "Jak tam sport?", "wiadomości sportowe",
@@ -177,6 +178,16 @@ _COMMANDS = {
     ("telegram_send", "en"): ["message Anna on telegram: buy milk",
                               "text Anna on telegram that I will be late",
                               "message John Smith on telegram buy milk"],
+    ("telegram_read_last", "pl"): ["przeczytaj ostatnią wiadomość",
+                                   "przeczytaj ostatnia wiadomosc z telegrama",
+                                   "co napisała", "co napisał?",
+                                   "dżesika, co napisała"],
+    ("telegram_read_last", "en"): ["read the last message",
+                                   "read me the last telegram message"],
+    ("telegram_read", "pl"): ["przeczytaj wiadomości z telegrama",
+                              "przeczytaj wszystkie wiadomości z telegrama"],
+    ("telegram_read", "en"): ["read my telegram messages",
+                              "read me the telegram messages"],
     ("email_reply", "pl"): ["jess, odpowiedz"],
     ("email_reply", "en"): ["Jessica, reply"],
 }
@@ -275,6 +286,11 @@ _NOT_COMMANDS = {
     ("telegram_send", "pl"): ["napisz do Ani list", "napisz notatkę",
                               "napisz do Ani na telegramie"],
     ("telegram_send", "en"): ["message me later", "text Anna on telegram"],
+    ("telegram_read_last", "pl"): ["co napisał Sienkiewicz",
+                                   "przeczytaj ostatnią wiadomość od szefa na głos i odpisz"],
+    ("telegram_read_last", "en"): ["read the last message board post"],
+    ("telegram_read", "pl"): ["przeczytaj wiadomości"],
+    ("telegram_read", "en"): ["read my messages later today"],
 }
 
 
