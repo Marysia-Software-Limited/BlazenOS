@@ -16,3 +16,7 @@ real external service is not forced: stop, change nothing, and say what blocks.
 | 003 | Telegram: read the recent messages again on request | — |
 | 004 | Telegram: the caller's name from the contacts list | 002 |
 | 005 | Telegram: place a call by voice | 004 |
+| 006 | The closing quote stays on a command the model wrote | — |
+| 007 | "zostaw wiadomość" records a voice memo, not the news | — |
+| 008 | EN "search my notes for wifi" searches, it does not list | — |
+| 009 | An English alarm sentence is answered in English | — |
