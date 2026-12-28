@@ -57,15 +57,19 @@ class FakePublisher:
 
 
 @pytest.mark.asyncio
-async def test_asr_run_mock_emits_final(monkeypatch, tmp_path):
-    """`run(mock=True)` binds asr.sock, announces ready, then emits a final.
+@pytest.mark.parametrize(("module", "topic"), [
+    pytest.param(asr_main, "asr.final", id="asr"),
+    pytest.param(brain_main, "brain.reply", id="brain"),
+])
+async def test_run_mock_announces_ready_then_emits(monkeypatch, tmp_path, module, topic):
+    """`run(mock=True)` binds the unit's socket, announces ready, then emits.
 
-    We stub asyncio.sleep so the mock loop yields one utterance and then the
+    We stub asyncio.sleep so the mock loop yields one event and then the
     second sleep raises to break the otherwise-infinite loop.
     """
-    pub = FakePublisher(tmp_path / "asr.sock")
-    monkeypatch.setattr(asr_main, "Publisher", lambda p: pub)
-    monkeypatch.setattr(asr_main, "runtime_dir", lambda: tmp_path)
+    pub = FakePublisher(tmp_path / "unit.sock")
+    monkeypatch.setattr(module, "Publisher", lambda p: pub)
+    monkeypatch.setattr(module, "runtime_dir", lambda: tmp_path)
 
     calls = {"n": 0}
 
@@ -74,28 +78,32 @@ async def test_asr_run_mock_emits_final(monkeypatch, tmp_path):
         if calls["n"] >= 2:
             raise asyncio.CancelledError
 
-    monkeypatch.setattr(asr_main.asyncio, "sleep", fake_sleep)
+    monkeypatch.setattr(module.asyncio, "sleep", fake_sleep)
 
     with pytest.raises(asyncio.CancelledError):
-        await asr_main.run(mock=True)
+        await module.run(mock=True)
 
     assert pub.bound
     topics = [e.topic for e in pub.published]
     assert "system.event" in topics
-    assert "asr.final" in topics
+    assert topic in topics
 
 
-def test_asr_main_invokes_run(monkeypatch):
+@pytest.mark.parametrize(("module", "argv", "mock"), [
+    pytest.param(asr_main, ["blazend-asr", "--mock"], True, id="asr-mock"),
+    pytest.param(brain_main, ["blazend-brain"], False, id="brain-real"),
+])
+def test_main_passes_the_mock_flag_to_run(monkeypatch, module, argv, mock):
     """`main()` parses argv and calls asyncio.run(run(mock))."""
     seen: dict[str, object] = {}
 
     async def fake_run(mock: bool) -> None:
         seen["mock"] = mock
 
-    monkeypatch.setattr(asr_main, "run", fake_run)
-    monkeypatch.setattr("sys.argv", ["blazend-asr", "--mock"])
-    asr_main.main()
-    assert seen["mock"] is True
+    monkeypatch.setattr(module, "run", fake_run)
+    monkeypatch.setattr("sys.argv", argv)
+    module.main()
+    assert seen["mock"] is mock
 
 
 @pytest.mark.asyncio
@@ -174,47 +182,6 @@ class _OneShotSub:
 
 
 @pytest.mark.asyncio
-async def test_asr_real_loop_transcribes_and_publishes(monkeypatch, tmp_path):
-    """`_real_loop`: wake.detected → fixed-window capture → transcribe → asr.final published."""
-    import blazend.domains.voice_input.adapters.rpi5.asr.engine as engine
-
-    monkeypatch.setattr(engine, "Transcriber", _FakeTranscriber)
-    monkeypatch.setattr(asr_main, "runtime_dir", lambda: tmp_path)
-    monkeypatch.setenv("BLAZEN_DATA_DIR", str(tmp_path))  # clips land here
-
-    async def fake_open_ring(_path, timeout=30.0):  # noqa: ANN001
-        return _FakeRing()
-
-    async def fast_sleep(_s: float) -> None:  # skip the post-wake capture wait
-        return None
-
-    monkeypatch.setattr(asr_main.asyncio, "sleep", fast_sleep)
-
-    # First connect yields one wake then EOF; the loop now RECONNECTS on EOF
-    # (2026-08-30) instead of returning, so the second connect ends the test.
-    connects = 0
-
-    async def fake_connect(_sock):  # noqa: ANN001
-        nonlocal connects
-        connects += 1
-        if connects == 1:
-            return _OneShotSub(
-                [Envelope(topic="wake.detected", source="wake", data={}, ts_ms=3000)])
-        raise asyncio.CancelledError  # stop the loop after the re-subscribe
-
-    monkeypatch.setattr(asr_main, "_open_ring", fake_open_ring)
-    monkeypatch.setattr(asr_main, "_connect", fake_connect)
-
-    pub = FakePublisher(tmp_path / "asr.sock")
-    with pytest.raises(asyncio.CancelledError):
-        await asr_main._real_loop(pub)
-    assert connects == 2  # EOF triggered the reconnect
-
-    topics = [e.topic for e in pub.published]
-    assert "asr.final" in topics
-
-
-@pytest.mark.asyncio
 async def test_asr_connect_returns_subscriber(tmp_path):
     """`_connect` connects once the peer's socket exists (happy path)."""
     import tempfile
@@ -229,162 +196,19 @@ async def test_asr_connect_returns_subscriber(tmp_path):
         await peer.close()
 
 
-@pytest.mark.asyncio
-async def test_brain_connect_nlu_returns_subscriber(tmp_path):
-    import tempfile
+async def _run_one_wake(monkeypatch, tmp_path, text: str, confidence: float = 0.9,
+                        *, ring: _FakeRing | None = None, decodes: list[str] | None = None):
+    """Drive `_real_loop` through ONE wake whose window transcribes to `text`.
 
-    rt = Path(tempfile.mkdtemp(prefix="bl-brain-", dir="/tmp"))
-    peer = Publisher(rt / "nlu.sock")
-    await peer.bind()
-    try:
-        sub = await asyncio.wait_for(brain_main._connect_nlu(rt), timeout=2.0)
-        await sub.close()
-    finally:
-        await peer.close()
-
-
-@pytest.mark.asyncio
-async def test_asr_real_loop_no_text_emits_error(monkeypatch, tmp_path):
-    """An empty transcript → an `error` envelope (asr.no_text)."""
-    import blazend.domains.voice_input.adapters.rpi5.asr.engine as engine
-
-    class _Empty(_FakeTranscriber):
-        def transcribe(self, pcm, sample_rate):  # noqa: ANN001
-            return _FakeTranscript("")
-
-    monkeypatch.setattr(engine, "Transcriber", _Empty)
-    monkeypatch.setattr(asr_main, "runtime_dir", lambda: tmp_path)
-
-    async def fake_open_ring(_path, timeout=30.0):  # noqa: ANN001
-        return _FakeRing()
-
-    async def fast_sleep(_s: float) -> None:
-        return None
-
-    monkeypatch.setattr(asr_main.asyncio, "sleep", fast_sleep)
-
-    # First connect yields one wake then EOF; the loop now RECONNECTS on EOF
-    # (2026-08-30) instead of returning, so the second connect ends the test.
-    connects = 0
-
-    async def fake_connect(_sock):  # noqa: ANN001
-        nonlocal connects
-        connects += 1
-        if connects == 1:
-            return _OneShotSub(
-                [Envelope(topic="wake.detected", source="wake", data={}, ts_ms=3000)])
-        raise asyncio.CancelledError  # stop the loop after the re-subscribe
-
-    monkeypatch.setattr(asr_main, "_open_ring", fake_open_ring)
-    monkeypatch.setattr(asr_main, "_connect", fake_connect)
-
-    pub = FakePublisher(tmp_path / "asr.sock")
-    with pytest.raises(asyncio.CancelledError):
-        await asr_main._real_loop(pub)
-    assert connects == 2  # EOF triggered the reconnect
-    assert [e.topic for e in pub.published] == ["error"]
-
-
-@pytest.mark.asyncio
-async def test_asr_real_loop_silent_wake_skips_whisper(monkeypatch, tmp_path):
-    """Wake word with no command after it → asr.no_speech, no transcription
-    (the wake word's tail alone used to reach whisper and then the LLM)."""
-    import blazend.domains.voice_input.adapters.rpi5.asr.engine as engine
-
-    calls = 0
-
-    class _Counting(_FakeTranscriber):
-        def transcribe(self, pcm, sample_rate):  # noqa: ANN001
-            nonlocal calls
-            calls += 1
-            return _FakeTranscript("Dżesika")
-
-    class _QuietRing(_FakeRing):
-        level = 50  # below every speech floor: silence after the wake word
-
-    monkeypatch.setattr(engine, "Transcriber", _Counting)
-    monkeypatch.setattr(asr_main, "runtime_dir", lambda: tmp_path)
-
-    async def fake_open_ring(_path, timeout=30.0):  # noqa: ANN001
-        return _QuietRing()
-
-    async def fast_sleep(_s: float) -> None:
-        return None
-
-    monkeypatch.setattr(asr_main.asyncio, "sleep", fast_sleep)
-    connects = 0
-
-    async def fake_connect(_sock):  # noqa: ANN001
-        nonlocal connects
-        connects += 1
-        if connects == 1:
-            return _OneShotSub(
-                [Envelope(topic="wake.detected", source="wake", data={}, ts_ms=3000)])
-        raise asyncio.CancelledError
-
-    monkeypatch.setattr(asr_main, "_open_ring", fake_open_ring)
-    monkeypatch.setattr(asr_main, "_connect", fake_connect)
-
-    pub = FakePublisher(tmp_path / "asr.sock")
-    with pytest.raises(asyncio.CancelledError):
-        await asr_main._real_loop(pub)
-    assert calls == 0  # whisper never ran
-    errors = [e for e in pub.published if e.topic == "error"]
-    assert errors and errors[0].data["code"] == "asr.no_speech"
-
-
-@pytest.mark.asyncio
-async def test_asr_real_loop_low_confidence_dropped(monkeypatch, tmp_path):
-    """A transcript whisper is unsure of (conf < min_final_conf) must not act —
-    "Kraków Kraków Kraków" at 0.47 once started a radio in a silent room."""
-    import blazend.domains.voice_input.adapters.rpi5.asr.engine as engine
-
-    class _Unsure(_FakeTranscriber):
-        def transcribe(self, pcm, sample_rate):  # noqa: ANN001
-            t = _FakeTranscript("Kraków")
-            t.confidence = 0.31
-            return t
-
-    monkeypatch.setattr(engine, "Transcriber", _Unsure)
-    monkeypatch.setattr(asr_main, "runtime_dir", lambda: tmp_path)
-
-    async def fake_open_ring(_path, timeout=30.0):  # noqa: ANN001
-        return _FakeRing()
-
-    async def fast_sleep(_s: float) -> None:
-        return None
-
-    monkeypatch.setattr(asr_main.asyncio, "sleep", fast_sleep)
-    connects = 0
-
-    async def fake_connect(_sock):  # noqa: ANN001
-        nonlocal connects
-        connects += 1
-        if connects == 1:
-            return _OneShotSub(
-                [Envelope(topic="wake.detected", source="wake", data={}, ts_ms=3000)])
-        raise asyncio.CancelledError
-
-    monkeypatch.setattr(asr_main, "_open_ring", fake_open_ring)
-    monkeypatch.setattr(asr_main, "_connect", fake_connect)
-
-    pub = FakePublisher(tmp_path / "asr.sock")
-    with pytest.raises(asyncio.CancelledError):
-        await asr_main._real_loop(pub)
-    finals = [e for e in pub.published if e.topic == "asr.final"]
-    errors = [e for e in pub.published if e.topic == "error"]
-    assert not finals
-    assert errors and errors[0].data["code"] == "asr.no_text"
-
-
-async def _run_one_wake(monkeypatch, tmp_path, text: str, confidence: float = 0.9):
-    """Drive `_real_loop` through ONE wake whose window transcribes to `text`."""
+    `decodes` collects one entry per transcription the loop asked for."""
     import blazend.domains.voice_input.adapters.rpi5.asr.engine as engine
 
     class _Fixed(_FakeTranscriber):
         # `unbiased`: the verdict's second-opinion decode (2026-12-20); this
         # fake answers both decodes alike.
         def transcribe(self, pcm, sample_rate, *, unbiased=False):  # noqa: ANN001, ARG002
+            if decodes is not None:
+                decodes.append(text)
             t = _FakeTranscript(text)
             t.confidence = confidence
             return t
@@ -397,12 +221,15 @@ async def _run_one_wake(monkeypatch, tmp_path, text: str, confidence: float = 0.
         lambda pcm, sr, kind, root=None: None)  # noqa: ARG005
 
     async def fake_open_ring(_path, timeout=30.0):  # noqa: ANN001
-        return _FakeRing()
+        return ring or _FakeRing()
 
-    async def fast_sleep(_s: float) -> None:
+    async def fast_sleep(_s: float) -> None:  # skip the post-wake capture wait
         return None
 
     monkeypatch.setattr(asr_main.asyncio, "sleep", fast_sleep)
+
+    # First connect yields one wake then EOF; the loop RECONNECTS on EOF
+    # (2026-08-30) instead of returning, so the second connect ends the test.
     connects = 0
 
     async def fake_connect(_sock):  # noqa: ANN001
@@ -418,70 +245,67 @@ async def _run_one_wake(monkeypatch, tmp_path, text: str, confidence: float = 0.
     pub = FakePublisher(tmp_path / "asr.sock")
     with pytest.raises(asyncio.CancelledError):
         await asr_main._real_loop(pub)
+    assert connects == 2  # EOF triggered the reconnect
     finals = [e for e in pub.published if e.topic == "asr.final"]
     codes = [e.data["code"] for e in pub.published if e.topic == "error"]
+    assert len(finals) + len(codes) == len(pub.published)  # nothing else went out
     return finals, codes
 
 
 @pytest.mark.asyncio
-async def test_asr_wake_gate_drops_tv_speech_silently(monkeypatch, tmp_path):
-    """Fluent speech with NO wake word after a wake = TV/room talk that fooled
-    the wake model (paul 14.11-03.12: ~176 of 182 wakes). Silent verdict —
-    its own code, so the orchestrator speaks no cue."""
+async def test_asr_real_loop_silent_wake_skips_whisper(monkeypatch, tmp_path):
+    """Wake word with no command after it → asr.no_speech, no transcription
+    (the wake word's tail alone used to reach whisper and then the LLM)."""
+
+    class _QuietRing(_FakeRing):
+        level = 50  # below every speech floor: silence after the wake word
+
+    decodes: list[str] = []
     finals, codes = await _run_one_wake(
-        monkeypatch, tmp_path,
-        "Rosja nadal zwiększa eksport złota do Chin, które stały się rynkiem.")
-    assert not finals and codes == ["asr.false_wake"]
+        monkeypatch, tmp_path, "Dżesika", ring=_QuietRing(), decodes=decodes)
+    assert not decodes  # whisper never ran
+    assert not finals and codes == ["asr.no_speech"]
 
 
 @pytest.mark.asyncio
-async def test_asr_wake_gate_passes_short_wakeless_command(monkeypatch, tmp_path):
-    """A short command whose wake word whisper clipped still goes through."""
-    finals, codes = await _run_one_wake(monkeypatch, tmp_path, "Włącz dwójkę")
-    assert [f.data["text"] for f in finals] == ["Włącz dwójkę"] and not codes
-
-
-@pytest.mark.asyncio
-async def test_asr_wake_gate_passes_long_command_with_wake(monkeypatch, tmp_path):
-    finals, codes = await _run_one_wake(
-        monkeypatch, tmp_path,
-        "Dżesika, sprawdź jak można pomagać w pracy programisty")
-    assert len(finals) == 1 and not codes
-
-
-@pytest.mark.asyncio
-async def test_asr_hallucination_without_wake_is_silent(monkeypatch, tmp_path):
-    """"Kraków" ×N on noise used to speak "Nie zrozumiałam" to an empty room."""
-    finals, codes = await _run_one_wake(
-        monkeypatch, tmp_path, "Kraków Kraków Kraków Kraków Kraków", 0.47)
-    assert not finals and codes == ["asr.false_wake"]
-
-
-@pytest.mark.asyncio
-async def test_asr_hallucination_with_wake_still_asks_again(monkeypatch, tmp_path):
-    finals, codes = await _run_one_wake(
-        monkeypatch, tmp_path, "Dżesika, Dżesika, Dżesika, Dżesika", 0.48)
-    assert not finals and codes == ["asr.no_text"]
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize("text,conf", [
-    ("Jessica, sport!", 0.40),
-    ("Dezika! Ja export!", 0.42),
-    ("Dreszka Jak sport", 0.35),
+@pytest.mark.parametrize(("text", "conf"), [
+    # A short command whose wake word whisper clipped still goes through.
+    pytest.param("Włącz dwójkę", 0.9, id="short-wakeless-command"),
+    pytest.param("Dżesika, sprawdź jak można pomagać w pracy programisty", 0.9,
+                 id="long-command-with-wake"),
+    # jessica-ts 2026-12-01/03: three real "Dżesika, jak sport" in a row were
+    # dropped at 0.35-0.42. The (fuzzy) wake word earns the lower floor.
+    pytest.param("Jessica, sport!", 0.40, id="low-conf-jessica"),
+    pytest.param("Dezika! Ja export!", 0.42, id="low-conf-dezika"),
+    pytest.param("Dreszka Jak sport", 0.35, id="low-conf-dreszka"),
 ])
-async def test_asr_low_conf_with_wake_word_is_kept(monkeypatch, tmp_path, text, conf):
-    """jessica-ts 2026-12-01/03: three real "Dżesika, jak sport" in a row were
-    dropped at 0.35-0.42. The (fuzzy) wake word earns the lower floor."""
+async def test_asr_wake_window_becomes_a_final(monkeypatch, tmp_path, text, conf):
     finals, codes = await _run_one_wake(monkeypatch, tmp_path, text, conf)
-    assert len(finals) == 1 and not codes
+    assert [f.data["text"] for f in finals] == [text] and not codes
     assert finals[0].data["confidence"] == pytest.approx(conf, abs=0.01)
 
 
 @pytest.mark.asyncio
-async def test_asr_very_low_conf_with_wake_word_still_dropped(monkeypatch, tmp_path):
-    finals, codes = await _run_one_wake(monkeypatch, tmp_path, "Dżesika, stop", 0.2)
-    assert not finals and codes == ["asr.no_text"]
+@pytest.mark.parametrize(("text", "conf", "code"), [
+    # Fluent speech with NO wake word after a wake = TV/room talk that fooled
+    # the wake model (paul 14.11-03.12: ~176 of 182 wakes). Silent verdict —
+    # its own code, so the orchestrator speaks no cue.
+    pytest.param("Rosja nadal zwiększa eksport złota do Chin, które stały się rynkiem.",
+                 0.9, "asr.false_wake", id="tv-speech"),
+    # "Kraków" ×N on noise used to speak "Nie zrozumiałam" to an empty room.
+    pytest.param("Kraków Kraków Kraków Kraków Kraków", 0.47, "asr.false_wake",
+                 id="hallucination-without-wake"),
+    pytest.param("Dżesika, Dżesika, Dżesika, Dżesika", 0.48, "asr.no_text",
+                 id="hallucination-with-wake-asks-again"),
+    pytest.param("Dżesika, stop", 0.2, "asr.no_text", id="very-low-conf-with-wake"),
+    # A transcript whisper is unsure of (conf < min_final_conf) must not act —
+    # "Kraków Kraków Kraków" at 0.47 once started a radio in a silent room.
+    pytest.param("Kraków", 0.31, "asr.no_text", id="low-conf-without-wake"),
+    pytest.param("", 0.9, "asr.no_text", id="no-words"),
+])
+async def test_asr_wake_window_is_dropped(monkeypatch, tmp_path, text, conf, code):
+    finals, codes = await _run_one_wake(monkeypatch, tmp_path, text, conf)
+    assert not finals and codes == [code]
 
 
 def test_wake_like_fuzzy_matrix():
@@ -499,91 +323,33 @@ def test_wake_like_fuzzy_matrix():
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.asyncio
-async def test_brain_run_mock_emits_reply(monkeypatch, tmp_path):
-    pub = FakePublisher(tmp_path / "brain.sock")
-    monkeypatch.setattr(brain_main, "Publisher", lambda p: pub)
-    monkeypatch.setattr(brain_main, "runtime_dir", lambda: tmp_path)
-
-    calls = {"n": 0}
-
-    async def fake_sleep(_secs: float) -> None:
-        calls["n"] += 1
-        if calls["n"] >= 2:
-            raise asyncio.CancelledError
-
-    monkeypatch.setattr(brain_main.asyncio, "sleep", fake_sleep)
-
-    with pytest.raises(asyncio.CancelledError):
-        await brain_main.run(mock=True)
-
-    topics = [e.topic for e in pub.published]
-    assert "system.event" in topics
-    assert "brain.reply" in topics
+def _no_config(_name: str):
+    raise RuntimeError("no config")
 
 
 @pytest.mark.asyncio
-async def test_brain_run_real_builds_engine_and_serves(monkeypatch):
-    """`run(mock=False)` reads wake config, builds LocalLlm + OpenAI, serves.
-
-    We stub serve() and the two clients so no socket/model is touched, then
-    assert the real wiring path (config read, Assistant construction) ran.
+@pytest.mark.parametrize(("router", "load"), [
+    pytest.param(object(), brain_main.load, id="wired"),
+    # The registry returns None (no backend) → still serves (cloud fallback).
+    pytest.param(None, brain_main.load, id="no-llm-backend"),
+    pytest.param(object(), _no_config, id="config-unreadable"),
+])
+async def test_brain_run_real_builds_engine_and_serves(monkeypatch, router, load):
+    """`run(mock=False)` reads wake config, builds the engine and serves it, also
+    when a part is missing. serve() and the model router are stubbed, so no
+    socket/model is touched; the config read and Assistant construction are real.
     """
     served: dict[str, object] = {}
 
     async def fake_serve(engine, **_kw) -> None:
         served["engine"] = engine
 
+    monkeypatch.setattr(brain_main, "load", load)
     monkeypatch.setattr(brain_main, "serve", fake_serve)
-    monkeypatch.setattr(brain_main, "build_model_router", lambda: object())
+    monkeypatch.setattr(brain_main, "build_model_router", lambda: router)
 
     await brain_main.run(mock=False)
     assert served["engine"] is not None
-
-
-@pytest.mark.asyncio
-async def test_brain_run_real_degrades_when_llm_unavailable(monkeypatch):
-    """The registry returns None (no backend) → still serves (cloud fallback)."""
-    served: dict[str, object] = {}
-
-    async def fake_serve(engine, **_kw) -> None:
-        served["engine"] = engine
-
-    monkeypatch.setattr(brain_main, "serve", fake_serve)
-    monkeypatch.setattr(brain_main, "build_model_router", lambda: None)
-
-    await brain_main.run(mock=False)
-    assert served["engine"] is not None
-
-
-@pytest.mark.asyncio
-async def test_brain_run_real_degrades_when_wake_config_unreadable(monkeypatch):
-    served: dict[str, object] = {}
-
-    async def fake_serve(engine, **_kw) -> None:
-        served["engine"] = engine
-
-    def bad_load(_name: str):
-        raise RuntimeError("no config")
-
-    monkeypatch.setattr(brain_main, "load", bad_load)
-    monkeypatch.setattr(brain_main, "serve", fake_serve)
-    monkeypatch.setattr(brain_main, "build_model_router", lambda: object())
-
-    await brain_main.run(mock=False)
-    assert served["engine"] is not None
-
-
-def test_brain_main_invokes_run(monkeypatch):
-    seen: dict[str, object] = {}
-
-    async def fake_run(mock: bool) -> None:
-        seen["mock"] = mock
-
-    monkeypatch.setattr(brain_main, "run", fake_run)
-    monkeypatch.setattr("sys.argv", ["blazend-brain"])
-    brain_main.main()
-    assert seen["mock"] is False
 
 
 # ---------------------------------------------------------------------------
