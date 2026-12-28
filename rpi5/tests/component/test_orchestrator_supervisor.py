@@ -137,14 +137,27 @@ async def test_prepare_speaker_warms_audio_out_only_when_down(
 
 
 @pytest.mark.asyncio
-async def test_not_understood_cue_is_rate_limited(runtime_dir: Path):
-    """A false-wake storm feeds ambient noise → asr.no_text → the 'Nie zrozumiałam'
-    cue. Without a cooldown each false wake speaks it (and churns audio-out); the
-    cooldown collapses a burst to a single cue."""
-    peer_asr = Publisher(runtime_dir / "asr.sock")
-    await peer_asr.bind()
+@pytest.mark.parametrize(("peer", "topic", "data", "awake", "cue"), [
+    # A false-wake storm feeds ambient noise → asr.no_text → the "Nie
+    # zrozumiałam" cue; un-throttled, each false wake speaks it (and churns
+    # audio-out).
+    pytest.param("asr", "error",
+                 {"code": "asr.no_text", "message": "no speech recognised"}, True,
+                 "Nie zrozumiałam. Powiedz proszę jeszcze raz.", id="not-understood"),
+    # The brain's kind=thinking (published just before it blocks on the LLM):
+    # announced wait, not dead air — one cue per question.
+    pytest.param("brain", "system.event", {"kind": "thinking"}, False,
+                 "Chwileczkę, już to sprawdzam.", id="thinking"),
+])
+async def test_burst_of_events_speaks_one_cue(
+    runtime_dir: Path, peer: str, topic: str, data: dict[str, str], awake: bool, cue: str,
+):
+    """The cooldown collapses a burst of the same event to a single spoken cue
+    (verbose-state phrasing, 2026-08-21)."""
+    pub = Publisher(runtime_dir / f"{peer}.sock")
+    await pub.bind()
 
-    orch = Orchestrator(peers=("asr",), runtime_dir_=runtime_dir)
+    orch = Orchestrator(peers=(peer,), runtime_dir_=runtime_dir)
     said: list[str] = []
 
     async def fake_speak(text: str, lang: str = "pl") -> None:
@@ -152,24 +165,20 @@ async def test_not_understood_cue_is_rate_limited(runtime_dir: Path):
 
     orch._speak = fake_speak  # type: ignore[method-assign]  # noqa: SLF001
     task = asyncio.create_task(orch.run())
-    await asyncio.sleep(0.4)  # let it connect to the asr peer
-    orch._awake_until = asyncio.get_running_loop().time() + 1000  # stay awake  # noqa: SLF001
+    await asyncio.sleep(0.4)  # let it connect to the peer
+    if awake:
+        orch._awake_until = asyncio.get_running_loop().time() + 1000  # noqa: SLF001
 
-    err = Envelope(
-        topic="error", source="blazend-asr",
-        data={"code": "asr.no_text", "message": "no speech recognised"},
-    )
-    for _ in range(3):  # three false-wake captures in quick succession
-        await peer_asr.publish(err)
+    for _ in range(3):
+        await pub.publish(Envelope(topic=topic, source=f"blazend-{peer}", data=data))
 
     await _wait_for(lambda: len(said) >= 1, timeout=2.0)
     await asyncio.sleep(0.3)  # give any (wrongly) un-throttled extra cues time to land
-    # Burst collapsed to one cue (verbose-state phrasing, 2026-08-21).
-    assert said == ["Nie zrozumiałam. Powiedz proszę jeszcze raz."]
+    assert said == [cue]
 
     await orch.shutdown()
     await asyncio.wait_for(task, timeout=2.0)
-    await peer_asr.close()
+    await pub.close()
 
 
 @pytest.mark.asyncio
@@ -188,37 +197,3 @@ async def test_orchestrator_survives_missing_peer(runtime_dir: Path):
 
     await orch.shutdown()
     await asyncio.wait_for(task, timeout=2.0)
-
-
-@pytest.mark.asyncio
-async def test_thinking_event_speaks_working_cue_once(runtime_dir: Path):
-    """The brain's system.event kind=thinking (published just before it blocks on
-    the LLM) makes the supervisor speak "Chwileczkę." — announced wait, not dead
-    air. The cooldown collapses a burst to one cue per question."""
-    peer_brain = Publisher(runtime_dir / "brain.sock")
-    await peer_brain.bind()
-
-    orch = Orchestrator(peers=("brain",), runtime_dir_=runtime_dir)
-    said: list[str] = []
-
-    async def fake_speak(text: str, lang: str = "pl") -> None:
-        said.append(text)
-
-    orch._speak = fake_speak  # type: ignore[method-assign]  # noqa: SLF001
-    task = asyncio.create_task(orch.run())
-    await asyncio.sleep(0.4)  # let it connect to the brain peer
-
-    thinking = Envelope(
-        topic="system.event", source="blazend-brain",
-        data={"kind": "thinking"},
-    )
-    for _ in range(3):  # duplicate events inside one question's window
-        await peer_brain.publish(thinking)
-
-    await _wait_for(lambda: len(said) >= 1, timeout=2.0)
-    await asyncio.sleep(0.3)
-    assert said == ["Chwileczkę, już to sprawdzam."]  # verbose-state phrasing
-
-    await orch.shutdown()
-    await asyncio.wait_for(task, timeout=2.0)
-    await peer_brain.close()

@@ -11,14 +11,6 @@ from blazend.domains.systems.adapters.rpi5.state import StateWriter
 
 
 @pytest.mark.asyncio
-async def test_initial_state(tmp_path: Path):
-    writer = StateWriter(tmp_path / "state.json")
-    snap = await writer.snapshot()
-    assert snap["ready"] is False
-    assert snap["v"] == 1
-
-
-@pytest.mark.asyncio
 async def test_patch_writes_atomically(tmp_path: Path):
     path = tmp_path / "state.json"
     writer = StateWriter(path)

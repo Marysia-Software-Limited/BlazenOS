@@ -40,24 +40,20 @@ def test_load_llm_engine_safe(repo_configs: Path):
     assert cfg.get("active_engine") in {"auto", "cpu"}
 
 
-def test_env_override_asr_model(repo_configs: Path, monkeypatch: pytest.MonkeyPatch):
-    monkeypatch.setenv("BLAZEN_ASR_MODEL", "small")
-    cfg = load("asr")
-    assert cfg.get("active") == "small"
+@pytest.mark.parametrize(("env", "raw", "name", "expected"), [
+    # Not the shipped `small`: an ignored override must fail here.
+    pytest.param("BLAZEN_ASR_MODEL", "medium", "asr", "medium", id="scalar"),
+    pytest.param("BLAZEN_WAKE_WORDS", "hey_blazen_en, hey_blazen_pl, alexa", "wake-word",
+                 ["hey_blazen_en", "hey_blazen_pl", "alexa"], id="list"),
+])
+def test_env_override_active(repo_configs: Path, monkeypatch: pytest.MonkeyPatch,
+                             env: str, raw: str, name: str, expected: object):
+    monkeypatch.setenv(env, raw)
+    assert load(name).get("active") == expected
 
 
-def test_env_override_wake_words_list(repo_configs: Path, monkeypatch: pytest.MonkeyPatch):
-    monkeypatch.setenv("BLAZEN_WAKE_WORDS", "hey_blazen_en, hey_blazen_pl, alexa")
-    cfg = load("wake-word")
-    assert cfg.get("active") == ["hey_blazen_en", "hey_blazen_pl", "alexa"]
-
-
-def test_require_missing_raises(repo_configs: Path):
-    cfg = load("system")
-    with pytest.raises(KeyError):
-        cfg.require("nonexistent.deep.key")
-
-
-def test_get_missing_returns_default(repo_configs: Path):
+def test_missing_key_defaults_with_get_and_raises_with_require(repo_configs: Path):
     cfg = load("system")
     assert cfg.get("nonexistent", "fallback") == "fallback"
+    with pytest.raises(KeyError):
+        cfg.require("nonexistent.deep.key")
