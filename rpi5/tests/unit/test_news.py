@@ -39,34 +39,19 @@ _ATOM = """<?xml version="1.0"?>
 </feed>"""
 
 
-def test_parse_titles_rss_skips_channel_and_trims():
-    titles = parse_titles(_RSS, limit=5)
-    assert titles == ["Pierwsza wiadomość", "Druga wiadomość", "Trzecia"]
-
-
-def test_parse_titles_atom():
-    assert parse_titles(_ATOM, limit=5) == ["First entry", "Second entry"]
-
-
-def test_parse_titles_respects_limit():
-    assert parse_titles(_RSS, limit=2) == ["Pierwsza wiadomość", "Druga wiadomość"]
+@pytest.mark.parametrize(("feed", "limit", "titles"), [
+    # the channel's own title is skipped, spaces are trimmed
+    pytest.param(_RSS, 5, ["Pierwsza wiadomość", "Druga wiadomość", "Trzecia"], id="rss"),
+    pytest.param(_ATOM, 5, ["First entry", "Second entry"], id="atom"),
+    pytest.param(_RSS, 2, ["Pierwsza wiadomość", "Druga wiadomość"], id="limit"),
+])
+def test_parse_titles(feed, limit, titles):
+    assert parse_titles(feed, limit=limit) == titles
 
 
 def test_parse_titles_rejects_malformed():
     with pytest.raises(NewsError):
         parse_titles("<not xml", limit=3)
-
-
-def test_headlines_uses_configured_feed_per_language():
-    calls: list[str] = []
-
-    def transport(url: str) -> str:
-        calls.append(url)
-        return _RSS
-    client = NewsClient(transport=transport)
-    titles = client.headlines("pl", limit=2)
-    assert titles == ["Pierwsza wiadomość", "Druga wiadomość"]
-    assert calls  # a feed URL was fetched
 
 
 def test_headlines_falls_through_to_next_feed_on_error():
@@ -79,8 +64,8 @@ def test_headlines_falls_through_to_next_feed_on_error():
         return _RSS
     # Default pl config has several feeds (local+national); first fails → next used.
     client = NewsClient(transport=transport)
-    titles = client.headlines("pl")
-    assert titles and len(seen) >= 2
+    assert client.headlines("pl", limit=2) == ["Pierwsza wiadomość", "Druga wiadomość"]
+    assert len(seen) == 2
 
 
 # -- tiered collection --------------------------------------------------------
@@ -198,34 +183,28 @@ def test_rich_by_tier_degrades_when_every_item_is_stale():
 
 # -- charset sanitisation (2026-09-21: iso-8859-2 / cp1250 / cp1252 / cp852) --
 
-def test_repair_mojibake_iso_8859_2_misread():
-    """Radio Kraków (2026-09-20): valid UTF-8 whose content is ISO-8859-2
-    misread as Latin-1 by the publisher — "wod±" is "wodą"."""
-    assert (_repair_mojibake("Koniec problemów z wod± w Wielkiej Wsi")
-            == "Koniec problemów z wodą w Wielkiej Wsi")
+@pytest.mark.parametrize(("text", "repaired"), [
+    # Radio Kraków (2026-09-20): valid UTF-8 whose content is ISO-8859-2
+    # misread as Latin-1 by the publisher — "wod±" is "wodą".
+    pytest.param("Koniec problemów z wod± w Wielkiej Wsi", "Koniec problemów z wodą w Wielkiej Wsi",
+                 id="iso-8859-2"),
+    pytest.param("Koœció³ œw. Anny zamkniêty", "Kościół św. Anny zamknięty", id="cp1250"),
+    # legitimate text is left alone
+    *(pytest.param(t, t, id=i) for i, t in (
+        ("pound", "Pound hits £1.30 against euro"),
+        ("french", "Citroën prezentuje nowy model"),
+        ("polish", "Zwykły polski tytuł: żółta łódź"))),
+])
+def test_repair_mojibake(text, repaired):
+    assert _repair_mojibake(text) == repaired
 
 
-def test_repair_mojibake_cp1250_misread():
-    assert _repair_mojibake("Koœció³ œw. Anny zamkniêty") == "Kościół św. Anny zamknięty"
-
-
-def test_repair_mojibake_leaves_legitimate_text_alone():
-    for text in ("Pound hits £1.30 against euro",
-                 "Citroën prezentuje nowy model",
-                 "Zwykły polski tytuł: żółta łódź"):
-        assert _repair_mojibake(text) == text
-
-
-def test_decode_feed_picks_the_right_legacy_code_page():
+@pytest.mark.parametrize("enc", ["utf-8", "iso-8859-2", "cp1250", "cp852"])
+def test_decode_feed_picks_the_right_code_page(enc):
     """Raw non-UTF-8 bytes: the decoder must SCORE the candidates — "first
     code page that doesn't throw" would always pick cp1250 for iso/cp852."""
     pangram = "Zażółć gęślą jaźń w Krakowie"
-    for enc in ("iso-8859-2", "cp1250", "cp852"):
-        assert _decode_feed(pangram.encode(enc)) == pangram
-
-
-def test_decode_feed_utf8_passthrough():
-    assert _decode_feed("Świeża wiadomość".encode()) == "Świeża wiadomość"
+    assert _decode_feed(pangram.encode(enc)) == pangram
 
 
 def test_parse_items_repairs_titles_and_summaries():
