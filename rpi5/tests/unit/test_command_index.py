@@ -150,11 +150,14 @@ def test_matcher_extracts_params_like_the_rust_router():
     # only the first sentence
     ("POLECENIE: przypomnij mi jutro o lekarzu. Zapamiętam to dla Ciebie",
      "przypomnij mi jutro o lekarzu"),
-    # quotes and end punctuation come off in any order (task 006)
+    # quotes and end punctuation come off in any order
     ("Polecenie: „puść radio Kraków”.", "puść radio Kraków"),
     ("Polecenie: „puść radio Kraków.”", "puść radio Kraków"),
     ('POLECENIE: "zrób głośniej".', "zrób głośniej"),
     ("POLECENIE: 'zrób głośniej'!", "zrób głośniej"),
+    # a trailing "?" and a leading "…" come off too
+    ("POLECENIE: która godzina?", "która godzina"),
+    ("POLECENIE: … włącz trójkę", "włącz trójkę"),
 ])
 def test_parse_llm_command(answer, command):
     assert parse_llm_command(answer) == command
