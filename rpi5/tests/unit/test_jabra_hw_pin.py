@@ -22,30 +22,20 @@ def orch(tmp_path, monkeypatch):
     return supervisor.Orchestrator(peers=("wake",), runtime_dir_=tmp_path)
 
 
-def _capture(monkeypatch):
-    calls: list[list[str]] = []
-    monkeypatch.setattr(supervisor.subprocess, "run",
-                        lambda cmd, **kw: calls.append(list(cmd)))
-    return calls
-
-
-def test_softvol_profile_repins_hardware_stage(orch, monkeypatch):
-    monkeypatch.setattr(supervisor, "_JABRA_CARD", "USB")
-    monkeypatch.setattr(supervisor, "_JABRA_MIXER", "JessicaVol")
-    calls = _capture(monkeypatch)
-    orch._amixer("50%")
-    assert calls == [
+@pytest.mark.parametrize(("mixer", "calls"), [
+    pytest.param("JessicaVol", [
         ["amixer", "-c", "USB", "set", "PCM", "100%", "unmute"],
         ["amixer", "-c", "USB", "set", "JessicaVol", "50%"],
-    ]
-
-
-def test_appliance_profile_touches_only_pcm(orch, monkeypatch):
+    ], id="softvol-repins-hardware-stage"),
+    pytest.param("PCM", [["amixer", "-c", "USB", "set", "PCM", "50%"]], id="appliance-touches-only-pcm"),
+])
+def test_amixer_calls(orch, monkeypatch, mixer, calls):
     monkeypatch.setattr(supervisor, "_JABRA_CARD", "USB")
-    monkeypatch.setattr(supervisor, "_JABRA_MIXER", "PCM")
-    calls = _capture(monkeypatch)
-    orch._amixer("60%")
-    assert calls == [["amixer", "-c", "USB", "set", "PCM", "60%"]]
+    monkeypatch.setattr(supervisor, "_JABRA_MIXER", mixer)
+    issued: list[list[str]] = []
+    monkeypatch.setattr(supervisor.subprocess, "run", lambda cmd, **kw: issued.append(list(cmd)))
+    orch._amixer("50%")
+    assert issued == calls
 
 
 def test_the_test_run_itself_has_no_mixer_card():

@@ -6,6 +6,8 @@ where SPI is enabled — these tests must stay hardware-free).
 """
 from __future__ import annotations
 
+import pytest
+
 from blazend.domains.systems.adapters.rpi5 import led, led_hw
 from blazend.domains.systems.adapters.rpi5.led_hw import (
     Apa102Led,
@@ -56,11 +58,6 @@ def test_frame_three_leds_repeats_pixel_and_grows_end_frame():
     assert frame[5:8] == b"\x00\xff\x00"  # green → B=0, G=255, R=0
 
 
-def test_frame_order_override_rearranges_channels():
-    # order="rgb" emits R, G, B after the brightness byte (e.g. a clone HAT).
-    assert apa102_frame([(255, 0, 0)], brightness=31, order="rgb")[5:8] == b"\xff\x00\x00"
-
-
 def test_apa102_honours_order_override():
     spi = FakeSpi()
     leds = Apa102Led(spi, count=1, order="grb")
@@ -107,28 +104,31 @@ def test_apa102_close_blanks_and_releases():
     assert spi.writes[-1] == list(apa102_frame([led_hw.RGB[led.OFF]], brightness=8))
 
 
-def test_apa102_swallows_spi_write_errors():
+@pytest.mark.parametrize("driver", [Apa102Led, Ws2812Led])
+def test_spi_write_errors_are_swallowed(driver):
     class BoomSpi(FakeSpi):
         def writebytes(self, data: list[int]) -> None:
             raise OSError("SPI gone")
 
     # Construction paints OFF → would raise; must be swallowed (LED never kills
     # the loop). Setting a colour must also stay silent.
-    leds = Apa102Led(BoomSpi(), count=1)
+    leds = driver(BoomSpi(), count=1)
     leds.set(led.BLUE)
     assert leds.color == led.BLUE
 
 
-def test_open_status_led_disabled_by_env(monkeypatch):
-    monkeypatch.setenv("BLAZEN_LED", "0")
-    assert isinstance(open_status_led(), NullStatusLed)
-
-
-def test_open_status_led_no_device_returns_null(monkeypatch):
+@pytest.mark.parametrize(("env", "kwargs"), [
+    pytest.param("0", {}, id="disabled-by-env"),
+    # A bus/device that cannot exist, so the path check fails fast regardless
+    # of whether the host actually has SPI enabled.
+    pytest.param(None, {"bus": 99, "device": 99}, id="no-device"),
+    pytest.param(None, {"led_type": "none"}, id="type-none"),
+])
+def test_open_status_led_returns_null(monkeypatch, env, kwargs):
     monkeypatch.delenv("BLAZEN_LED", raising=False)
-    # Point at a bus/device that cannot exist so the path check fails fast,
-    # regardless of whether the host actually has SPI enabled.
-    assert isinstance(open_status_led(bus=99, device=99), NullStatusLed)
+    if env is not None:
+        monkeypatch.setenv("BLAZEN_LED", env)
+    assert isinstance(open_status_led(**kwargs), NullStatusLed)
 
 
 # --- WS2812 -------------------------------------------------------------
@@ -155,16 +155,3 @@ def test_ws2812_single_led_collapses_to_dominant():
     assert spi.writes[-1] == list(ws2812_frame([led_hw.RGB[led.MAGENTA]], brightness=40, order="grb"))
 
 
-def test_ws2812_swallows_spi_write_errors():
-    class BoomSpi(FakeSpi):
-        def writebytes(self, data: list[int]) -> None:
-            raise OSError("SPI gone")
-
-    leds = Ws2812Led(BoomSpi(), count=1)
-    leds.set(led.GREEN)
-    assert leds.color == led.GREEN
-
-
-def test_open_status_led_type_none_returns_null(monkeypatch):
-    monkeypatch.delenv("BLAZEN_LED", raising=False)
-    assert isinstance(open_status_led(led_type="none"), NullStatusLed)

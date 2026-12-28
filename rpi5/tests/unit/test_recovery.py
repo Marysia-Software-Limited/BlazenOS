@@ -8,24 +8,19 @@ from blazend.domains.systems.adapters.rpi5.recovery import for_level
 from blazend.events import Envelope, health_status
 
 
-def test_for_level_polish_first_default():
-    # No language given → Polish (system default is Polish-first).
-    assert for_level("degraded").speak.startswith("Coś się zacięło")
-    assert for_level("recovery").color == RED
-    assert for_level("recovery").speak.startswith("Tryb awaryjny")
-    crit = for_level("critical")
-    assert crit.color == RED and crit.recovery_image is True
-    assert crit.speak.startswith("Błąd krytyczny")
+@pytest.mark.parametrize(("level", "color", "image", "pl", "en"), [
+    ("degraded", YELLOW, False, "Coś się zacięło", "i'm stuck"),
+    ("recovery", RED, False, "Tryb awaryjny", "recovery mode"),
+    ("critical", RED, True, "Błąd krytyczny", "critical error"),
+])
+def test_for_level_color_and_bilingual_cue(level, color, image, pl, en):
+    got = for_level(level)  # no language given → Polish (the system default)
+    assert (got.color, got.recovery_image) == (color, image)
+    assert got.speak.startswith(pl)
+    assert en in for_level(level, "en").speak.lower()
 
 
-def test_for_level_english_counterpart():
-    assert "i'm stuck" in for_level("degraded", "en").speak.lower()
-    assert "recovery mode" in for_level("recovery", "en").speak.lower()
-    assert "critical error" in for_level("critical", "en").speak.lower()
-
-
-def test_for_level_colors_and_ok():
-    assert for_level("degraded").color == YELLOW
+def test_for_level_ok_is_silent():
     ok = for_level("ok")
     assert ok.color == GREEN and ok.speak == "" and ok.recovery_image is False
 
