@@ -142,6 +142,24 @@ _COMMANDS = {
         "jessico, naucz sie mojego glosu"],
     ("voice_learn", "en"): ["learn my voice", "Jessica, learn my voice"],
     ("privacy_what_do_you_know", "pl"): ["co o mnie wiesz", "Dżesika, co wiesz o mnie?"],
+    # Telegram reply; email_reply stands earlier in the file, so the sentences
+    # holding its own "odpowiedz"/"reply" keep going to it
+    ("telegram_reply", "pl"): ["odpowiedz na telegramie: będę za godzinę",
+                               "odpisz: będę za godzinę",
+                               "odpisz na telegramie: będę za godzinę",
+                               "odpisz jej, że będę za godzinę",
+                               "odpowiedz mu że nie mogę",
+                               "odpisz im: będę za godzinę"],
+    ("telegram_reply", "en"): ["reply on telegram: I will be there in an hour",
+                               "text back: I will be there in an hour",
+                               "text him back: I will be there in an hour",
+                               "text her back: I will be there in an hour",
+                               "text them back: I will be there in an hour",
+                               "reply to him: I will be there in an hour",
+                               "reply to her: I will be there in an hour",
+                               "reply to them: I will be there in an hour"],
+    ("email_reply", "pl"): ["jess, odpowiedz"],
+    ("email_reply", "en"): ["Jessica, reply"],
 }
 
 
@@ -208,6 +226,24 @@ _NOT_COMMANDS = {
     ("add_reminder", "pl"): ["obudź się"],
     ("voice_learn", "pl"): ["nauczyłem się wczoraj nowego wiersza",
                             "ona uczy się głosek z dzieckiem"],
+    # the noun forms of the reply words are not the command, and neither is
+    # the bare verb: "odpowiedz"/"reply" also open a question or a request
+    ("telegram_reply", "pl"): ["jej odpowiedź była długa",
+                               "odpowiedz: będę za godzinę",
+                               "odpowiedz będę za godzinę",
+                               "odpowiedz, będę za godzinę",
+                               "odpowiedz: może tak",
+                               "odpowiedz mi na pytanie, ile to dwa plus dwa",
+                               "odpowiedz mu", "odpowiedz jej", "odpowiedz im",
+                               "odpowiedz na to", "odpowiedz po angielsku",
+                               "odpowiedz proszę", "odpowiedz czy pada"],
+    ("telegram_reply", "en"): ["there was no reply",
+                               "reply: I will be there in an hour",
+                               "reply I will be there in an hour",
+                               "reply, I will be there in an hour",
+                               "reply tonight",
+                               "reply to my question", "reply in English",
+                               "reply please", "reply me"],
 }
 
 
@@ -252,6 +288,29 @@ def test_english_volume_to_a_number_is_not_louder(
 def test_memory_search_captures_the_query(cmd, query):
     intent, slots = _route(cmd, "pl")
     assert intent == "memory_search" and slots["query"].rstrip(".?!") == query
+
+
+# The separator between the command and the reply text: a colon, a bare space
+# (speech has none), or the comma whisper writes — and the whole rest of the
+# sentence is the text, a leading "że"/"that" staying out of the capture.
+@pytest.mark.parametrize(("q", "lang", "text"), [
+    ("odpowiedz na telegramie: będę za godzinę", "pl", "będę za godzinę"),
+    ("odpisz: będę za godzinę", "pl", "będę za godzinę"),
+    ("odpisz na telegramie: będę za godzinę", "pl", "będę za godzinę"),
+    ("odpisz jej, że będę za godzinę", "pl", "będę za godzinę"),
+    ("odpowiedz mu że nie mogę", "pl", "nie mogę"),
+    ("reply on telegram: I will be there in an hour", "en",
+     "I will be there in an hour"),
+    ("text back: I will be there in an hour", "en",
+     "I will be there in an hour"),
+    ("text him back that I will be there in an hour", "en",
+     "I will be there in an hour"),
+    ("reply to her that I will be there in an hour", "en",
+     "I will be there in an hour"),
+])
+def test_telegram_reply_captures_the_rest_of_the_sentence(q, lang, text):
+    name, params = _route(q, lang)
+    assert (name, params.get("text")) == ("telegram_reply", text)
 
 
 _DAY_AND_PLACE = [

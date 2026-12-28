@@ -18,3 +18,6 @@ version: 1
 enabled: false
 poll_timeout_s: 50        # getUpdates long-poll (CGNAT/GSM-safe; no webhook)
 allowed_chats: []         # Telegram chat IDs allowed to reach this node
+reply:
+  enabled: false          # send dictated replies from <runtime>/telegram-out/
+                          # to the last allow-listed sender (memory only)

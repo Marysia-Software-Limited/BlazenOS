@@ -17,6 +17,13 @@ The sender gets a ✓ confirmation; a chat NOT on the allowlist is ignored
 answered, so the bot does not advertise its owner). The bot token lives in
 ``secrets.env`` (``BLAZEN_TELEGRAM_TOKEN``), never in git.
 
+A dictated reply is SENT from the outgoing spool (``<runtime>/telegram-out/``,
+``reply.enabled``) to the last allow-listed sender; with replies on, the
+sender's display name also lands in ``<runtime>/telegram-last.json`` (name
+only — no chat id, no text), so a later piece can say WHO a reply would go
+to without ever learning a chat id. The outcome of every request lands back
+in the spool as ``<id>.done.json``.
+
 Real Telegram *calls* are MTProto territory (a bot cannot make them) — this
 bridge deliberately starts with messages; ``intercom.yaml``'s peer seam is
 where a future call-capable transport plugs in.
@@ -26,20 +33,33 @@ from __future__ import annotations
 
 import json
 import logging
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
 from collections.abc import Callable
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any
 
 log = logging.getLogger(__name__)
 
 _API = "https://api.telegram.org"
-# Spoken-text cap for an incoming text message (announce channel speaks it).
+# Spoken-text cap for an incoming text message (announce channel speaks it);
+# an outgoing reply is held to the same cap.
 _TEXT_MAX = 500
 # Voice notes longer than this are refused (the room is not a podcast venue).
 _VOICE_MAX_S = 120
+# Suffix of the outcome file the bridge writes next to each spool request.
+_DONE_SUFFIX = ".done.json"
+# A request is renamed to <id>.json.taken before it is sent, so a failure
+# after the send can lose the outcome file but never repeat the message.
+# A claimed file older than this is a dead round's leftover, swept unseen.
+_TAKEN_SUFFIX = ".json.taken"
+_TAKEN_STALE_S = 60.0
+# Suffix of a file being written: .tmp then renamed, so a reader never
+# sees half a file.
+_TMP_SUFFIX = ".tmp"
 
 
 class TelegramError(RuntimeError):
@@ -141,11 +161,53 @@ class Bridge:
 
     def __init__(self, api: TelegramApi, allowed_chats: list[int],
                  on_text: Callable[[str, str], None],
-                 on_voice: Callable[[str, bytes], None]) -> None:
+                 on_voice: Callable[[str, bytes], None],
+                 *, reply_enabled: bool = False,
+                 last_file: Path | None = None) -> None:
         self._api = api
         self._allowed = set(int(c) for c in allowed_chats)
         self._on_text = on_text
         self._on_voice = on_voice
+        self._reply_enabled = reply_enabled
+        # Where the last sender's display name is spilled for whoever must
+        # say WHO a reply would go to (the orchestrator); None keeps it in
+        # memory only. Tests point it at tmp_path.
+        self._last_file = last_file
+        # Chat id + display name of the last allow-listed sender; memory
+        # only, so a restart simply means "nobody to answer" until the
+        # next inbound message.
+        self._last_sender: tuple[int, str] | None = None
+        if last_file is not None:
+            self._forget_last_file()
+
+    def _forget_last_file(self) -> None:
+        """Remove the old last-sender file: after a restart there is
+        nobody to answer, because the last sender lives in memory only.
+        A failing removal never stops the bridge."""
+        if self._last_file is None:
+            return
+        try:
+            self._last_file.unlink(missing_ok=True)
+        except OSError:
+            log.warning("telegram: last-sender removal failed — spool_error")
+
+    def _remember_last(self, sender: str) -> None:
+        """Spill the sender's display name — and nothing else.
+
+        The file holds exactly ``{"name": ...}``: no chat id, no text, so
+        a reader may say WHO a reply would go to without ever learning a
+        chat id. Written as ``.tmp`` then renamed; a failing write never
+        stops the bridge, and the log carries no name and no chat id."""
+        if self._last_file is None:
+            return
+        tmp = self._last_file.with_name(
+            self._last_file.name + _TMP_SUFFIX)
+        try:
+            tmp.write_text(json.dumps({"name": sender}, ensure_ascii=False),
+                           encoding="utf-8")
+            tmp.rename(self._last_file)
+        except OSError:
+            log.warning("telegram: last-sender write failed — spool_error")
 
     def handle(self, update: dict[str, Any]) -> str:
         msg = parse_update(update)
@@ -158,6 +220,9 @@ class Bridge:
             log.warning("telegram: ignoring chat %s (%s) — not allowlisted",
                         msg.chat_id, msg.sender)
             return "rejected"
+        self._last_sender = (msg.chat_id, msg.sender)
+        if self._reply_enabled:
+            self._remember_last(msg.sender)
         if msg.kind == "text":
             self._on_text(msg.sender, msg.text[:_TEXT_MAX])
             self._api.send_message(msg.chat_id, "✓ przeczytane na głos u Jessiki")
@@ -174,6 +239,126 @@ class Bridge:
         self._api.send_message(
             msg.chat_id, "✗ obsługuję tylko tekst i wiadomości głosowe")
         return "unsupported"
+
+    def drain_outbox(self, spool: Path,
+                     now: Callable[[], float] = time.time) -> None:
+        """Send queued reply requests from the outgoing spool, once each.
+
+        Every ``<id>.json`` request (``{"to": "last" | chat_id, "text": ...}``)
+        is first CLAIMED — renamed to ``<id>.json.taken``, a name the
+        ``*.json`` glob does not match — so the send happens at most once:
+        a failure after the send loses only the outcome file, never the
+        message. The request then becomes ``<id>.done.json`` — written as
+        ``.tmp`` then renamed, like the other spools — so the orchestrator
+        can speak the outcome; the claimed file is removed either way. With
+        ``reply.enabled`` false a request is still consumed and answered
+        (``why`` "disabled"), so the spool never piles up. The log line
+        carries the request id and the outcome word only — never the text,
+        never the chat id: those are the person's own words, not operator
+        data.
+
+        A claimed file older than ``_TAKEN_STALE_S`` belongs to a dead
+        round and is swept at the start of the next one, without sending.
+        ``now`` is injectable so tests never wait for real time.
+
+        A failing file operation never ends the bridge: listing the spool,
+        claiming the request, writing the done file or removing it each log
+        the error as the request's id with the word ``spool_error`` and the
+        loop goes on.
+        """
+        try:
+            reqs = sorted(spool.glob("*.json"))
+        except OSError:
+            log.warning("telegram: spool listing failed — spool_error")
+            return
+        self._sweep_stale_taken(spool, now())
+        for req in reqs:
+            if req.name.endswith(_DONE_SUFFIX):
+                continue
+            req_id = req.stem
+            taken = spool / f"{req_id}{_TAKEN_SUFFIX}"
+            try:
+                req.rename(taken)
+            except OSError:
+                log.warning("telegram reply %s: spool_error", req_id)
+                continue
+            try:
+                if not self._reply_enabled:
+                    ok, why = False, "disabled"
+                else:
+                    ok, why = self._drain_request(taken)
+                log.info("telegram reply %s: %s", req_id,
+                         "sent" if ok else why)
+                self._finish_reply(spool, req_id, taken, ok,
+                                   "" if ok else why)
+            except OSError:
+                log.warning("telegram reply %s: spool_error", req_id)
+
+    def _sweep_stale_taken(self, spool: Path, stamp: float) -> None:
+        """Remove claimed files of dead rounds — never send them again."""
+        try:
+            leftovers = sorted(spool.glob(f"*{_TAKEN_SUFFIX}"))
+        except OSError:
+            log.warning("telegram: spool listing failed — spool_error")
+            return
+        for taken in leftovers:
+            try:
+                if stamp - taken.stat().st_mtime > _TAKEN_STALE_S:
+                    taken.unlink()
+            except OSError:
+                log.warning("telegram: stale claim sweep — spool_error")
+
+    def _drain_request(self, taken: Path) -> tuple[bool, str]:
+        """Read one claimed spool request and send it; return (ok, why)."""
+        try:
+            request = json.loads(taken.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            request = None
+        if not isinstance(request, dict):
+            # Unreadable, or valid JSON that is not an object: there is no
+            # "to"/"text" to answer from either way.
+            return False, "unreadable"
+        chat_id, why = self._reply_recipient(request.get("to"))
+        text = str(request.get("text") or "")
+        if chat_id is None:
+            return False, why
+        if not text:
+            return False, "empty"
+        if len(text) > _TEXT_MAX:
+            return False, "too_long"
+        try:
+            self._api.send_message(chat_id, text)
+        except TelegramError:
+            # The exception text may carry a chat id or the message; the
+            # log and the done file get the reason word instead.
+            return False, "send_failed"
+        return True, ""
+
+    def _reply_recipient(self, to: Any) -> tuple[int | None, str]:
+        """Resolve a request's ``to`` to a chat id, or (None, why)."""
+        if to == "last":
+            if self._last_sender is None:
+                return None, "nobody"
+            return self._last_sender[0], ""
+        try:
+            chat_id = int(to)
+        except (TypeError, ValueError):
+            return None, "not_allowed"
+        if chat_id not in self._allowed:
+            return None, "not_allowed"
+        return chat_id, ""
+
+    def _finish_reply(self, spool: Path, req_id: str, taken: Path,
+                      ok: bool, why: str) -> None:
+        done = spool / f"{req_id}{_DONE_SUFFIX}"
+        tmp = spool / f"{done.name}{_TMP_SUFFIX}"
+        payload: dict[str, Any] = {"ok": ok}
+        if not ok:
+            payload["why"] = why
+        tmp.write_text(json.dumps(payload, ensure_ascii=False),
+                       encoding="utf-8")
+        tmp.rename(done)
+        taken.unlink(missing_ok=True)
 
 
 __all__ = ["Bridge", "Incoming", "TelegramApi", "TelegramError", "parse_update"]

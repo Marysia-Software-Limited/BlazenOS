@@ -1,0 +1,33 @@
+id: 27-en-telegram-reply
+language: en
+description: >
+  EN asset of 27-pl-telegram-reply (the runtime is Polish-only; docs/13):
+  the dictated Telegram reply read-back ("Say: confirm, to send it, or:
+  cancel"), the confirm send, the cancel drop, and the silence expiry — a
+  late "confirm" then finds nothing to confirm.
+tags: [telegram, reply, confirmation, en]
+preconditions:
+  telegram.reply.enabled: true
+  languages.enabled: [pl, en]
+turns:
+  - user: "hey Jessica, reply on telegram that I'll be there in fifteen minutes"
+    expect:
+      spoken_contains: "Say: confirm, to send it, or: cancel."
+  - user: "confirm"
+    expect:
+      spoken_contains: "Sent."
+  - user: "hey Jessica, text her back that I'm coming by train"
+    expect:
+      spoken_contains: "Say: confirm"
+  - user: "cancel"
+    expect:
+      spoken_contains: "Cancelled."
+  - user: "hey Jessica, reply on telegram that I'm calling"
+    expect:
+      spoken_contains: "Say: confirm"
+  - inject: "60 s of silence — the pending reply expires (confirm_timeout_s)"
+  - user: "confirm"
+    expect:
+      spoken_contains: "Nothing to confirm."
+postconditions:
+  no_unit_restarts: true

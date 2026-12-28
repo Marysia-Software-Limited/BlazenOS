@@ -2,11 +2,18 @@
 from __future__ import annotations
 
 import json
+import logging
+import os
+from pathlib import Path
 
 from blazend.domains.systems.adapters.rpi5.telegram import (
     Bridge,
     TelegramApi,
     parse_update,
+)
+from blazend.domains.systems.adapters.rpi5.telegram.__main__ import (
+    _drain_spool_loop,
+    _start_drain_thread,
 )
 
 
@@ -81,3 +88,435 @@ def test_overlong_voice_note_is_refused():
     verdict = bridge.handle(_update(voice={"file_id": "F1", "duration": 600}))
     assert verdict == "too_long"
     assert "✗" in http.calls[-1][1]["text"]
+
+
+def _spool(tmp_path, req_id, payload):
+    (tmp_path / f"{req_id}.json").write_text(
+        json.dumps(payload, ensure_ascii=False), encoding="utf-8")
+
+
+def test_outbox_reply_is_sent_to_the_last_sender(tmp_path):
+    http = _FakeHttp()
+    bridge = Bridge(TelegramApi("tok", http), [111],
+                    on_text=lambda s, t: None,
+                    on_voice=lambda s, b: None,
+                    reply_enabled=True)
+    bridge.handle(_update(text="gotowy"))
+    _spool(tmp_path, "r1", {"to": "last", "text": "będę za godzinę"})
+    bridge.drain_outbox(tmp_path)
+    sent = [c for c in http.calls if c[0] == "sendMessage"]
+    assert sent[-1][1] == {"chat_id": 111, "text": "będę za godzinę"}
+    assert json.loads((tmp_path / "r1.done.json").read_text()) == {"ok": True}
+    assert not (tmp_path / "r1.json").exists()
+
+
+def test_outbox_reply_without_a_last_sender_says_nobody(tmp_path):
+    http = _FakeHttp()
+    bridge = Bridge(TelegramApi("tok", http), [111],
+                    on_text=lambda s, t: None,
+                    on_voice=lambda s, b: None,
+                    reply_enabled=True)
+    _spool(tmp_path, "r1", {"to": "last", "text": "kto tu?"})
+    bridge.drain_outbox(tmp_path)
+    assert http.calls == []
+    assert json.loads((tmp_path / "r1.done.json").read_text()) == {
+        "ok": False, "why": "nobody"}
+    assert not (tmp_path / "r1.json").exists()
+
+
+def test_outbox_reply_failed_send_is_recorded(tmp_path, caplog):
+    def http(url: str, data: bytes | None, timeout: float) -> bytes:
+        method = url.rsplit("/", 1)[-1]
+        params = json.loads(data.decode()) if data else {}
+        if method == "sendMessage" and params.get("text") == "hej":
+            return json.dumps({"ok": False,
+                               "description": "bot was blocked"}).encode()
+        return json.dumps({"ok": True, "result": {}}).encode()
+
+    bridge = Bridge(TelegramApi("tok", http), [111],
+                    on_text=lambda s, t: None,
+                    on_voice=lambda s, b: None,
+                    reply_enabled=True)
+    bridge.handle(_update(text="gotowy"))
+    _spool(tmp_path, "r1", {"to": "last", "text": "hej"})
+    caplog.set_level(logging.DEBUG)
+    bridge.drain_outbox(tmp_path)
+    assert json.loads((tmp_path / "r1.done.json").read_text()) == {
+        "ok": False, "why": "send_failed"}
+    assert not (tmp_path / "r1.json").exists()
+    # The reason WORD, not the exception text — the text may carry a chat
+    # id or the message itself, and neither may reach the log.
+    assert "telegram reply r1: send_failed" in caplog.text
+    assert "bot was blocked" not in caplog.text
+
+
+def test_outbox_reply_to_a_chat_not_on_the_allowlist_is_refused(tmp_path):
+    http = _FakeHttp()
+    bridge = Bridge(TelegramApi("tok", http), [111],
+                    on_text=lambda s, t: None,
+                    on_voice=lambda s, b: None,
+                    reply_enabled=True)
+    bridge.handle(_update(text="gotowy"))
+    _spool(tmp_path, "r1", {"to": 999, "text": "kto tu?"})
+    bridge.drain_outbox(tmp_path)
+    assert json.loads((tmp_path / "r1.done.json").read_text()) == {
+        "ok": False, "why": "not_allowed"}
+    assert [c for c in http.calls
+            if c[0] == "sendMessage" and c[1]["chat_id"] == 999] == []
+    assert not (tmp_path / "r1.json").exists()
+
+
+def test_outbox_reply_empty_or_too_long_is_not_sent(tmp_path):
+    http = _FakeHttp()
+    bridge = Bridge(TelegramApi("tok", http), [111],
+                    on_text=lambda s, t: None,
+                    on_voice=lambda s, b: None,
+                    reply_enabled=True)
+    bridge.handle(_update(text="gotowy"))
+    _spool(tmp_path, "r1", {"to": "last", "text": ""})
+    _spool(tmp_path, "r2", {"to": "last", "text": "x" * 501})
+    bridge.drain_outbox(tmp_path)
+    assert json.loads((tmp_path / "r1.done.json").read_text()) == {
+        "ok": False, "why": "empty"}
+    assert json.loads((tmp_path / "r2.done.json").read_text()) == {
+        "ok": False, "why": "too_long"}
+    assert not any(c[0] == "sendMessage" and c[1]["text"] in ("", "x" * 501)
+                   for c in http.calls)
+
+
+def test_outbox_disabled_consumes_and_says_disabled(tmp_path):
+    http = _FakeHttp()
+    bridge = Bridge(TelegramApi("tok", http), [111],
+                    on_text=lambda s, t: None,
+                    on_voice=lambda s, b: None)
+    bridge.handle(_update(text="gotowy"))
+    _spool(tmp_path, "r1", {"to": "last", "text": "hej"})
+    bridge.drain_outbox(tmp_path)
+    assert json.loads((tmp_path / "r1.done.json").read_text()) == {
+        "ok": False, "why": "disabled"}
+    assert not (tmp_path / "r1.json").exists()
+    # The only sendMessage is the ✓ confirmation from handle(): the reply
+    # itself is consumed, answered and dropped, never sent.
+    assert len([c for c in http.calls if c[0] == "sendMessage"]) == 1
+
+
+def test_outbox_reply_log_holds_only_the_id_and_the_outcome(tmp_path, caplog):
+    http = _FakeHttp()
+    bridge = Bridge(TelegramApi("tok", http), [111],
+                    on_text=lambda s, t: None,
+                    on_voice=lambda s, b: None,
+                    reply_enabled=True)
+    bridge.handle(_update(text="gotowy"))
+    _spool(tmp_path, "r1", {"to": "last", "text": "będę za godzinę"})
+    caplog.set_level(logging.DEBUG)
+    bridge.drain_outbox(tmp_path)
+    assert "telegram reply r1: sent" in caplog.text
+    # Never the message text, never the chat id — at any level.
+    assert "będę za godzinę" not in caplog.text
+    assert "111" not in caplog.text
+
+
+def test_outbox_last_sender_is_not_a_stranger(tmp_path):
+    http = _FakeHttp()
+    bridge = Bridge(TelegramApi("tok", http), [111],
+                    on_text=lambda s, t: None,
+                    on_voice=lambda s, b: None,
+                    reply_enabled=True)
+    bridge.handle(_update(text="gotowy"))             # 111: the last sender
+    bridge.handle(_update(chat=999, text="kto tu?"))  # a stranger, rejected
+    _spool(tmp_path, "r1", {"to": "last", "text": "tu"})
+    bridge.drain_outbox(tmp_path)
+    sent = [c for c in http.calls if c[0] == "sendMessage"]
+    # The reply goes to the allow-listed sender, not to the stranger: a
+    # rejected message must not take over "last".
+    assert sent[-1][1] == {"chat_id": 111, "text": "tu"}
+
+
+def test_outbox_reply_unreadable_is_recorded(tmp_path, caplog):
+    http = _FakeHttp()
+    bridge = Bridge(TelegramApi("tok", http), [111],
+                    on_text=lambda s, t: None,
+                    on_voice=lambda s, b: None,
+                    reply_enabled=True)
+    (tmp_path / "r1.json").write_text("{nie json", encoding="utf-8")
+    caplog.set_level(logging.DEBUG)
+    bridge.drain_outbox(tmp_path)
+    assert json.loads((tmp_path / "r1.done.json").read_text()) == {
+        "ok": False, "why": "unreadable"}
+    assert not (tmp_path / "r1.json").exists()
+    assert "telegram reply r1: unreadable" in caplog.text
+
+
+def test_outbox_request_that_is_not_an_object_is_unreadable(tmp_path, caplog):
+    http = _FakeHttp()
+    bridge = Bridge(TelegramApi("tok", http), [111],
+                    on_text=lambda s, t: None,
+                    on_voice=lambda s, b: None,
+                    reply_enabled=True)
+    bridge.handle(_update(text="gotowy"))
+    # Valid JSON, but not an object: no "to"/"text" to read, so the word
+    # "unreadable" — never a crash inside the drain loop.
+    (tmp_path / "r1.json").write_text("[1]", encoding="utf-8")
+    (tmp_path / "r2.json").write_text('"x"', encoding="utf-8")
+    caplog.set_level(logging.DEBUG)
+    bridge.drain_outbox(tmp_path)
+    assert json.loads((tmp_path / "r1.done.json").read_text()) == {
+        "ok": False, "why": "unreadable"}
+    assert json.loads((tmp_path / "r2.done.json").read_text()) == {
+        "ok": False, "why": "unreadable"}
+    assert not (tmp_path / "r1.json").exists()
+    assert not (tmp_path / "r2.json").exists()
+    # Only the ✓ confirmation from handle(): no reply was sent for either.
+    sent = [c for c in http.calls if c[0] == "sendMessage"
+            and "przeczytane" not in c[1]["text"]]
+    assert sent == []
+
+
+def test_outbox_done_write_failure_is_logged_and_the_loop_goes_on(
+        tmp_path, caplog, monkeypatch):
+    http = _FakeHttp()
+    bridge = Bridge(TelegramApi("tok", http), [111],
+                    on_text=lambda s, t: None,
+                    on_voice=lambda s, b: None,
+                    reply_enabled=True)
+    bridge.handle(_update(text="gotowy"))
+    _spool(tmp_path, "r1", {"to": "last", "text": "pierwszy"})
+    _spool(tmp_path, "r2", {"to": "last", "text": "drugi"})
+
+    real_rename = Path.rename
+
+    def flaky_rename(self, target):
+        if self.name == "r1.done.json.tmp":
+            raise OSError("disk full")
+        return real_rename(self, target)
+
+    monkeypatch.setattr(Path, "rename", flaky_rename)
+    caplog.set_level(logging.DEBUG)
+    bridge.drain_outbox(tmp_path)  # must not raise
+    assert "telegram reply r1: spool_error" in caplog.text
+    # The next request is still answered and finished.
+    sent = [c for c in http.calls if c[0] == "sendMessage"
+            and "przeczytane" not in c[1]["text"]]
+    assert [c[1]["text"] for c in sent] == ["pierwszy", "drugi"]
+    assert json.loads((tmp_path / "r2.done.json").read_text()) == {
+        "ok": True}
+
+
+def test_outbox_missing_spool_folder_does_not_raise(tmp_path):
+    http = _FakeHttp()
+    bridge = Bridge(TelegramApi("tok", http), [111],
+                    on_text=lambda s, t: None,
+                    on_voice=lambda s, b: None,
+                    reply_enabled=True)
+    bridge.drain_outbox(tmp_path / "no-such-spool")
+    assert http.calls == []
+
+
+def test_outbox_send_is_not_repeated_when_the_done_write_fails(
+        tmp_path, monkeypatch):
+    http = _FakeHttp()
+    bridge = Bridge(TelegramApi("tok", http), [111],
+                    on_text=lambda s, t: None,
+                    on_voice=lambda s, b: None,
+                    reply_enabled=True)
+    bridge.handle(_update(text="gotowy"))
+    _spool(tmp_path, "r1", {"to": "last", "text": "pierwszy"})
+
+    real_rename = Path.rename
+
+    def flaky_rename(self, target):
+        if self.name == "r1.done.json.tmp":
+            raise OSError("disk full")
+        return real_rename(self, target)
+
+    monkeypatch.setattr(Path, "rename", flaky_rename)
+    for _ in range(3):
+        bridge.drain_outbox(tmp_path)  # must not raise
+    sent = [c for c in http.calls
+            if c[0] == "sendMessage" and c[1]["text"] == "pierwszy"]
+    assert len(sent) == 1
+    # The failure after the send loses only the outcome file; the claimed
+    # request stays out of the way (a stale sweep removes it later).
+    assert not (tmp_path / "r1.json").exists()
+    assert (tmp_path / "r1.json.taken").exists()
+    assert not (tmp_path / "r1.done.json").exists()
+
+
+def test_outbox_claim_failure_sends_nothing(tmp_path, caplog, monkeypatch):
+    http = _FakeHttp()
+    bridge = Bridge(TelegramApi("tok", http), [111],
+                    on_text=lambda s, t: None,
+                    on_voice=lambda s, b: None,
+                    reply_enabled=True)
+    _spool(tmp_path, "r1", {"to": "last", "text": "hej"})
+
+    def broken_rename(self, target):
+        raise OSError("busy")
+
+    monkeypatch.setattr(Path, "rename", broken_rename)
+    caplog.set_level(logging.DEBUG)
+    bridge.drain_outbox(tmp_path)  # must not raise
+    assert http.calls == []
+    assert "telegram reply r1: spool_error" in caplog.text
+
+
+def test_outbox_stale_claimed_file_is_swept_without_sending(tmp_path):
+    http = _FakeHttp()
+    bridge = Bridge(TelegramApi("tok", http), [111],
+                    on_text=lambda s, t: None,
+                    on_voice=lambda s, b: None,
+                    reply_enabled=True)
+    fake_now = 1000.0
+    old = tmp_path / "r1.json.taken"
+    old.write_text("{}", encoding="utf-8")
+    os.utime(old, (fake_now - 120, fake_now - 120))  # a dead round's claim
+    fresh = tmp_path / "r2.json.taken"
+    fresh.write_text("{}", encoding="utf-8")
+    os.utime(fresh, (fake_now - 5, fake_now - 5))
+    bridge.drain_outbox(tmp_path, now=lambda: fake_now)
+    assert not old.exists()
+    assert fresh.exists()  # younger than the stale window: left alone
+    assert http.calls == []  # swept, never sent
+
+
+class _FakeStopEvent:
+    """Scripted ``threading.Event``: wait() pops and returns the next answer."""
+
+    def __init__(self, answers: list[bool]) -> None:
+        self._answers = list(answers)
+        self.waits: list[float] = []
+
+    def wait(self, timeout: float) -> bool:
+        self.waits.append(timeout)
+        return self._answers.pop(0)
+
+
+def _reply_bridge(reply_enabled: bool = True) -> Bridge:
+    return Bridge(TelegramApi("tok", _FakeHttp()), [111],
+                  on_text=lambda s, t: None,
+                  on_voice=lambda s, b: None,
+                  reply_enabled=reply_enabled)
+
+
+def test_drain_loop_drains_every_round_until_the_event_is_set(tmp_path):
+    bridge = _reply_bridge()
+    bridge.handle(_update(text="gotowy"))
+    _spool(tmp_path, "r1", {"to": "last", "text": "będę za godzinę"})
+    drains: list[Path] = []
+    real_drain = bridge.drain_outbox
+    bridge.drain_outbox = (  # type: ignore[method-assign]
+        lambda spool: (drains.append(spool), real_drain(spool))[1])
+    event = _FakeStopEvent([False, False, True])
+    _drain_spool_loop(bridge, tmp_path, event)
+    assert drains == [tmp_path, tmp_path]
+    # Three waits for two rounds: the last one (True) is what ends the loop.
+    assert event.waits == [1.0, 1.0, 1.0]  # no real sleeping in the test
+    # The first round already answered the dictated reply.
+    assert json.loads((tmp_path / "r1.done.json").read_text()) == {"ok": True}
+
+
+def test_drain_loop_survives_a_failing_round(caplog, tmp_path):
+    bridge = _reply_bridge()
+
+    def boom(spool: Path) -> None:
+        raise RuntimeError("nope")
+
+    bridge.drain_outbox = boom  # type: ignore[method-assign]
+    event = _FakeStopEvent([False, True])
+    caplog.set_level(logging.DEBUG)
+    _drain_spool_loop(bridge, tmp_path, event)
+    assert "spool_error" in caplog.text
+    assert len(event.waits) == 2  # the loop went on after the bad round
+
+
+def test_no_drain_thread_when_reply_disabled(tmp_path):
+    assert _start_drain_thread(_reply_bridge(False), tmp_path, False) is None
+
+
+def test_drain_thread_is_started_and_daemon_when_reply_enabled(tmp_path):
+    thread = _start_drain_thread(_reply_bridge(), tmp_path, True)
+    assert thread is not None
+    assert thread.daemon  # a stray drainer must never hold the process open
+    assert thread.is_alive()
+
+
+_LAST_FILE = "telegram-last.json"
+
+
+def _last_file_bridge(tmp_path, reply_enabled=True):
+    return Bridge(TelegramApi("tok", _FakeHttp()), [111],
+                  on_text=lambda s, t: None,
+                  on_voice=lambda s, b: None,
+                  reply_enabled=reply_enabled,
+                  last_file=tmp_path / _LAST_FILE)
+
+
+def test_last_file_holds_only_the_name_after_an_allowlisted_message(tmp_path):
+    last = tmp_path / _LAST_FILE
+    bridge = _last_file_bridge(tmp_path)
+    bridge.handle(_update(text="gotowy"))
+    assert json.loads(last.read_text(encoding="utf-8")) == {"name": "Beret"}
+    # Every allow-listed message refreshes it — name only, never a chat id
+    # or the text: the orchestrator may say WHO, not what.
+    bridge.handle({"update_id": 8,
+                   "message": {"chat": {"id": 111},
+                               "from": {"first_name": "Ola"},
+                               "text": "hej"}})
+    assert json.loads(last.read_text(encoding="utf-8")) == {"name": "Ola"}
+
+
+def test_stranger_message_writes_no_last_file(tmp_path):
+    last = tmp_path / _LAST_FILE
+    bridge = _last_file_bridge(tmp_path)
+    assert bridge.handle(_update(chat=999, text="kto tu?")) == "rejected"
+    assert not last.exists()
+
+
+def test_reply_disabled_writes_no_last_file(tmp_path):
+    last = tmp_path / _LAST_FILE
+    bridge = _last_file_bridge(tmp_path, reply_enabled=False)
+    assert bridge.handle(_update(text="gotowy")) == "spoken"
+    assert not last.exists()
+
+
+def test_failing_last_file_write_does_not_stop_the_bridge(
+        tmp_path, caplog, monkeypatch):
+    spoken: list[tuple[str, str]] = []
+    bridge = Bridge(TelegramApi("tok", _FakeHttp()), [111],
+                    on_text=lambda s, t: spoken.append((s, t)),
+                    on_voice=lambda s, b: None,
+                    reply_enabled=True,
+                    last_file=tmp_path / _LAST_FILE)
+
+    def broken_write(self, data, *args, **kwargs):
+        raise OSError("disk full")
+
+    monkeypatch.setattr(Path, "write_text", broken_write)
+    caplog.set_level(logging.DEBUG)
+    assert bridge.handle(_update(text="gotowy")) == "spoken"
+    assert spoken == [("Beret", "gotowy")]
+    assert "spool_error" in caplog.text
+    assert "Beret" not in caplog.text  # the log holds no name
+    assert "111" not in caplog.text    # nor the chat id
+
+
+def test_failing_last_file_removal_at_start_does_not_stop_the_bridge(
+        tmp_path, caplog, monkeypatch):
+    last = tmp_path / _LAST_FILE
+    last.write_text('{"name": "Kim"}', encoding="utf-8")
+
+    def broken_unlink(self, missing_ok=False):
+        raise OSError("busy")
+
+    monkeypatch.setattr(Path, "unlink", broken_unlink)
+    caplog.set_level(logging.DEBUG)
+    _last_file_bridge(tmp_path)  # must not raise
+    assert "spool_error" in caplog.text
+    assert last.exists()
+
+
+def test_start_removes_an_old_last_file(tmp_path):
+    last = tmp_path / _LAST_FILE
+    last.write_text('{"name": "Kim"}', encoding="utf-8")
+    _last_file_bridge(tmp_path)
+    assert not last.exists()  # after a restart there is nobody to answer
