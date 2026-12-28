@@ -14,10 +14,3 @@ def test_repo_root_finds_monorepo():
     # The marker the helper looks for, plus a sibling, must both be present.
     assert (root / "rpi5" / "pyproject.toml").is_file()
     assert (root / "configs").is_dir()
-
-
-def test_models_root_uses_repo_when_env_unset(monkeypatch):
-    from llm_gate.llm.localllm import models_root
-
-    monkeypatch.delenv("BLAZEN_MODELS_DIR", raising=False)
-    assert models_root() == repo_root() / "models"

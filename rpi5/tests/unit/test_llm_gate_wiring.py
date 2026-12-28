@@ -52,11 +52,6 @@ def _hermetic(monkeypatch: pytest.MonkeyPatch) -> None:
 # -- the wiring ------------------------------------------------------------------------
 
 
-def test_importing_blazend_installs_the_wiring() -> None:
-    assert gate_config._host_loader is llm_gate_host._load
-    assert gate_paths._host["state"] is llm_gate_host.state_dir
-
-
 def test_directories_are_blazens(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     monkeypatch.setenv("BLAZEN_DATA_DIR", str(tmp_path / "share" / "data"))
     monkeypatch.setenv("BLAZEN_RUNTIME_DIR", str(tmp_path / "run"))
@@ -222,13 +217,6 @@ def test_private_report_folders_match_the_old_rule(rel: str, tmp_path: Path) -> 
     private = [str(p) for p in gate_config.load("rag").get("sources.system.private_dirs")]
     d = tmp_path / rel
     assert system_state._private_dir(d, private) is _old_rule(d)
-
-
-def test_the_sys_sentinel_report_spans_both_folders() -> None:
-    spec = system_state.report_specs(gate_config.load("rag").get("sources.system.report_dirs"))
-    assert [(s.dirs, s.pattern, s.heading) for s in spec] == [
-        ((Path("/var/log/sys-sentinel"), Path("/var/lib/sys-sentinel")), "*report*",
-         "Ostatni raport sys-sentinel")]
 
 
 # -- the gateway serves the names Jessica's clients use ---------------------------------

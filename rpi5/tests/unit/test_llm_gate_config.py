@@ -25,6 +25,7 @@ import yaml
 from llm_gate.config import PACKAGE_DEFAULTS
 from llm_gate.config import load as gate_load
 from llm_gate.gateway.server import models_from_config
+from llm_gate.knowledge import system_state
 from llm_gate.knowledge.sources import load_sources
 from llm_gate.llm.localllm import LocalLlm, resolve_model_path
 from llm_gate.routing.model_router import ModelRouter, Task
@@ -171,8 +172,10 @@ def test_the_system_snapshot_keeps_its_units_reports_and_title() -> None:
     system = gate_load("rag").get("sources.system")
     assert system["units"] == ["blazend*", "jessica*"]
     assert system["title"] == "Stan paula"
-    assert {"path": ["/var/log/sys-sentinel", "/var/lib/sys-sentinel"], "pattern": "*report*",
-            "title": "Ostatni raport sys-sentinel"} in system["report_dirs"]
+    specs = system_state.report_specs(system["report_dirs"])
+    assert [(s.dirs, s.pattern, s.heading) for s in specs] == [
+        ((Path("/var/log/sys-sentinel"), Path("/var/lib/sys-sentinel")), "*report*",
+         "Ostatni raport sys-sentinel")]
     assert system["private"] is False and system["collect"] == "system"
 
 
