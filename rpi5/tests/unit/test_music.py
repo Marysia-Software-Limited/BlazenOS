@@ -61,8 +61,10 @@ def music(tmp_path: Path) -> MusicDirectory:
     return MusicDirectory(index_path=str(_index(tmp_path)))
 
 
-def test_album_request_returns_the_complete_rip_in_track_order(music):
-    q = music.resolve_album("ballady morderców")
+# "zagraj album ballady morderców": "album" is filler, not the name.
+@pytest.mark.parametrize("query", ["ballady morderców", "album ballady morderców"])
+def test_album_request_returns_the_complete_rip_in_track_order(music, query):
+    q = music.resolve_album(query)
     assert q is not None and len(q) == 3  # the 3-track rip beats the 2-track one
     # ID3 track numbers order the album, NOT the alphabetical filenames.
     assert [Path(t.path).name for t in q] == [
@@ -92,22 +94,11 @@ def test_explicit_all_request_queues(music):
     # "zagraj całego Kazika" — same catalogue queue via the explicit modifier.
     q = music.resolve_all("całego kazika")
     assert q is not None and len(q) == 3
-    # "zagraj wszystko" → the whole library, shuffled + deduped.
-    lib = music.resolve_all("wszystko")
-    assert lib is not None and len(lib) >= 6
-
-
-def test_something_request_shuffles_the_library(music):
-    # "zagraj coś" keeps playing until "stop" too — a library shuffle,
-    # not one random track.
-    q = music.resolve_all("coś")
-    assert q is not None and len(q) >= 6
-
-
-def test_album_filler_word_is_stripped(music):
-    # "zagraj album ballady morderców" — "album" is filler, not the name.
-    q = music.resolve_album("album ballady morderców")
-    assert q is not None and len(q) == 3
+    # "zagraj wszystko" / "zagraj coś" → the whole library, shuffled + deduped,
+    # until "stop" — not one random track.
+    for query in ("wszystko", "coś"):
+        lib = music.resolve_all(query)
+        assert lib is not None and len(lib) >= 6, query
 
 
 def test_single_track_match_is_not_an_album(music):
@@ -125,13 +116,14 @@ def test_tools_album_payload_is_an_ordered_playlist(music):
     assert r.payload["path"] == r.payload["chapters"][0]
     # Spoken confirmation uses the user's words (tags are mojibake) + PL plural.
     assert "ballady morderców" in r.text and "3 utwory" in r.text
-
-
-def test_tools_artist_payload_is_a_shuffled_playlist(music):
-    r = Tools(music=music).music_play("kazika", "pl")
-    assert r.action == "music_play"
-    assert r.payload["is_playlist"] is True and len(r.payload["chapters"]) == 3
-    assert "losowej" in r.text  # shuffled confirmation, count included
+    # The queue payload ships the index's repaired titles so now-playing /
+    # shuffle announcements never read a mojibake filename aloud. A various-
+    # artists album names the artist per track.
+    assert r.payload["labels"] == [
+        "Kinga Preis — Piesn o radosci",
+        "Maciej Maleńczuk — Stagger Lee",
+        "Kazik Staszewski — Henry Lee",
+    ]
 
 
 def test_tools_title_payload_stays_single_track(music):
@@ -145,6 +137,7 @@ def test_fast_path_reply_envelope_carries_the_queue(music):
     # queue payload, but the supervisor's reply-envelope builder re-created the
     # payload and forwarded only audiobook queues — every album/artist queue
     # silently became a single track ("następny" replayed track 1 forever).
+    # The labels must survive the rebuild too, or every queue speaks filenames.
     from types import SimpleNamespace
 
     from blazend.domains.ai_orchestrator.adapters.rpi5.dispatch import DispatchResult
@@ -169,25 +162,16 @@ def test_fast_path_reply_envelope_carries_the_queue(music):
     assert reply is not None and reply.data["action"] == "music_play"
     payload = reply.data["payload"]
     assert payload["is_playlist"] is True and payload["chapter"] == 0
-    assert len(payload["chapters"]) == 3
+    assert len(payload["labels"]) == len(payload["chapters"]) == 3
+    assert payload["labels"][0] == "Kinga Preis — Piesn o radosci"
 
 
-def test_tools_album_payload_carries_spoken_labels(music):
-    # The queue payload ships the index's repaired titles so now-playing /
-    # shuffle announcements never read a mojibake filename aloud. A various-
-    # artists album names the artist per track.
-    r = Tools(music=music).music_play("ballady morderców", "pl")
-    assert r.payload["labels"] == [
-        "Kinga Preis — Piesn o radosci",
-        "Maciej Maleńczuk — Stagger Lee",
-        "Kazik Staszewski — Henry Lee",
-    ]
-
-
-def test_tools_artist_queue_labels_follow_the_shuffle(music):
+def test_tools_artist_payload_is_a_shuffled_playlist_with_labels(music):
+    r = Tools(music=music).music_play("kazika", "pl")
+    assert r.action == "music_play" and r.payload["is_playlist"] is True
+    assert "losowej" in r.text  # shuffled confirmation, count included
     # The pool spans two artist strings (Kazik / Kazik Staszewski) → prefixed.
     # Whatever the shuffle order, label i must name the file at chapter i.
-    r = Tools(music=music).music_play("kazika", "pl")
     assert len(r.payload["labels"]) == len(r.payload["chapters"]) == 3
     by_file = {
         "01 Wewnetrzne sprawy.mp3": "Kazik — Wewnetrzne sprawy",
@@ -239,35 +223,6 @@ def test_album_nav_forwards_labels():
     env = Orchestrator._album_nav(stub, +1)
     assert env.data["payload"]["labels"] == ["Utwór A", "Utwór B"]
     assert env.data["payload"]["chapter"] == 1
-
-
-def test_fast_path_envelope_forwards_labels(music):
-    # Same seam as test_fast_path_reply_envelope_carries_the_queue — labels
-    # must survive the payload rebuild too, or every queue speaks filenames.
-    from types import SimpleNamespace
-
-    from blazend.domains.ai_orchestrator.adapters.rpi5.dispatch import DispatchResult
-    from blazend.domains.systems.adapters.rpi5.orchestrator.supervisor import Orchestrator
-    from blazend.events import Envelope
-
-    belt = Tools(music=music)
-
-    class _Disp:
-        def dispatch(self, intent: str, params: dict, lang: str) -> DispatchResult:
-            res = belt.music_play(str(params.get("query", "")), lang)
-            return DispatchResult(res.text, lang, "tool",
-                                  data={"tool": "music.play", "ok": res.ok, **res.payload})
-
-    stub = SimpleNamespace(_dispatcher=_Disp(), _radio=SimpleNamespace(playing=False),
-                           _music_enabled=True, _book=None, _last_book=None,
-                           _last_source="", _last_source_name="")
-    env = Envelope(topic="nlu.intent", source="test", data={
-        "intent": "music_play", "params": {"query": "ballady morderców"}, "language": "pl"})
-    reply = Orchestrator._dispatch_intent(stub, env)
-    assert reply is not None
-    payload = reply.data["payload"]
-    assert len(payload["labels"]) == len(payload["chapters"]) == 3
-    assert payload["labels"][0] == "Kinga Preis — Piesn o radosci"
 
 
 def test_indexer_demojibake_repairs_cp1250_tags():

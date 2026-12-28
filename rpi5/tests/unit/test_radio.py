@@ -18,35 +18,21 @@ def _config_root(monkeypatch):
     monkeypatch.setenv("BLAZEN_CONFIG_ROOT", str(REPO / "configs"))
 
 
-def test_loads_catalogue_with_krakow_and_trojka():
-    d = RadioDirectory()
-    assert d.available
-    ids = {s.id for s in d.stations}
-    assert {"trojka", "radio-krakow"} <= ids
-
-
 def test_default_station_is_trojka():
     d = RadioDirectory()
     assert d.default_station() is not None and d.default_station().id == "trojka"
 
 
-def test_resolve_is_accent_insensitive():
-    d = RadioDirectory()
-    assert d.resolve("włącz trójkę").id == "trojka"
-    assert d.resolve("puść trojka").id == "trojka"
-
-
-def test_resolve_radio_krakow():
-    assert RadioDirectory().resolve("puść Radio Kraków").id == "radio-krakow"
-
-
-def test_longest_alias_wins_off_radio_krakow():
-    # "off radio kraków" must beat the shorter "radio kraków".
-    assert RadioDirectory().resolve("włącz off radio kraków").id == "off-radio-krakow"
-
-
-def test_bare_radio_resolves_to_none():
-    assert RadioDirectory().resolve("włącz radio") is None
+@pytest.mark.parametrize(("said", "station"), [
+    ("włącz trójkę", "trojka"),
+    ("puść trojka", "trojka"),  # accent-insensitive
+    ("puść Radio Kraków", "radio-krakow"),
+    ("włącz off radio kraków", "off-radio-krakow"),  # beats the shorter "radio kraków"
+    ("włącz radio", None),
+])
+def test_resolve(said, station):
+    found = RadioDirectory().resolve(said)
+    assert (found.id if found else None) == station
 
 
 def test_every_station_has_a_url():
