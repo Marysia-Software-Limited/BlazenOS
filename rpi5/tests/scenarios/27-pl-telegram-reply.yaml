@@ -1,0 +1,33 @@
+id: 27-pl-telegram-reply
+language: pl
+description: >
+  Dyktowana odpowiedź na Telegrama (2026-12-28): pierwsze zdanie tylko
+  czyta tekst na głos i pyta o zgodę ("Powiedz: potwierdzam, żeby
+  wysłać, albo: anuluj"); „potwierdzam" wysyła, „anuluj" odrzuca, a 60 s
+  ciszy porzuca odpowiedź — późniejsze „potwierdzam" nie ma już czego
+  potwierdzać. EN parity: 27-en-telegram-reply.
+tags: [telegram, reply, confirmation, pl]
+preconditions:
+  telegram.reply.enabled: true
+turns:
+  - user: "dżesika, odpowiedz na telegramie, że będę za piętnaście minut"
+    expect:
+      spoken_contains: "Powiedz: potwierdzam, żeby wysłać, albo: anuluj."
+  - user: "potwierdzam"
+    expect:
+      spoken_contains: "Wysłane."
+  - user: "dżesika, odpisz jej, że wracam pociągiem"
+    expect:
+      spoken_contains: "Powiedz: potwierdzam"
+  - user: "anuluj"
+    expect:
+      spoken_contains: "Anulowane."
+  - user: "dżesika, odpowiedz na telegramie, że dzwonię"
+    expect:
+      spoken_contains: "Powiedz: potwierdzam"
+  - inject: "60 s ciszy — potwierdzenie wygasa (confirm_timeout_s)"
+  - user: "potwierdzam"
+    expect:
+      spoken_contains: "Nie ma nic do potwierdzenia."
+postconditions:
+  no_unit_restarts: true

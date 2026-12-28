@@ -376,3 +376,41 @@ BotFather token into `secrets.env` (`BLAZEN_TELEGRAM_TOKEN`), the chat id
 from the "ignoring chat" log line into `telegram.yaml allowed_chats`, then
 `enabled: true`. An empty allowlist admits nobody — there is deliberately no
 "allow everyone" switch.
+
+### Dictated replies (2026-12-28)
+
+With `telegram.yaml reply.enabled: true` the bridge also sends replies back
+out. The voice path is deliberately two-step — nothing leaves the house on
+the first sentence:
+
+- Trigger forms, all explicit (a bare „odpowiedz …" / "reply …" is not a
+  trigger — the intent stands after `email_reply`): PL „odpisz/powiedz
+  mu/jej/im [,] że …", „odpowiedz na telegramie [,] że …", „odpisz [na
+  telegramie] [,] że …"; EN "text him/her/them back that …", "reply to
+  him/her/them that …", "reply on telegram …", "text back that …".
+- Nothing is sent yet. Jessica reads the reply back with the recipient's
+  name — "Do <name>: <text>. Powiedz: potwierdzam, żeby wysłać, albo:
+  anuluj." (EN: "To <name>: <text>. Say: confirm, to send it, or:
+  cancel.") — and holds it as the pending change.
+- Only „potwierdzam" (apply_change) sends it; „anuluj" (cancel_change)
+  drops it, and so does `confirm_timeout_s` of silence (voice-policy.yaml,
+  default 60 s) — a later „potwierdzam" then finds nothing to confirm. A
+  plain „tak" does NOT confirm a dictated reply (the echo-confirmation
+  yes-list is a different path; widening it is a later task).
+- The send goes through the spool: a request file `{"to": "last", "text":
+  …}` lands in `<runtime>/telegram-out/` and is CLAIMED (renamed
+  `<id>.json.taken`) BEFORE the bridge sends it, so a message goes at most
+  once — a failure after the claim can lose the outcome report but can
+  never repeat the message. The outcome comes back as `<id>.done.json`.
+- Outcome words and what she says: `sent` → "Wysłane." / "Sent.";
+  `nobody` → "Nie ma nikogo, komu odpowiedzieć." / "There is nobody to
+  answer."; `disabled` → "Odpowiedzi na Telegramie są wyłączone." /
+  "Telegram replies are switched off."; `empty` → "Co mam wysłać?" /
+  "What should I send?"; `too_long` → "To za długie. Powiedz krócej." /
+  "That is too long. Say it shorter."; `not_allowed`, `unreadable`,
+  `send_failed` → "Nie udało się wysłać." / "It did not send."; `unknown`
+  (the 5 s wait for the outcome ran out) → "Nie wiem, czy wyszło." / "I do
+  not know whether it went."
+- The reply path logs the request id and the outcome word only — never the
+  text, the sender's name or a chat id. (The inbound allow-list line keeps
+  its chat id, as above.)
