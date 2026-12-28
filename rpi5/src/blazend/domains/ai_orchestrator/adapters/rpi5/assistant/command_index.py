@@ -296,7 +296,8 @@ def parse_llm_command(answer: str) -> str | None:
     # First sentence only: a trailing "Zapamiętam to dla Ciebie" leaked into
     # a reminder's text parameter (A/B 2026-12-21).
     cmd = re.split(r"(?<=[.!?…])\s+", m.group(1).strip(), maxsplit=1)[0]
-    return cmd.strip("„”\"'").rstrip(" .!…").strip() or None
+    # Quotes and end punctuation come off together, in any order (task 006).
+    return cmd.strip("„”\\\"' .!?…") or None
 
 
 class CommandRag:
