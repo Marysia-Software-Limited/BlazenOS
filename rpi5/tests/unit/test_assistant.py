@@ -89,6 +89,10 @@ def test_detect_lang():
     ("to jest alarm", "pl"),
     ("a co z alarmem", "pl"),
     ("timer na piec minut", "pl"),
+    ("zagraj call me maybe", "pl"),
+    ("graj set fire to the rain", "pl"),
+    ("zagraj in the end", "pl"),
+    ("play call me maybe", "en"),
 ])
 def test_detect_lang_sentences(said, lang):
     assert detect_lang(said) == lang
