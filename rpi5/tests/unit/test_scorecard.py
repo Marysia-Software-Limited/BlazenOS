@@ -227,11 +227,6 @@ def test_wakes_are_counted_once_the_events_have_them():
 # -- the verdict ------------------------------------------------------------------
 
 
-def test_no_change_and_no_previous_card_are_the_same():
-    assert compare(_card(), _card()).verdict == "same"
-    assert compare(None, _card()).verdict == "same"
-
-
 def test_one_lost_example_is_worse_even_when_another_is_gained():
     old = _card({"a": [True, ""], "b": [False, ""]})
     v = compare(old, _card({"a": [False, ""], "b": [True, ""]}))
@@ -246,54 +241,69 @@ def test_one_lost_example_is_worse_even_when_another_is_gained():
     )
 
 
-def test_a_new_hard_example_is_not_a_drop():
-    assert (
-        compare(_card({"a": [True, ""]}), _card({"a": [True, ""], "new": [False, ""]})).verdict
-        == "same"
-    )
-
-
-def test_the_nights_own_before_and_after_count():
-    assert compare(None, _card({"a": [False, ""]}, before=1.0)).verdict == "worse"
-    assert compare(None, _card(tonight=["a"])).verdict == "worse"
+_RAG = {"mrr": 0.8, "hit5": 0.9, "questions": 60}
 
 
 @pytest.mark.parametrize(
     ("old", "new", "verdict"),
     [
-        ((0.9, 49), (0.2, 500), "same"),  # too few events on one side
-        ((0.9, 60), (0.8, 60), "same"),  # too small a move
-        ((0.9, 60), (0.7, 60), "worse"),
-        ((0.7, 60), (0.9, 60), "better"),
+        pytest.param(_card(), _card(), "same", id="no change"),
+        pytest.param(None, _card(), "same", id="no previous card"),
+        pytest.param(
+            _card({"a": [True, ""]}),
+            _card({"a": [True, ""], "new": [False, ""]}),
+            "same",
+            id="a new hard example is not a drop",
+        ),
+        # the night's own before and after
+        pytest.param(None, _card({"a": [False, ""]}, before=1.0), "worse", id="accuracy tonight"),
+        pytest.param(None, _card(tonight=["a"]), "worse", id="regressed tonight"),
+        # rates decide only on enough events
+        pytest.param(
+            _card(rates={"understood": (0.9, 49)}),
+            _card(rates={"understood": (0.2, 500)}),
+            "same",
+            id="too few events on one side",
+        ),
+        pytest.param(
+            _card(rates={"understood": (0.9, 60)}),
+            _card(rates={"understood": (0.8, 60)}),
+            "same",
+            id="too small a move",
+        ),
+        pytest.param(
+            _card(rates={"understood": (0.9, 60)}),
+            _card(rates={"understood": (0.7, 60)}),
+            "worse",
+            id="rate down",
+        ),
+        pytest.param(
+            _card(rates={"understood": (0.7, 60)}),
+            _card(rates={"understood": (0.9, 60)}),
+            "better",
+            id="rate up",
+        ),
+        pytest.param(
+            _card(rates={"negative": (0.1, 60)}),
+            _card(rates={"negative": (0.4, 60)}),
+            "worse",
+            id="lower is better for reactions",
+        ),
+        pytest.param(_card(rag=_RAG), _card(rag={**_RAG, "mrr": 0.5}), "worse", id="rag down"),
+        pytest.param(
+            _card(rag={**_RAG, "questions": 12}),
+            _card(rag={**_RAG, "mrr": 0.5}),
+            "same",
+            id="too few rag questions",
+        ),
+        pytest.param(_card(), _card(tests={"fast_passed": False}), "worse", id="tests failed"),
+        pytest.param(_card(), _card(tests={"fast_passed": None}), "same", id="tests not run"),
     ],
 )
-def test_rates_decide_only_on_enough_events(old, new, verdict):
-    assert (
-        compare(_card(rates={"understood": old}), _card(rates={"understood": new})).verdict
-        == verdict
-    )
-
-
-def test_lower_is_better_for_reactions_and_the_rag_counts_its_questions():
-    assert (
-        compare(_card(rates={"negative": (0.1, 60)}), _card(rates={"negative": (0.4, 60)})).verdict
-        == "worse"
-    )
-    a, b = {"mrr": 0.8, "hit5": 0.9, "questions": 60}, {"mrr": 0.5, "hit5": 0.9, "questions": 60}
-    assert compare(_card(rag=a), _card(rag=b)).verdict == "worse"
-    assert compare(_card(rag={**a, "questions": 12}), _card(rag=b)).verdict == "same"
-
-
-def test_a_failed_test_tier_is_worse_and_an_empty_field_is_not():
-    assert compare(_card(), _card(tests={"fast_passed": False})).verdict == "worse"
-    assert compare(_card(), _card(tests={"fast_passed": None})).verdict == "same"
-
-
-def test_compare_leaves_its_cards_alone():
-    a, b = _card(), _card({"a": [False, ""]})
-    was = json.dumps([a, b])
-    compare(a, b)
-    assert json.dumps([a, b]) == was
+def test_the_verdict_and_the_cards_stay_as_they_were(old, new, verdict):
+    was = json.dumps([old, new])
+    assert compare(old, new).verdict == verdict
+    assert json.dumps([old, new]) == was
 
 
 # -- the nightly step ---------------------------------------------------------------
