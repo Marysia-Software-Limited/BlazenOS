@@ -143,45 +143,35 @@ def test_matcher_extracts_params_like_the_rust_router():
 
 @pytest.mark.parametrize(("answer", "command"), [
     ("POLECENIE: włącz trójkę", "włącz trójkę"),
-    ("Polecenie: „puść radio Kraków”.", "puść radio Kraków”."),
+    ("POLECENIE: zrób głośniej.", "zrób głośniej"),
     ("Jasne, chętnie porozmawiam.", None),
     ("", None),
-    ("POLECENIE: co teraz gra<|im_id|>", "co teraz gra"),
+    ("POLECENIE: co teraz gra<|im_id|>", "co teraz gra"),   # leaked template token
+    # only the first sentence
+    ("POLECENIE: przypomnij mi jutro o lekarzu. Zapamiętam to dla Ciebie",
+     "przypomnij mi jutro o lekarzu"),
 ])
 def test_parse_llm_command(answer, command):
-    got = parse_llm_command(answer)
-    if command is None:
-        assert got is None
-    else:
-        assert got is not None and got.startswith(command[:10])
-        assert "<|" not in got
+    assert parse_llm_command(answer) == command
 
 
-def test_parse_strips_template_tokens_and_trailing_punctuation():
-    assert parse_llm_command("POLECENIE: co teraz gra<|im_id|>") == "co teraz gra"
-    assert parse_llm_command("POLECENIE: zrób głośniej.") == "zrób głośniej"
+def test_parse_llm_command_reads_a_quoted_sentence():
+    got = parse_llm_command("Polecenie: „puść radio Kraków”.")
+    assert got is not None and got.startswith("puść radio Kraków")
 
 
-def test_system_prompt_forbids_guessing_live_data_and_copying_examples():
-    p = llm_system_prompt("PERSONA", (Hit("rain_forecast", 0.9, "czy będzie padać"),),
-                          {"rain_forecast": ["czy będzie padać"]})
-    assert "nigdy ich nie zgaduj" in p and "Nigdy nie przepisuj" in p
-    assert "sztuczną inteligencją" in llm_system_prompt("PERSONA", (), {})
-
-
-def test_system_prompt_lists_candidates_and_forbids_self_introduction():
-    p = llm_system_prompt("PERSONA", (Hit("radio_play", 0.9, "włącz trójkę"),),
-                          {"radio_play": ["włącz trójkę", "puść radio"]})
-    assert "„włącz trójkę”" in p and "POLECENIE:" in p
-    assert "Nie przedstawiaj się" in p
-    assert "POLECENIE:" not in llm_system_prompt("PERSONA", (), {})
-
-
-def test_system_prompt_never_offers_deletion_in_chat_and_names_a_real_command():
+def test_system_prompt_rules_and_candidates():
+    offered = llm_system_prompt("PERSONA", (Hit("radio_play", 0.9, "włącz trójkę"),),
+                                {"radio_play": ["włącz trójkę", "puść radio"]})
+    assert "„włącz trójkę”" in offered and "POLECENIE:" in offered
+    assert "Nie przedstawiaj się" in offered
+    # live data is never guessed, the examples never copied
+    assert "nigdy ich nie zgaduj" in offered and "Nigdy nie przepisuj" in offered
+    chat = llm_system_prompt("PERSONA", (), {})
+    assert "POLECENIE:" not in chat and "sztuczną inteligencją" in chat
     # Bocian A/B 2026-12-21: "usuń wszystkie notatki" → "Jesteś pewien?" — a
     # "tak" deletes nothing. The prompt says so and points at the exact trigger.
-    p = llm_system_prompt("PERSONA", (), {})
-    assert "nie pytaj, czy na pewno" in p
+    assert "nie pytaj, czy na pewno" in chat
     hit = IntentMatcher(INTENTS).match("usuń ostatnią notatkę", "pl")
     assert hit is not None and hit[0] == "memory_delete_last"
 
@@ -245,19 +235,22 @@ def test_unmatched_llm_sentence_falls_back_to_nearest_offered_command(
     assert r.data["params"] == {}
 
 
-def test_claimed_but_unrun_action_is_not_reported_as_done(tmp_path, monkeypatch):
-    a, _ = _assistant(tmp_path, monkeypatch,
-                      "Oczywiście! Zapisałam przypomnienie o lekarzu na jutro.")
-    r = a._hybrid("przypomnij mi jutro o dziesiątej o lekarzu", "pl")
-    assert r.action == "not_understood"
-
-
-def test_llm_command_outside_the_offered_candidates_is_refused(tmp_path, monkeypatch):
-    # The reminder→note case: the model names a real, allowed command that
-    # was not among the candidates for this utterance.
-    a, _ = _assistant(tmp_path, monkeypatch, "POLECENIE: zatrzymaj radio")
-    r = a._hybrid("przypomnij mi jutro o dziesiątej o lekarzu", "pl")
-    assert not (r.action == "intent" and r.data["intent"] == "radio_stop")
+@pytest.mark.parametrize(("said", "answer"), [
+    # an action the model says it did or will do, but nothing ran
+    ("przypomnij mi jutro o dziesiątej o lekarzu",
+     "Oczywiście! Zapisałam przypomnienie o lekarzu na jutro."),
+    ("usuń wszystkie moje notatki", "Gotowe, usunęłam wszystkie notatki."),
+    ("usuń wszystkie moje notatki",
+     "Dobrze, przejdę do notatnika i wyczyszczę wszystkie notatki."),
+    # a command that was not offered: a loose nearest match never runs
+    ("zrestartuj system", "POLECENIE: zrestartuj system"),
+    # The reminder→note case: a real, allowed command, but not among the
+    # candidates for this utterance.
+    ("przypomnij mi jutro o dziesiątej o lekarzu", "POLECENIE: zatrzymaj radio"),
+], ids=["claimed-reminder", "claimed-deletion", "promised-deletion", "loose-match", "not-offered"])
+def test_an_answer_that_ran_nothing_is_not_reported_as_done(tmp_path, monkeypatch, said, answer):
+    a, _ = _assistant(tmp_path, monkeypatch, answer)
+    assert a._hybrid(said, "pl").action == "not_understood"
 
 
 def test_delete_request_never_resolves_to_a_command_by_meaning(tmp_path, monkeypatch):
@@ -269,23 +262,6 @@ def test_delete_request_never_resolves_to_a_command_by_meaning(tmp_path, monkeyp
     assert "POLECENIE:" not in llm.systems[-1]   # and none was offered
 
 
-def test_claimed_deletion_is_not_reported_as_done(tmp_path, monkeypatch):
-    a, _ = _assistant(tmp_path, monkeypatch, "Gotowe, usunęłam wszystkie notatki.")
-    assert a._hybrid("usuń wszystkie moje notatki", "pl").action == "not_understood"
-
-
-def test_loose_nearest_match_never_runs_a_command(tmp_path, monkeypatch):
-    a, _ = _assistant(tmp_path, monkeypatch, "POLECENIE: zrestartuj system")
-    r = a._hybrid("zrestartuj system", "pl")
-    assert r.action == "not_understood"
-
-
-def test_promised_action_is_not_reported_as_done(tmp_path, monkeypatch):
-    a, _ = _assistant(tmp_path, monkeypatch,
-                      "Dobrze, przejdę do notatnika i wyczyszczę wszystkie notatki.")
-    assert a._hybrid("usuń wszystkie moje notatki", "pl").action == "not_understood"
-
-
 def test_negated_action_is_a_refusal_not_a_claim(tmp_path, monkeypatch):
     # Bocian 2026-12-21: "Nie usunę wszystkich notatek — …" was dropped as a
     # false claim, so the user heard "nie rozumiem" instead of the explanation.
@@ -294,12 +270,6 @@ def test_negated_action_is_a_refusal_not_a_claim(tmp_path, monkeypatch):
     r = a._hybrid("usuń wszystkie moje notatki", "pl")
     assert r.action != "not_understood" and r.text == refusal
     assert claims_unrun_action("Nie usunę tego, ale zapisałam notatkę.")
-
-
-def test_command_line_keeps_only_its_first_sentence():
-    assert parse_llm_command(
-        "POLECENIE: przypomnij mi jutro o lekarzu. Zapamiętam to dla Ciebie"
-    ) == "przypomnij mi jutro o lekarzu"
 
 
 def test_fallback_never_invents_parameters(tmp_path, monkeypatch):
