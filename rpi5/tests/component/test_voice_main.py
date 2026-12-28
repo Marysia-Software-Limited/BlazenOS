@@ -41,7 +41,12 @@ class _RecPopenRun:
         return _Done()
 
 
-def test_piper_sink_speak_synths_then_plays(monkeypatch):
+@pytest.mark.parametrize(("lang", "voice"), [
+    ("pl", "/v/pl.onnx"),
+    ("en", "/v/en.onnx"),
+    ("de", "/v/pl.onnx"),  # unknown → pl voice
+])
+def test_piper_sink_speak_synths_with_the_language_voice_then_plays(monkeypatch, lang, voice):
     rec = _RecPopenRun()
     monkeypatch.setattr(runner_mod.subprocess, "run", rec)
     monkeypatch.setattr(runner_mod.tempfile, "mktemp", lambda suffix="": "/tmp/x.wav")
@@ -50,19 +55,10 @@ def test_piper_sink_speak_synths_then_plays(monkeypatch):
         voices={"pl": "/v/pl.onnx", "en": "/v/en.onnx"},
         out_device="plughw:0,0",
     )
-    sink.speak("Cześć", "pl")
-    # First call synthesises with the pl voice, second plays via aplay.
-    assert rec.calls[0][0] == "/bin/piper" and "/v/pl.onnx" in rec.calls[0]
+    sink.speak("Cześć", lang)
+    # First call synthesises with the voice, second plays via aplay.
+    assert rec.calls[0][0] == "/bin/piper" and voice in rec.calls[0]
     assert rec.calls[1][0] == "aplay" and rec.calls[1][-1] == "/tmp/x.wav"
-
-
-def test_piper_sink_falls_back_to_pl_voice_for_unknown_lang(monkeypatch):
-    rec = _RecPopenRun()
-    monkeypatch.setattr(runner_mod.subprocess, "run", rec)
-    monkeypatch.setattr(runner_mod.tempfile, "mktemp", lambda suffix="": "/tmp/x.wav")
-    sink = PiperSink(piper="/bin/piper", voices={"pl": "/v/pl.onnx"}, out_device="d")
-    sink.speak("hi", "de")  # de unknown → pl voice
-    assert "/v/pl.onnx" in rec.calls[0]
 
 
 def test_piper_sink_acknowledge_synthesises_once_then_replays(monkeypatch):
@@ -90,14 +86,14 @@ class _FakeProc:
         return None if self._alive else 0
 
 
-def test_stream_player_play_spawns_then_stop_signals_group(monkeypatch):
+def test_stream_player_plays_one_source_at_a_time(monkeypatch):
     spawned: list[list[str]] = []
     killed: list[int] = []
-    proc = _FakeProc(pid=999)
+    procs = [_FakeProc(pid=1), _FakeProc(pid=2)]
 
     def _fake_popen(args, **kwargs):
         spawned.append(list(args))
-        return proc
+        return procs.pop(0)
 
     monkeypatch.setattr(runner_mod.subprocess, "Popen", _fake_popen)
     monkeypatch.setattr(runner_mod.os, "getpgid", lambda pid: pid)
@@ -108,28 +104,15 @@ def test_stream_player_play_spawns_then_stop_signals_group(monkeypatch):
     assert player.now_playing == "Trójka"
     assert spawned[0][0] == "blazend-player"
     assert "http://stream/trojka" in spawned[0]
+    assert killed == []
+
+    player.play("url2", "Two")  # stops the first source
+    assert killed == [1]
+    assert player.now_playing == "Two"
 
     player.stop()
     assert player.now_playing is None
-    assert killed == [999]   # SIGTERM to the player's process group
-
-
-def test_stream_player_play_replaces_current_source(monkeypatch):
-    killed: list[int] = []
-    procs = [_FakeProc(pid=1), _FakeProc(pid=2)]
-
-    def _fake_popen(args, **kwargs):
-        return procs.pop(0)
-
-    monkeypatch.setattr(runner_mod.subprocess, "Popen", _fake_popen)
-    monkeypatch.setattr(runner_mod.os, "getpgid", lambda pid: pid)
-    monkeypatch.setattr(runner_mod.os, "killpg", lambda pgid, sig: killed.append(pgid))
-
-    player = StreamPlayer(device="hw:0")
-    player.play("url1", "One")
-    player.play("url2", "Two")  # stops url1 first
-    assert killed == [1]
-    assert player.now_playing == "Two"
+    assert killed == [1, 2]   # SIGTERM to the player's process group
 
 
 def test_stream_player_play_failure_is_swallowed(monkeypatch):

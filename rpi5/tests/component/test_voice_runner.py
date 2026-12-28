@@ -133,23 +133,6 @@ async def _wait_until(predicate, *, timeout: float = 2.0) -> None:
 
 
 @pytest.mark.asyncio
-async def test_handle_pcm_routes_command_and_speaks(tmp_path):
-    ring = _ring_with_speech(tmp_path)
-    sink = FakeSink()
-    runner = VoiceRunner(
-        brain=_engine(tmp_path),
-        transcriber=FakeTranscriber("zapamiętaj że kod do bramy to 4729"),
-        capturer=RingSliceCapturer(ring),
-        sink=sink,
-        capture_s=0.01,
-    )
-    reply = await runner.handle_pcm(np.zeros(1_600, dtype=np.int16))
-    assert reply is not None and reply.action == "note"
-    assert "4729" in sink.said()
-    ring.close()
-
-
-@pytest.mark.asyncio
 async def test_silence_is_ignored(tmp_path):
     sink = FakeSink()
     ring = _ring_with_speech(tmp_path)
@@ -167,30 +150,8 @@ async def test_silence_is_ignored(tmp_path):
 
 @pytest.mark.asyncio
 async def test_wake_acknowledges_captures_and_replies(tmp_path):
-    ring = _ring_with_speech(tmp_path)
-    sink = FakeSink()
-    runner = VoiceRunner(
-        brain=_engine(tmp_path),
-        transcriber=FakeTranscriber("zapamiętaj że spotkanie jest o piątej"),
-        capturer=RingSliceCapturer(ring),
-        sink=sink,
-        capture_s=0.01,
-    )
-    stop = asyncio.Event()
-    wake = FakeWake([Envelope(topic="wake.detected", source="blazend-wake", data={"score": 0.8})])
-    task = asyncio.create_task(runner.run(wake, stop=stop))
-    try:
-        await _wait_until(lambda: bool(sink.spoken))
-    finally:
-        stop.set()
-        await asyncio.wait_for(task, timeout=2.0)
-    assert sink.acks == 1                       # acknowledged the wake first
-    assert "spotkanie" in sink.said()           # then captured + answered
-    ring.close()
-
-
-@pytest.mark.asyncio
-async def test_status_led_tracks_wake_capture_process_cycle(tmp_path):
+    """One wake turn: ack → capture → answer, the LED following each step. An
+    envelope on another topic is dropped without acking or capturing."""
     ring = _ring_with_speech(tmp_path)
     sink = FakeSink()
     status = RecordingLed()
@@ -203,13 +164,18 @@ async def test_status_led_tracks_wake_capture_process_cycle(tmp_path):
         status_led=status,
     )
     stop = asyncio.Event()
-    wake = FakeWake([Envelope(topic="wake.detected", source="blazend-wake", data={"score": 0.8})])
+    wake = FakeWake([
+        Envelope(topic="heartbeat", source="x", data={}),
+        Envelope(topic="wake.detected", source="blazend-wake", data={"score": 0.8}),
+    ])
     task = asyncio.create_task(runner.run(wake, stop=stop))
     try:
         await _wait_until(lambda: bool(sink.spoken))
     finally:
         stop.set()
         await asyncio.wait_for(task, timeout=2.0)
+    assert sink.acks == 1                       # the wake only, not the heartbeat
+    assert "spotkanie" in sink.said()           # then captured + answered
     # listening → capturing → processing → listening …, asleep on shutdown.
     assert status.seq[0] == led.GREEN
     assert led.BLUE in status.seq and led.MAGENTA in status.seq
@@ -511,34 +477,6 @@ async def test_streamed_path_survives_tts_failure_midstream(tmp_path):
     # Both sentences attempted; the second succeeded despite the first crashing.
     assert calls == ["Pierwsze.", "Drugie."]
     assert sink.spoken == [("pl", "Drugie.")]
-    ring.close()
-
-
-@pytest.mark.asyncio
-async def test_wake_loop_ignores_non_wake_envelopes(tmp_path):
-    """An envelope on a different topic is dropped without acking/capturing."""
-    ring = _ring_with_speech(tmp_path)
-    sink = FakeSink()
-    runner = VoiceRunner(
-        brain=_engine(tmp_path),
-        transcriber=FakeTranscriber("zapamiętaj że kod to 1"),
-        capturer=RingSliceCapturer(ring),
-        sink=sink,
-        capture_s=0.01,
-    )
-    stop = asyncio.Event()
-    wake = FakeWake([
-        Envelope(topic="heartbeat", source="x", data={}),
-        Envelope(topic="wake.detected", source="blazend-wake", data={"score": 0.9}),
-    ])
-    task = asyncio.create_task(runner.run(wake, stop=stop))
-    try:
-        await _wait_until(lambda: bool(sink.spoken))
-    finally:
-        stop.set()
-        await asyncio.wait_for(task, timeout=2.0)
-    # Exactly one ack — the heartbeat envelope did not trigger a capture.
-    assert sink.acks == 1
     ring.close()
 
 
