@@ -24,6 +24,7 @@ from pathlib import Path
 from typing import Any
 
 _LAST_FILE = "telegram-last.json"
+_CONTACTS_FILE = "telegram-contacts.json"
 _OUT_DIR = "telegram-out"
 _JSON_SUFFIX = ".json"
 _TMP_SUFFIX = ".tmp"
@@ -68,6 +69,70 @@ def last_name(runtime: Path) -> str | None:
     return cleaned or None
 
 
+def _clean_name(name: object) -> str:
+    """The name cut to ``NAME_MAX`` with control characters removed."""
+    return "".join(ch for ch in str(name) if ch.isprintable())[:NAME_MAX]
+
+
+def _read_contacts(runtime: Path) -> list[dict[str, Any]]:
+    """The well-formed contacts of telegram-contacts.json, in file order.
+
+    ``[]`` when the file is missing, unreadable, not an object, or its
+    ``contacts`` is not a list. An entry counts when it is a dict whose
+    name is a non-empty str; aliases that are not a list of str count
+    as ``[]`` — one bad field never hides the rest of the contact.
+    """
+    raw = _read_json(runtime / _CONTACTS_FILE)
+    if not isinstance(raw, dict):
+        return []
+    entries = raw.get("contacts")
+    if not isinstance(entries, list):
+        return []
+    contacts: list[dict[str, Any]] = []
+    for entry in entries:
+        if not isinstance(entry, dict):
+            continue
+        name = entry.get("name")
+        if not isinstance(name, str) or not name:
+            continue
+        aliases = entry.get("aliases")
+        if not isinstance(aliases, list) or not all(
+                isinstance(a, str) for a in aliases):
+            aliases = []
+        contacts.append({"name": name, "aliases": aliases})
+    return contacts
+
+
+def contact_names(runtime: Path) -> list[str]:
+    """The names of the known contacts, in file order.
+
+    Each name is cleaned like ``last_name`` does: printable characters
+    only, cut to ``NAME_MAX``.
+    """
+    return [_clean_name(contact["name"]) for contact in _read_contacts(runtime)]
+
+
+def contact_for(runtime: Path, who: str) -> str | None:
+    """The contact NAME for a spoken ``who``, or None when it is not one.
+
+    ``who`` is stripped, its trailing end punctuation removed and
+    casefolded, then compared with every contact's name and aliases
+    (stripped, casefolded) — no stemmer, no fuzzy match, no prefix
+    match. Exactly ONE contact matches: its name. No contact, or MORE
+    THAN ONE (two contacts may share an alias or a name): None. An
+    empty ``who`` is None.
+    """
+    key = who.strip().rstrip(_END_CHARS).strip().casefold()
+    if not key:
+        return None
+    matched: list[str] = []
+    for contact in _read_contacts(runtime):
+        forms = [contact["name"], *contact["aliases"]]
+        if any(key == form.strip().casefold() for form in forms):
+            matched.append(contact["name"])
+    return matched[0] if len(matched) == 1 else None
+
+
 _FILLERS = ("że ", "that ")
 
 # "odpisz mu" / "reply to him" with nothing after captures the pronoun as
@@ -98,15 +163,16 @@ def clean_text(text: str) -> str:
     return cleaned
 
 
-def send_request(runtime: Path, text: str) -> str:
+def send_request(runtime: Path, text: str, to: str = "last") -> str:
     """Stage one reply request and return its id, or "" when unstaged.
 
     Writes ``<runtime>/telegram-out/<id>.json`` holding
-    ``{"to": "last", "text": text}``, as ``.tmp`` then renamed, creating
-    the folder if needed. The id is made from the time and random
-    characters ONLY — never from the text or the name — because it is
-    logged. A failing file operation returns "" (nothing staged) rather
-    than raising.
+    ``{"to": to, "text": text}``, as ``.tmp`` then renamed, creating
+    the folder if needed. ``to`` is the recipient ("last" by default,
+    or a contact name). The id is made from the time and random
+    characters ONLY — never from the text, the name or the recipient —
+    because it is logged. A failing file operation returns "" (nothing
+    staged) rather than raising.
     """
     req_id = f"{time.time_ns()}-{secrets.token_hex(4)}"
     out = runtime / _OUT_DIR
@@ -114,7 +180,7 @@ def send_request(runtime: Path, text: str) -> str:
     try:
         out.mkdir(parents=True, exist_ok=True)
         tmp = out / f"{name}{_TMP_SUFFIX}"
-        tmp.write_text(json.dumps({"to": "last", "text": text},
+        tmp.write_text(json.dumps({"to": to, "text": text},
                                   ensure_ascii=False), encoding="utf-8")
         tmp.rename(out / name)
     except OSError:
@@ -183,5 +249,6 @@ def sweep(runtime: Path, max_age_s: float = 300.0,
             continue
 
 
-__all__ = ["NAME_MAX", "TEXT_MAX", "clean_text", "last_name", "send_request",
-           "sweep", "wait_outcome"]
+__all__ = ["NAME_MAX", "TEXT_MAX", "clean_text", "contact_for",
+           "contact_names", "last_name", "send_request", "sweep",
+           "wait_outcome"]

@@ -19,6 +19,8 @@ from blazend.domains.ai_orchestrator.adapters.rpi5.assistant.telegram_reply impo
     NAME_MAX,
     TEXT_MAX,
     clean_text,
+    contact_for,
+    contact_names,
     last_name,
     send_request,
     sweep,
@@ -449,3 +451,112 @@ def test_ask_phrase_carries_name_and_text():
     for lang in ("pl", "en"):
         assert "{name}" in entry[lang]
         assert "{text}" in entry[lang]
+
+
+# ----- the contacts file ------------------------------------------------------
+
+_CONTACTS = {"contacts": [
+    {"name": "Anna", "aliases": ["Ani", "Anię"]},
+    {"name": "Olek", "aliases": ["Olka", "Olkowi"]},
+]}
+
+
+def _write_contacts(tmp_path: Path, payload: object) -> None:
+    (tmp_path / "telegram-contacts.json").write_text(
+        json.dumps(payload, ensure_ascii=False), encoding="utf-8")
+
+
+# ----- contact_for -------------------------------------------------------------
+
+
+@pytest.mark.parametrize("who", ["Anna", "anna", "ANNA.", " Ani ", "Anię!"])
+def test_contact_for_finds_a_contact_by_name_or_alias(tmp_path, who):
+    _write_contacts(tmp_path, _CONTACTS)
+    assert contact_for(tmp_path, who) == "Anna"
+
+
+def test_contact_for_finds_olek_by_alias(tmp_path):
+    _write_contacts(tmp_path, _CONTACTS)
+    assert contact_for(tmp_path, "Olka") == "Olek"
+
+
+@pytest.mark.parametrize("who", ["Zenon", "", "An", "Annaa"])
+def test_contact_for_unknown_who_is_none(tmp_path, who):
+    # no stemmer, no fuzzy match, no prefix match: a near-miss is nobody.
+    _write_contacts(tmp_path, _CONTACTS)
+    assert contact_for(tmp_path, who) is None
+
+
+def test_contact_for_missing_file_is_none(tmp_path):
+    assert contact_for(tmp_path, "Anna") is None
+
+
+def test_contact_for_file_that_is_not_an_object_is_none(tmp_path):
+    _write_contacts(tmp_path, ["Anna", "Olek"])
+    assert contact_for(tmp_path, "Anna") is None
+
+
+def test_contact_for_contacts_that_is_not_a_list_is_none(tmp_path):
+    _write_contacts(tmp_path, {"contacts": "Anna"})
+    assert contact_for(tmp_path, "Anna") is None
+
+
+def test_contact_for_a_shared_alias_is_ambiguous(tmp_path):
+    _write_contacts(tmp_path, {"contacts": [
+        {"name": "Anna", "aliases": ["Ani"]},
+        {"name": "Anita", "aliases": ["Ani"]},
+    ]})
+    # two contacts match "Ani": no reply may guess between them.
+    assert contact_for(tmp_path, "Ani") is None
+    assert contact_for(tmp_path, "Anna") == "Anna"
+
+
+def test_contact_for_two_contacts_with_the_same_name_is_ambiguous(tmp_path):
+    _write_contacts(tmp_path, {"contacts": [
+        {"name": "Anna", "aliases": []},
+        {"name": "anna", "aliases": []},
+    ]})
+    assert contact_for(tmp_path, "Anna") is None
+
+
+# ----- contact_names -----------------------------------------------------------
+
+
+def test_contact_names_are_in_file_order(tmp_path):
+    _write_contacts(tmp_path, _CONTACTS)
+    assert contact_names(tmp_path) == ["Anna", "Olek"]
+
+
+def test_contact_names_skips_a_malformed_entry(tmp_path):
+    _write_contacts(tmp_path, {"contacts": [
+        "Anna",
+        {"name": "Olek", "aliases": "Olka"},
+        {"aliases": ["x"]},
+        {"name": ""},
+        {"name": 7},
+    ]})
+    assert contact_names(tmp_path) == ["Olek"]
+
+
+def test_contact_names_missing_file_is_empty(tmp_path):
+    assert contact_names(tmp_path) == []
+
+
+# ----- send_request to a named contact -----------------------------------------
+
+
+def test_send_request_to_a_contact(tmp_path):
+    req_id = send_request(tmp_path, "hi", to="Anna")
+    assert req_id
+    payload = json.loads((tmp_path / "telegram-out" / f"{req_id}.json")
+                         .read_text(encoding="utf-8"))
+    assert payload == {"to": "Anna", "text": "hi"}
+    # the id is logged: it holds nothing of the recipient's name.
+    assert "Anna" not in req_id
+
+
+def test_send_request_without_to_keeps_the_last_default(tmp_path):
+    req_id = send_request(tmp_path, "hi")
+    payload = json.loads((tmp_path / "telegram-out" / f"{req_id}.json")
+                         .read_text(encoding="utf-8"))
+    assert payload == {"to": "last", "text": "hi"}
