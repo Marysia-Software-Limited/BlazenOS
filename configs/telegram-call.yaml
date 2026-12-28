@@ -12,9 +12,12 @@
 version: 1
 enabled: false
 max_call_s: 300
+# The spoken caller name is the contact's name from that account's contacts,
+# else the Telegram profile name, else "nieznany numer" — never a number or an id.
 accounts: []
 #  - name: plus44
 #    label: "konto czterdzieści cztery"
 #    session_dir: /home/beret/.local/share/blazen/tgcall/plus44
 #    allowed_callers: []
+#    contacts: []            # {name: Ania, user: 123456789} — the household's own name for a caller; separate from the bot bridge's contacts
 #    speak_messages: true

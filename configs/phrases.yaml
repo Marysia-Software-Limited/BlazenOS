@@ -68,6 +68,9 @@ cues:
   call_rejected:
     pl: "{label} odrzucił połączenie."
     en: "{label} rejected the call."
+  call_unknown_caller:
+    pl: "nieznany numer"
+    en: "an unknown caller"
   call_no_answer:
     pl: "{label} nie odbiera."
     en: "{label} is not answering."
