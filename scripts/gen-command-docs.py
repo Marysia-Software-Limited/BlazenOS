@@ -174,6 +174,13 @@ DESC: dict[str, str] = {
     "weather_query": ("Mówi pogodę: teraz albo na „jutro” / „pojutrze” / dzień tygodnia („w sobotę”: "
                       "najbliższa sobota; szansa opadów, niebo, najniższa i najwyższa temperatura), dla podanej miejscowości lub domyślnej. Gdy prognozy na ten dzień nie ma, mówi to."),
     "voice_learn": "Uczy się głosu właściciela (5 próbek + imię). Zasila profil głosu (voice-ID) i model wake.",
+    "telegram_reply": ("Odpowiada na ostatnią wiadomość z Telegrama: treść "
+                       "(parametr `text`) jest czytana głosowo i wysyłana "
+                       "dopiero po potwierdzeniu „tak”. Formy jednoznaczne "
+                       "(„odpisz …”, „odpowiedz na telegramie …”, „reply on "
+                       "telegram …”, „text back …”) pasują zawsze; gołe "
+                       "„odpowiedz …” nie pasuje, gdy stoi po nim „mi / na / "
+                       "po / proszę / czy”."),
 }
 
 

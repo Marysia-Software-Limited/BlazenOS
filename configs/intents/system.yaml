@@ -407,12 +407,24 @@ intents:
   # sentences (with the wake name) keep going to the email dictation. The
   # separator class takes a colon, a bare space (speech has none) and the
   # comma whisper writes.
+  # A command that sends words out of the house gets the narrowest trigger:
+  # the explicit forms always match and capture what follows them; the bare
+  # verb stops at the everyday words that are not a reply yet (mi/mu/jej/im/
+  # na/po/proszę/czy; to/in/please/me). The Rust regex crate has no
+  # look-ahead, so the guard enumerates the first word per initial letter: a
+  # word outside the set matches whole, a word inside it matches only when it
+  # continues with a letter (miłość, tonight, possibly).
   - name: telegram_reply
+    params: "text — treść odpowiedzi do wysłania"
     triggers:
       pl:
-        - "\\bodpowiedz[\\s,:]+(?P<text>.+)"
+        - "\\bodpowiedz na telegramie[\\s,:]+(?P<text>.+)"
+        - "\\bodpisz(?: na telegramie)?[\\s,:]+(?P<text>.+)"
+        - "\\bodpowiedz[\\s,:]+(?P<text>(?:[^\\w\\s]|[^\\Wmjicnp]|m(?:$|[^iu]|[iu]\\w)|j(?:$|[^e]|e(?:$|[^j]|j\\w))|i(?:$|[^m]|m\\w)|n(?:$|[^a]|a\\w)|p(?:$|[^or]|o\\w|pr[^o]|pro[^s]|pros[^z]|prosz[^ęe]|prosz[ęe]\\w)|c(?:$|[^z]|z[^y]|zy\\w)).*)"
       en:
-        - "\\breply[\\s,:]+(?P<text>.+)"
+        - "\\breply on telegram[\\s,:]+(?P<text>.+)"
+        - "\\btext back[\\s,:]+(?P<text>.+)"
+        - "\\breply[\\s,:]+(?P<text>(?:[^\\w\\s]|[^\\Wtipm]|t(?:$|[^o]|o\\w)|i(?:$|[^n]|n\\w)|m(?:$|[^e]|e\\w)|p(?:$|[^l]|l[^e]|le[^a]|lea[^s]|leas(?:$|[^e])|please\\w)).*)"
     action: tool_call
     tool: telegram.send_reply
 

@@ -144,9 +144,16 @@ _COMMANDS = {
     ("privacy_what_do_you_know", "pl"): ["co o mnie wiesz", "Dżesika, co wiesz o mnie?"],
     # Telegram reply; email_reply stands earlier in the file, so the sentences
     # holding its own "odpowiedz"/"reply" keep going to it
-    ("telegram_reply", "pl"): ["odpowiedz: będę za godzinę", "odpowiedz będę za godzinę"],
+    ("telegram_reply", "pl"): ["odpowiedz: będę za godzinę", "odpowiedz będę za godzinę",
+                               "odpowiedz na telegramie: będę za godzinę",
+                               "odpisz: będę za godzinę",
+                               "odpisz na telegramie: będę za godzinę",
+                               "odpowiedz: może tak"],   # starts like "mi", is not it
     ("telegram_reply", "en"): ["reply: I will be there in an hour",
-                               "reply I will be there in an hour"],
+                               "reply I will be there in an hour",
+                               "reply on telegram: I will be there in an hour",
+                               "text back: I will be there in an hour",
+                               "reply tonight"],          # starts like "to", is not it
     ("email_reply", "pl"): ["jess, odpowiedz"],
     ("email_reply", "en"): ["Jessica, reply"],
 }
@@ -216,8 +223,16 @@ _NOT_COMMANDS = {
     ("voice_learn", "pl"): ["nauczyłem się wczoraj nowego wiersza",
                             "ona uczy się głosek z dzieckiem"],
     # the noun forms of the reply words are not the command
-    ("telegram_reply", "pl"): ["jej odpowiedź była długa"],
-    ("telegram_reply", "en"): ["there was no reply"],
+    ("telegram_reply", "pl"): ["jej odpowiedź była długa",
+                               # the bare verb stops at the everyday words that
+                               # are not a reply yet
+                               "odpowiedz mi na pytanie, ile to dwa plus dwa",
+                               "odpowiedz mu", "odpowiedz jej", "odpowiedz im",
+                               "odpowiedz na to", "odpowiedz po angielsku",
+                               "odpowiedz proszę", "odpowiedz czy pada"],
+    ("telegram_reply", "en"): ["there was no reply",
+                               "reply to my question", "reply in English",
+                               "reply please", "reply me"],
 }
 
 
@@ -271,9 +286,16 @@ def test_memory_search_captures_the_query(cmd, query):
     ("odpowiedz: będę za godzinę", "pl", "będę za godzinę"),
     ("odpowiedz będę za godzinę", "pl", "będę za godzinę"),
     ("odpowiedz, będę za godzinę", "pl", "będę za godzinę"),
+    ("odpowiedz na telegramie: będę za godzinę", "pl", "będę za godzinę"),
+    ("odpisz: będę za godzinę", "pl", "będę za godzinę"),
+    ("odpisz na telegramie: będę za godzinę", "pl", "będę za godzinę"),
     ("reply: I will be there in an hour", "en", "I will be there in an hour"),
     ("reply I will be there in an hour", "en", "I will be there in an hour"),
     ("reply, I will be there in an hour", "en", "I will be there in an hour"),
+    ("reply on telegram: I will be there in an hour", "en",
+     "I will be there in an hour"),
+    ("text back: I will be there in an hour", "en",
+     "I will be there in an hour"),
 ])
 def test_telegram_reply_captures_the_rest_of_the_sentence(q, lang, text):
     name, params = _route(q, lang)
