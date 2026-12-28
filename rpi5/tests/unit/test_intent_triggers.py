@@ -1,172 +1,236 @@
-"""Regression guard for over-broad intent triggers (2026-07-10).
+"""Regression guard for the intent triggers of ``configs/intents/system.yaml``.
 
-A false wake let ambient room speech reach the NLU, and bare-keyword track-nav
-triggers (`\\b(poprzedni\\w*|…)\\b.*`) matched a keyword buried in an unrelated
-sentence — so "…z poprzedniej rodziny…" fired `music_prev` and started music.
-The triggers are now anchored to the whole utterance; assert the ambient sentences
-no longer match while real commands still do.
+2026-07-10: a false wake let ambient room speech reach the NLU, and bare-keyword
+track-nav triggers (`\\b(poprzedni\\w*|…)\\b.*`) matched a keyword buried in an
+unrelated sentence — so "…z poprzedniej rodziny…" fired `music_prev` and started
+music. Every sentence below is its own case: real commands must reach their
+intent, ambient speech must not match.
 """
 from __future__ import annotations
 
-import re
+from functools import cache
 from pathlib import Path
 
 import pytest
 import yaml
 
+from blazend.domains.ai_orchestrator.adapters.rpi5.assistant.command_index import IntentMatcher
+
 REPO = Path(__file__).resolve().parents[3]
 INTENTS = REPO / "configs" / "intents" / "system.yaml"
 
 
-def _triggers(name: str, lang: str = "pl") -> list[re.Pattern[str]]:
-    data = yaml.safe_load(INTENTS.read_text(encoding="utf-8"))
-    for intent in data["intents"]:
-        if intent.get("name") == name:
-            return [re.compile(p, re.IGNORECASE) for p in intent["triggers"][lang]]
-    raise AssertionError(f"intent {name!r} not found")
+@cache
+def _matcher(lang: str) -> IntentMatcher:
+    """The router over the triggers of ONE language: a sentence the other
+    language's patterns would catch does not count."""
+    intents = yaml.safe_load(INTENTS.read_text(encoding="utf-8"))["intents"]
+    return IntentMatcher([{"name": i["name"], "triggers": {lang: i["triggers"][lang]}}
+                          for i in intents])
 
 
-def _matches(name: str, text: str, lang: str = "pl") -> bool:
-    return any(p.search(text) for p in _triggers(name, lang))
+def _route(text: str, lang: str, only: str | None = None) -> tuple[str, dict[str, str]]:
+    """The intent and the non-empty slots of the first match in file order
+    (first match wins, like the Rust router); ``only`` asks a single intent."""
+    if only is not None:
+        assert any(name == only for name, _ in _matcher(lang)._intents), only
+    hit = _matcher(lang).match(text, lang, only={only} if only else None)
+    return (hit[0], {k: v for k, v in hit[1].items() if v}) if hit else ("", {})
 
 
-# -- the actual false positive that started music from room chatter -----------
-def test_ambient_sentence_does_not_fire_music_prev():
-    assert not _matches("music_prev", "A wtedy z poprzedniej rodziny też są zaproszeni?")
+def _cases(table: dict[tuple[str, str], list[str]]) -> list[tuple[str, str, str]]:
+    return [(intent, lang, q) for (intent, lang), qs in table.items() for q in qs]
 
 
-def test_ambient_sentences_do_not_fire_music_next():
-    for s in ("Następnym razem zrobię to inaczej, obiecuję.",
-              "No i tak dalej, dalej nie wiem co powiedzieć.",
-              "To był kolejny nudny dzień w pracy."):
-        assert not _matches("music_next", s), s
+# -- sentences that must reach their intent ------------------------------------
+_COMMANDS = {
+    # track nav: whisper's trailing punctuation broke the ^…$ anchors, "?" after the
+    # wake word broke the [\s,]+ prefix (2026-07-27)
+    ("music_prev", "pl"): [
+        "poprzedni", "poprzedni utwór", "cofnij", "wstecz", "Jessica, poprzedni",
+        "dżesiko poprzedni utwór", "Jessica, poprzedni.", "Jessica? Poprzedni.", "poprzedni."],
+    ("music_next", "pl"): [
+        "następny", "następny utwór", "dalej", "pomiń", "coś innego", "zagraj coś innego",
+        "kolejny kawałek", "Jessica, następny", "dżesika następny utwór",
+        "Jessica, następny.",   # the live transcript that fell through to LLM chat
+        "Jessica? Następny.", "Jessica, następny!", "następny."],
+    ("music_prev", "en"): ["previous", "go back"],
+    ("music_next", "en"): ["next", "skip"],
+    ("music_shuffle", "pl"): ["Jessica, tasuj.", "Jessica, przetasuj!", "przetasuj",
+                              "pomieszaj utwory", "Jessica? Tasuj."],
+    ("music_shuffle", "en"): ["shuffle", "shuffle the queue"],
+    ("music_now_playing", "pl"): ["co teraz gra?", "Jessica, co gra?", "co to za piosenka",
+                                  "jaki to utwór", "co leci teraz"],
+    ("music_now_playing", "en"): ["what's playing", "what song is this"],
+    # radio stop: whisper drops the "s" of "stop" over a loud radio (2026-07-21)
+    ("radio_stop", "pl"): [
+        "Jessica, stop.",       # clean hearing — worked all along
+        "Jessica, top!",        # the live mis-hearings that fell through to chat
+        "Jessica. Top.",
+        "Wszystkie. Top."],
+    ("radio_stop", "en"): ["top", "stop the music"],
+    # rain_forecast owns rain questions; weather_query keeps general weather
+    ("rain_forecast", "pl"): [
+        "czy będzie padać", "czy będzie padać?", "kiedy będzie padać", "będzie deszcz",
+        "opady dzisiaj", "czy wziąć parasol", "czy potrzebuję parasola",
+        "czy będzie dzisiaj padać", "czy dzisiaj będzie padać", "czy będzie dziś padało",
+        "czy teraz pada", "prognoza opadów na jutro",
+        "czy będzie jutro deszcz", "czy jutro będzie padać w Gdańsku",
+        "jaka pogoda jutro, czy będzie padać"],
+    ("rain_forecast", "en"): ["will it rain", "is it going to rain", "when will it rain",
+                              "do I need an umbrella", "is it raining",
+                              "do I need an umbrella tomorrow"],
+    ("weather_query", "pl"): [
+        "jaka jest pogoda", "jaka pogoda w Krakowie", "jaka temperatura",
+        # without the word and without a place these went unanswered (night review
+        # 2026-12-26); the default location answers them
+        "jaka dziś aura", "ile stopni", "jak jest na dworze", "co tam na zewnątrz",
+        "czy jest zimno",
+        # a forecast without the word "pogoda"
+        "jaka prognoza na jutro", "prognoza na pojutrze", "jaka jest prognoza"],
+    ("weather_query", "en"): ["how many degrees", "what's it like outside", "is it cold outside"],
+    # "jakie wieści?" fell through to LLM chat (2026-07-13)
+    ("news_brief", "pl"): [
+        "Jessica? Jakie wieści?",            # the exact live transcript that missed
+        "jakie są wieści", "co w wiadomościach", "co słychać", "co na świecie", "aktualności"],
+    ("news_brief", "en"): ["what's the news", "any headlines", "what's happening"],
+    # stands before news_brief: the generic "wiadomości…" must not swallow these
+    ("sport_brief", "pl"): ["jak sport", "Jak tam sport?", "wiadomości sportowe",
+                            "sportowe wieści", "co w sporcie"],
+    ("sport_brief", "en"): ["sports news", "how's sport", "how is the sport"],
+    # voice memos (2026-07-29); bare "nagraj" opens the memo dialog (2026-08-04)
+    ("voice_memo_record", "pl"): [
+        "Jessica, nagraj notatkę.", "nagraj notatkę głosową", "zapisz notatkę",
+        "Jessica, nagraj.", "nagraj", "Jessica? Nagraj!", "dżesika nagraj"],
+    ("voice_memo_record", "en"): ["record a voice note", "leave a message"],
+    # content given inline is a TEXT note, not a dictation session
+    ("remember_note", "pl"): ["zapisz notatkę o zakupach",
+                              "zapamiętaj, że kod do bramy to cztery"],
+    ("voice_memo_play", "pl"): [
+        "odtwórz notatki", "Jessica, odtwórz moje nagrania.", "puść notatki głosowe",
+        # whisper-small near-misses observed live 2026-08-10 (node-local ASR):
+        "Jessica, otwórz notatki.", "Jessica, odtwórz nadatki."],
+    ("voice_memo_play", "en"): ["play my voice notes"],
+    ("voice_memo_play_last", "pl"): ["odtwórz nagranie", "Jessica, odtwórz to nagranie."],
+    ("memory_search", "en"): ["what did i save about the gate code"],
+    ("library_search", "pl"): ["znajdź coś spokojnego"],   # bare: not a memory search
+    # memory management (2026-08-04)
+    ("memory_count", "pl"): ["ile mam notatek", "Jessica, ile mam nagrań?", "ile mam wspomnień"],
+    ("memory_count", "en"): ["how many notes do i have"],
+    ("memory_delete_last", "pl"): ["usuń ostatnią notatkę", "Jessica, usuń ostatnie nagranie.",
+                                   "skasuj notatkę"],
+    ("memory_delete_last", "en"): ["delete the last recording"],
+    ("list_commands", "pl"): ["jakie komendy", "Jakie są komendy?", "jakie znasz polecenia",
+                              "lista komend", "wymień komendy"],
+    ("list_commands", "en"): ["what commands", "list commands", "what commands do you know"],
+    # alarms (user request 2026-08-21): set / wake-me / list / cancel
+    ("add_reminder", "pl"): ["obudź mnie o 7:00", "Obudź mnie jutro o 6:30",
+                             "przypomnij mi o 15:00 o spotkaniu", "ustaw budzik na 8:00"],
+    ("add_reminder", "en"): ["wake me up at 7am"],
+    ("list_reminders", "pl"): ["jakie alarmy", "jakie mam alarmy", "jakie budziki",
+                               "jakie mam przypomnienia"],
+    ("reminder_delete", "pl"): [
+        "skasuj alarm", "skasuj alarm o 7:00", "usuń budzik", "odwołaj przypomnienie o 15:00",
+        "wyłącz alarm", "anuluj budzik"],
+    ("reminder_delete", "en"): ["cancel the alarm", "delete reminder at 3pm"],
+    # the wake-name prefix is OPTIONAL and matches the form ASR actually writes
+    # ("Dżesika"/"Jessica") — a mandatory "(jess|jessico)" prefix made "naucz się
+    # mojego głosu" dead in practice (2026-08-27)
+    ("voice_learn", "pl"): [
+        "naucz się mojego głosu", "Dżesika, naucz się mojego głosu.",
+        "dżesika naucz się mojego głosu", "Jessica, naucz się mojego głosu",
+        "jessico, naucz sie mojego glosu"],
+    ("voice_learn", "en"): ["learn my voice", "Jessica, learn my voice"],
+    ("privacy_what_do_you_know", "pl"): ["co o mnie wiesz", "Dżesika, co wiesz o mnie?"],
+}
 
 
-# -- real commands must still work --------------------------------------------
-@pytest.mark.parametrize("cmd", ["poprzedni", "poprzedni utwór", "cofnij", "wstecz",
-                                 "Jessica, poprzedni", "dżesiko poprzedni utwór"])
-def test_real_prev_commands_match(cmd):
-    assert _matches("music_prev", cmd)
+@pytest.mark.parametrize(("intent", "lang", "q"), _cases(_COMMANDS))
+def test_a_command_reaches_its_intent(intent, lang, q):
+    assert _route(q, lang)[0] == intent
 
 
-@pytest.mark.parametrize("cmd", ["następny", "następny utwór", "dalej", "pomiń",
-                                 "coś innego", "zagraj coś innego", "kolejny kawałek",
-                                 "Jessica, następny", "dżesika następny utwór"])
-def test_real_next_commands_match(cmd):
-    assert _matches("music_next", cmd)
-
-
-@pytest.mark.parametrize("cmd,ok", [("previous", True), ("next", True), ("skip", True),
-                                    ("go back", True), ("the previous owner sold it", False)])
-def test_english_next_prev(cmd, ok):
-    assert (_matches("music_prev", cmd, "en") or _matches("music_next", cmd, "en")) is ok
-
-
-# -- rain forecast owns rain questions; weather_query keeps general weather ----
-def _named(name: str, text: str, group: str, lang: str = "pl") -> str | None:
-    for p in _triggers(name, lang):
-        m = p.search(text)
-        if m and group in (m.groupdict() or {}):
-            return m.group(group)
-    return None
-
-
-@pytest.mark.parametrize("q", ["czy będzie padać", "czy będzie padać?", "kiedy będzie padać",
-                               "będzie deszcz", "opady dzisiaj", "czy wziąć parasol",
-                               "czy potrzebuję parasola"])
-def test_rain_questions_fire_rain_forecast(q):
-    assert _matches("rain_forecast", q), q
-
-
-@pytest.mark.parametrize("q", ["will it rain", "is it going to rain", "when will it rain",
-                               "do I need an umbrella", "is it raining"])
-def test_english_rain_questions_fire_rain_forecast(q):
-    assert _matches("rain_forecast", q, "en"), q
-
-
-@pytest.mark.parametrize("q", ["czy jutro będzie padać", "czy będzie padać jutro",
-                               "jutro deszcz"])
-def test_rain_tomorrow_is_captured(q):
-    assert _named("rain_forecast", q, "when") == "jutro", q
-
-
-@pytest.mark.parametrize(("q", "lang", "when"), [
-    ("czy pojutrze będzie padać", "pl", "pojutrze"), ("czy będzie padać pojutrze", "pl", "pojutrze"),
-    ("pojutrze deszcz", "pl", "pojutrze"), ("prognoza opadów na pojutrze", "pl", "pojutrze"),
-    ("will it rain the day after tomorrow", "en", "the day after tomorrow"),
-    ("will it rain tomorrow", "en", "tomorrow"),
+@pytest.mark.parametrize(("intent", "lang", "q"), [
+    ("radio_stop", "en", "stop"),                              # stop_talking comes first
+    ("voice_memo_record", "pl", "zostaw wiadomość"),           # news_brief comes first
+    ("memory_search", "en", "search my notes for wifi"),       # list_notes comes first
 ])
-def test_rain_the_day_after_is_captured(q, lang, when):
-    assert _named("rain_forecast", q, "when", lang) == when, q
+def test_a_command_an_earlier_intent_also_takes(intent, lang, q):
+    assert _route(q, lang, only=intent)[0] == intent
 
 
-def test_rain_with_a_word_in_between_and_with_day_and_place():
-    for q in ("czy będzie dzisiaj padać", "czy dzisiaj będzie padać", "czy będzie dziś padało", "czy teraz pada"):
-        assert _matches("rain_forecast", q), q
-    for q in ("mam padaczkę", "padam z nóg"):
-        assert not _matches("rain_forecast", q), q
-    for q in ("czy będzie padać pojutrze w Gdańsku", "czy pojutrze będzie padać w Gdańsku"):
-        assert _named("rain_forecast", q, "when") == "pojutrze", q
-        assert _named("rain_forecast", q, "place") == "Gdańsku", q
-    assert _named("rain_forecast", "czy będzie padać w Gdańsku", "place") == "Gdańsku"
+# -- sentences an intent must leave alone --------------------------------------
+_NOT_COMMANDS = {
+    # the actual false positive that started music from room chatter
+    ("music_prev", "pl"): ["A wtedy z poprzedniej rodziny też są zaproszeni?"],
+    ("music_next", "pl"): ["Następnym razem zrobię to inaczej, obiecuję.",
+                           "No i tak dalej, dalej nie wiem co powiedzieć.",
+                           "To był kolejny nudny dzień w pracy."],
+    ("music_prev", "en"): ["the previous owner sold it"],
+    ("music_next", "en"): ["the previous owner sold it"],
+    ("music_shuffle", "pl"): ["musisz przetasować karty zanim zaczniemy grę"],
+    # \b keeps the s?top stem from firing mid-word
+    ("radio_stop", "pl"): ["podaj mi laptopa z biurka"],
+    ("radio_stop", "en"): ["hand me the laptop"],
+    ("rain_forecast", "pl"): [
+        "mam padaczkę", "padam z nóg",
+        # live 2026-07-13: a false wake transcribed TV speech and "pad\w*" matched
+        # inside "listoPADzie" → an unprompted rain forecast
+        "czy przeciwnika. Zasadę tę zastosowano w listopadzie 1918 roku",
+        "spotkamy się w listopadzie w Warszawie", "wypadek na autostradzie w Gdańsku",
+        # falling down somewhere is not rain
+        "w domu wczoraj padłem ze zmęczenia", "w pracy padam z nóg", "w Gdańsku padł rekord",
+        # general weather goes to weather_query
+        "jaka jest pogoda", "jaka pogoda w Krakowie", "jaka temperatura", "jaka dziś aura",
+        "jaka będzie aura jutro", "ile jest stopni", "ile stopni", "jak jest na dworze",
+        "co tam na zewnątrz", "czy jest zimno", "czy będzie jutro mróz",
+        "jaka prognoza na jutro", "prognoza na pojutrze", "jaka jest prognoza"],
+    ("rain_forecast", "en"): ["the train in London was late", "training in Berlin tomorrow"],
+    ("weather_query", "pl"): [
+        "restauracja jest otwarta",   # only contains "aur"
+        "jutro idziemy na dworzec", "jutro będziemy na dworze", "co robimy jutro"],
+    ("weather_query", "en"): ["is it hot in the oven",   # heat, but not outside
+                              "remind me tomorrow", "see you in London tomorrow"],
+    ("sport_brief", "pl"): ["jakie są wieści", "co nowego w wiadomościach",
+                            "jaki sport lubisz"],   # a question to the brain, not a brief
+    ("voice_memo_record", "pl"): [
+        "zapisz notatkę o zakupach", "zapamiętaj, że kod do bramy to cztery",
+        # not the memo noun after "nagraj": not the bare command
+        "nagraj mi przypomnienie na jutro"],
+    ("voice_memo_play", "pl"): ["puść muzykę", "puść trójkę", "otwórz okno"],
+    ("memory_search", "pl"): ["znajdź coś spokojnego"],
+    # past-tense narration must not delete; nor content after the noun
+    ("memory_delete_last", "pl"): ["usunąłem notatkę z lodówki wczoraj",
+                                   "usuń notatkę o zakupach z listy"],
+    ("reminder_delete", "pl"): ["obudź się",                # wake_up
+                                "wyłącz radio",             # radio_stop
+                                "usuń ostatnią notatkę"],   # memory_delete_last
+    ("add_reminder", "pl"): ["obudź się"],
+    ("voice_learn", "pl"): ["nauczyłem się wczoraj nowego wiersza",
+                            "ona uczy się głosek z dzieckiem"],
+}
 
 
-def test_rain_place_is_captured():
-    assert _named("rain_forecast", "czy będzie padać w Gdańsku", "place") == "Gdańsku"
-    assert _named("rain_forecast", "will it rain in London", "place", "en") == "London"
+@pytest.mark.parametrize(("intent", "lang", "q"), _cases(_NOT_COMMANDS))
+def test_an_intent_leaves_other_speech_alone(intent, lang, q):
+    assert _route(q, lang, only=intent) == ("", {})
 
 
-def test_ambient_listopadzie_does_not_fire_rain():
-    # Live false positive 2026-07-13: a false wake transcribed TV speech and
-    # "pad\w*" matched inside "listoPADzie" → an unprompted rain forecast.
-    # The stems are now \b-anchored; mid-word hits must not match.
-    for s in ("czy przeciwnika. Zasadę tę zastosowano w listopadzie 1918 roku",
-              "spotkamy się w listopadzie w Warszawie",
-              "wypadek na autostradzie w Gdańsku"):
-        assert not _matches("rain_forecast", s), s
+@pytest.mark.parametrize(("q", "lang"), [
+    ("w sobotę jedziemy do babci", "pl"), ("w piątek w pracy był wypadek", "pl"),
+    ("w sobotę w Gdańsku jest koncert", "pl"), ("co robimy w sobotę", "pl"), ("czy w sobotę jest mecz", "pl"),
+    ("ile w sobotę będzie osób", "pl"), ("w niedzielę będziemy na dworze", "pl"),
+    ("co w sobotę robimy na dworze", "pl"), ("jak w sobotę będzie ciepło to pojedziemy", "pl"),
+    ("w listopadzie w sobotę byliśmy w Warszawie", "pl"), ("sobota", "pl"), ("w środę na zewnątrz stał rower", "pl"),
+    ("on Friday we met", "en"), ("see you in London on Friday", "en"), ("what are we doing on Saturday", "en"),
+    ("on Friday we take the train", "en"), ("is it Friday", "en"), ("Sunday", "en"),
+])
+def test_a_weekday_alone_is_no_weather_question(q, lang):
+    assert _route(q, lang, only="weather_query") == ("", {})
+    assert _route(q, lang, only="rain_forecast") == ("", {})
 
 
-def test_general_weather_does_not_hijack_to_rain():
-    # "jaka pogoda" / temperature go to weather_query, not rain_forecast.
-    for q in ("jaka jest pogoda", "jaka pogoda w Krakowie", "jaka temperatura"):
-        assert _matches("weather_query", q), q
-        assert not _matches("rain_forecast", q), q
-
-
-def test_weather_without_the_word_and_without_a_place():
-    """Night review 2026-12-26: such a question went unanswered; the default
-    location answers it."""
-    for q in ("jaka dziś aura", "jaka będzie aura jutro", "ile jest stopni", "ile stopni",
-              "jak jest na dworze", "co tam na zewnątrz", "czy jest zimno", "czy będzie jutro mróz"):
-        assert _matches("weather_query", q), q
-        assert not _matches("rain_forecast", q), q
-    for q in ("how cold is it", "how many degrees", "what's it like outside", "is it cold outside"):
-        assert _matches("weather_query", q, "en"), q
-    # not weather: a word that only contains "aur"; heat somewhere that is not outside
-    assert not _matches("weather_query", "restauracja jest otwarta")
-
-
-def test_a_forecast_without_the_word_pogoda():
-    for q in ("jaka prognoza na jutro", "prognoza na pojutrze", "jaka jest prognoza"):
-        assert _matches("weather_query", q), q
-        assert not _matches("rain_forecast", q), q
-    assert _named("weather_query", "prognoza na jutro w Gdańsku", "place") == "Gdańsku"
-    assert _named("weather_query", "prognoza na jutro w Gdańsku", "when") == "jutro"
-    assert _named("weather_query", "jaka prognoza na pojutrze", "when") == "pojutrze"
-    assert _matches("rain_forecast", "prognoza opadów na jutro")  # rain stays rain
-    assert not _matches("weather_query", "is it hot in the oven", "en")
-
-
-def _first(text: str, lang: str) -> tuple[str, dict[str, str]]:
-    """The intent and slots of the first match over the whole file, as the router does."""
-    data = yaml.safe_load(INTENTS.read_text(encoding="utf-8"))
-    for intent in data["intents"]:
-        for p in (intent.get("triggers") or {}).get(lang) or []:
-            if m := re.search(p, text, re.IGNORECASE):
-                return intent["name"], {k: v for k, v in m.groupdict().items() if v}
-    return "", {}
-
-
+# -- slots ---------------------------------------------------------------------
 @pytest.mark.parametrize(("q", "intent", "slots"), [
     ("set the volume to 40", "volume_set", {"value": "40"}),
     ("set volume 25 percent", "volume_set", {"value": "25"}),
@@ -177,519 +241,88 @@ def _first(text: str, lang: str) -> tuple[str, dict[str, str]]:
 ])
 def test_english_volume_to_a_number_is_not_louder(
         q: str, intent: str, slots: dict[str, str]) -> None:
-    assert _first(q, "en") == (intent, slots)
+    assert _route(q, "en") == (intent, slots)
 
 
-@pytest.mark.parametrize(("q", "lang", "slots"), [
-    ("jaka będzie pogoda jutro", "pl", {"when": "jutro"}),
-    ("Jaka jutro pogoda?", "pl", {"when": "jutro"}),
-    ("czy będzie jutro mróz", "pl", {"when": "jutro"}),
-    ("czy jutro będzie zimno", "pl", {"when": "jutro"}),
-    ("czy będzie ciepło jutro", "pl", {"when": "jutro"}),
-    ("ile stopni będzie jutro", "pl", {"when": "jutro"}),
-    ("ile będzie jutro stopni", "pl", {"when": "jutro"}),
-    ("ile jutro będzie stopni", "pl", {"when": "jutro"}),
-    ("jak będzie jutro na dworze", "pl", {"when": "jutro"}),
-    ("jak jest jutro na zewnątrz", "pl", {"when": "jutro"}),
-    ("jaka będzie aura jutro", "pl", {"when": "jutro"}),
-    ("jaka będzie pogoda pojutrze", "pl", {"when": "pojutrze"}),
-    ("jaka pogoda jutro w Gdańsku", "pl", {"when": "jutro", "place": "Gdańsku"}),
-    ("Jaka jutro pogoda w Gdańsku?", "pl", {"when": "jutro", "place": "Gdańsku"}),
-    ("jaka pogoda w Gdańsku jutro", "pl", {"when": "jutro", "place": "Gdańsku"}),
-    ("pogoda w Nowym Sączu na jutro", "pl", {"when": "jutro", "place": "Nowym Sączu"}),
-    ("jaka będzie jutro w Gdańsku pogoda", "pl", {"when": "jutro", "place": "Gdańsku"}),
-    ("ile stopni będzie jutro w Gdańsku", "pl", {"when": "jutro", "place": "Gdańsku"}),
-    ("czy będzie jutro mróz w Gdańsku", "pl", {"when": "jutro", "place": "Gdańsku"}),
-    ("pogoda w Gdańsku pojutrze", "pl", {"when": "pojutrze", "place": "Gdańsku"}),
-    ("what's the weather tomorrow", "en", {"when": "tomorrow"}),
-    ("what's tomorrow's weather", "en", {"when": "tomorrow"}),
-    ("how cold will it be tomorrow", "en", {"when": "tomorrow"}),
-    ("will it be cold tomorrow?", "en", {"when": "tomorrow"}),
-    ("how many degrees tomorrow", "en", {"when": "tomorrow"}),
-    ("will it snow tomorrow", "en", {"when": "tomorrow"}),
-    ("what's the weather the day after tomorrow", "en", {"when": "the day after tomorrow"}),
-    ("what's the weather tomorrow in London", "en", {"when": "tomorrow", "place": "London"}),
-    ("what's the weather in London tomorrow?", "en", {"when": "tomorrow", "place": "London"}),
-    ("tomorrow's weather in London", "en", {"when": "tomorrow", "place": "London"}),
-    ("how cold will it be in London tomorrow", "en", {"when": "tomorrow", "place": "London"}),
-    ("weather in London the day after tomorrow", "en",
-     {"when": "the day after tomorrow", "place": "London"}),
-    # today: no day, the place as before
-    ("jaka pogoda w Gdańsku", "pl", {"place": "Gdańsku"}),
-    ("ile jest stopni", "pl", {}),
-    ("what's the weather in London", "en", {"place": "London"}),
-    ("how cold is it", "en", {}),
-])
-def test_weather_carries_the_day_and_the_place(q, lang, slots):
-    assert _first(q, lang) == ("weather_query", slots)
-
-
-@pytest.mark.parametrize(("q", "lang"), [
-    ("czy jutro będzie padać", "pl"), ("czy będzie jutro deszcz", "pl"),
-    ("czy jutro będzie padać w Gdańsku", "pl"), ("jaka pogoda jutro, czy będzie padać", "pl"),
-    ("will it rain tomorrow", "en"), ("do I need an umbrella tomorrow", "en"),
-])
-def test_rain_tomorrow_stays_rain(q, lang):
-    assert _first(q, lang)[0] == "rain_forecast"
-
-
-def test_talk_about_tomorrow_is_not_weather():
-    for q in ("jutro idziemy na dworzec", "jutro będziemy na dworze", "co robimy jutro"):
-        assert not _matches("weather_query", q), q
-    for q in ("remind me tomorrow", "see you in London tomorrow"):
-        assert not _matches("weather_query", q, "en"), q
-
-
-# -- news: "jakie wieści?" fell through to LLM chat (2026-07-13) --------------
-@pytest.mark.parametrize("q", [
-    "Jessica? Jakie wieści?",            # the exact live transcript that missed
-    "jakie są wieści",
-    "co w wiadomościach",
-    "co słychać",
-    "co na świecie",
-    "aktualności",
-])
-def test_news_questions_fire_news_brief(q):
-    assert _matches("news_brief", q)
-
-
-@pytest.mark.parametrize("q", ["what's the news", "any headlines", "what's happening"])
-def test_english_news_questions_fire_news_brief(q):
-    assert _matches("news_brief", q, lang="en")
-
-
-@pytest.mark.parametrize("q", [
-    "jak sport",
-    "Jak tam sport?",
-    "wiadomości sportowe",
-    "sportowe wieści",
-    "co w sporcie",
-])
-def test_sport_questions_fire_sport_brief(q):
-    assert _matches("sport_brief", q)
-
-
-@pytest.mark.parametrize("q", ["sports news", "how's sport", "how is the sport"])
-def test_english_sport_questions_fire_sport_brief(q):
-    assert _matches("sport_brief", q, lang="en")
-
-
-def test_sport_brief_is_ordered_before_news_brief():
-    """First match wins in the router (intent.rs) — the generic news patterns
-    ("wiadomości…") must not swallow "wiadomości sportowe"."""
-    import yaml as _yaml
-    names = [i["name"] for i in _yaml.safe_load(INTENTS.read_text(encoding="utf-8"))["intents"]]
-    assert names.index("sport_brief") < names.index("news_brief")
-
-
-def test_plain_news_does_not_fire_sport():
-    assert not _matches("sport_brief", "jakie są wieści")
-    assert not _matches("sport_brief", "co nowego w wiadomościach")
-    assert not _matches("sport_brief", "jaki sport lubisz")  # question to the brain, not a brief
-
-
-# -- radio stop: whisper drops the "s" of "stop" over a loud radio (2026-07-21)
-@pytest.mark.parametrize("cmd", [
-    "Jessica, stop.",       # clean hearing — worked all along
-    "Jessica, top!",        # the live mis-hearings that fell through to chat
-    "Jessica. Top.",
-    "Wszystkie. Top.",
-])
-def test_stop_survives_s_drop(cmd):
-    assert _matches("radio_stop", cmd)
-
-
-@pytest.mark.parametrize("cmd", ["stop", "top", "stop the music"])
-def test_english_stop_survives_s_drop(cmd):
-    assert _matches("radio_stop", cmd, lang="en")
-
-
-def test_laptop_does_not_stop_radio():
-    # \b keeps the s?top stem from firing mid-word.
-    assert not _matches("radio_stop", "podaj mi laptopa z biurka")
-    assert not _matches("radio_stop", "hand me the laptop", lang="en")
-
-
-# -- track nav: whisper's trailing punctuation broke the ^…$ anchors (2026-07-27)
-@pytest.mark.parametrize("cmd", [
-    "Jessica, następny.",   # the live transcript that fell through to LLM chat
-    "Jessica? Następny.",   # "?" after the wake word broke the [\s,]+ prefix
-    "Jessica, następny!",
-    "następny.",
-])
-def test_next_survives_whisper_punctuation(cmd):
-    assert _matches("music_next", cmd)
-
-
-@pytest.mark.parametrize("cmd", ["Jessica, poprzedni.", "Jessica? Poprzedni.", "poprzedni."])
-def test_prev_survives_whisper_punctuation(cmd):
-    assert _matches("music_prev", cmd)
-
-
-# -- shuffle + now-playing (2026-07-27) ----------------------------------------
-@pytest.mark.parametrize("cmd", [
-    "Jessica, tasuj.", "Jessica, przetasuj!", "przetasuj", "pomieszaj utwory",
-    "Jessica? Tasuj.",
-])
-def test_shuffle_commands_match(cmd):
-    assert _matches("music_shuffle", cmd)
-
-
-def test_shuffle_stays_whole_utterance():
-    # Anchored like track nav — a keyword buried in ambient prose must not fire.
-    assert not _matches("music_shuffle", "musisz przetasować karty zanim zaczniemy grę")
-
-
-@pytest.mark.parametrize("cmd", [
-    "co teraz gra?", "Jessica, co gra?", "co to za piosenka", "jaki to utwór",
-    "co leci teraz",
-])
-def test_now_playing_questions_match(cmd):
-    assert _matches("music_now_playing", cmd)
-
-
-@pytest.mark.parametrize("cmd", ["shuffle", "shuffle the queue"])
-def test_english_shuffle_matches(cmd):
-    assert _matches("music_shuffle", cmd, lang="en")
-
-
-@pytest.mark.parametrize("cmd", ["what's playing", "what song is this"])
-def test_english_now_playing_matches(cmd):
-    assert _matches("music_now_playing", cmd, lang="en")
-
-
-# -- voice memos (2026-07-29) --------------------------------------------------
-@pytest.mark.parametrize("cmd", [
-    "Jessica, nagraj notatkę.", "nagraj notatkę głosową", "zostaw wiadomość",
-    "zapisz notatkę",
-])
-def test_voice_memo_record_matches(cmd):
-    assert _matches("voice_memo_record", cmd)
-
-
-def test_inline_note_content_still_goes_to_remember(cmd="zapisz notatkę o zakupach"):
-    # Content given inline is a TEXT note, not a dictation session.
-    assert not _matches("voice_memo_record", cmd)
-    assert _matches("remember_note", cmd)
-
-
-def test_zapamietaj_stays_remember():
-    assert not _matches("voice_memo_record", "zapamiętaj, że kod do bramy to cztery")
-    assert _matches("remember_note", "zapamiętaj, że kod do bramy to cztery")
-
-
-@pytest.mark.parametrize("cmd", ["record a voice note", "leave a message"])
-def test_english_voice_memo_record_matches(cmd):
-    assert _matches("voice_memo_record", cmd, lang="en")
-
-
-@pytest.mark.parametrize("cmd", [
-    "odtwórz notatki", "Jessica, odtwórz moje nagrania.", "puść notatki głosowe",
-    # whisper-small near-misses observed live 2026-08-10 (node-local ASR):
-    "Jessica, otwórz notatki.", "Jessica, odtwórz nadatki.",
-])
-def test_voice_memo_play_matches(cmd):
-    assert _matches("voice_memo_play", cmd)
-
-
-def test_memo_play_does_not_hijack_music():
-    # "puść muzykę / trójkę" must stay music/radio.
-    assert not _matches("voice_memo_play", "puść muzykę")
-    assert not _matches("voice_memo_play", "puść trójkę")
-    # the fuzzy verb/noun must not turn bare "otwórz …" into memo playback
-    assert not _matches("voice_memo_play", "otwórz okno")
-
-
-def test_play_found_recording_matches():
-    assert _matches("voice_memo_play_last", "odtwórz nagranie")
-    assert _matches("voice_memo_play_last", "Jessica, odtwórz to nagranie.")
-
-
-@pytest.mark.parametrize("cmd,query", [
+@pytest.mark.parametrize(("cmd", "query"), [
     ("co zapisałem o filtrze do wody", "filtrze do wody"),
-    ("co nagrałam o zakupach?", "zakupach?"),
+    ("co nagrałam o zakupach?", "zakupach"),
     ("znajdź w notatkach kod do bramy", "kod do bramy"),
 ])
-def test_memory_search_matches_and_captures(cmd, query):
-    assert _matches("memory_search", cmd)
-    got = _named("memory_search", cmd, "query")
-    assert got is not None and got.rstrip(".?!") == query.rstrip(".?!")
+def test_memory_search_captures_the_query(cmd, query):
+    intent, slots = _route(cmd, "pl")
+    assert intent == "memory_search" and slots["query"].rstrip(".?!") == query
 
 
-def test_memory_search_does_not_steal_library_search():
-    # bare "znajdź coś spokojnego" stays a library search
-    assert not _matches("memory_search", "znajdź coś spokojnego")
-    assert _matches("library_search", "znajdź coś spokojnego")
-
-
-@pytest.mark.parametrize("cmd", ["play my voice notes", "what did i save about the gate code",
-                                 "search my notes for wifi"])
-def test_english_memory_ux_matches(cmd):
-    assert (_matches("voice_memo_play", cmd, lang="en")
-            or _matches("memory_search", cmd, lang="en"))
-
-
-# -- memory management (2026-08-04) --------------------------------------------
-@pytest.mark.parametrize("cmd", [
-    "ile mam notatek", "Jessica, ile mam nagrań?", "ile mam wspomnień",
-])
-def test_memory_count_matches(cmd):
-    assert _matches("memory_count", cmd)
-
-
-@pytest.mark.parametrize("cmd", [
-    "usuń ostatnią notatkę", "Jessica, usuń ostatnie nagranie.", "skasuj notatkę",
-])
-def test_memory_delete_last_matches(cmd):
-    assert _matches("memory_delete_last", cmd)
-
-
-def test_ambient_usunalem_does_not_delete():
-    # Past-tense narration must not fire deletion; nor content after the noun.
-    assert not _matches("memory_delete_last", "usunąłem notatkę z lodówki wczoraj")
-    assert not _matches("memory_delete_last", "usuń notatkę o zakupach z listy")
-
-
-@pytest.mark.parametrize("cmd", ["how many notes do i have", "delete the last recording"])
-def test_english_memory_management_matches(cmd):
-    assert (_matches("memory_count", cmd, lang="en")
-            or _matches("memory_delete_last", cmd, lang="en"))
-
-
-# -- bare "dżesika, nagraj" opens the memo dialog (2026-08-04) -----------------
-@pytest.mark.parametrize("cmd", [
-    "Jessica, nagraj.", "nagraj", "Jessica? Nagraj!", "dżesika nagraj",
-])
-def test_bare_nagraj_opens_memo_dialog(cmd):
-    assert _matches("voice_memo_record", cmd)
-
-
-def test_nagraj_with_content_words_does_not_collide():
-    # "nagraj" followed by anything that isn't the memo noun is NOT the bare
-    # command — it stays unmatched here (falls to the LLM, which can clarify).
-    assert not _matches("voice_memo_record", "nagraj mi przypomnienie na jutro")
-
-
-@pytest.mark.parametrize("q", [
-    "jakie komendy",
-    "Jakie są komendy?",
-    "jakie znasz polecenia",
-    "lista komend",
-    "wymień komendy",
-])
-def test_command_list_questions_fire_list_commands(q):
-    assert _matches("list_commands", q)
-
-
-@pytest.mark.parametrize("q", ["what commands", "list commands", "what commands do you know"])
-def test_english_command_list_fires_list_commands(q):
-    assert _matches("list_commands", q, lang="en")
-
-
-# -- alarms (user request 2026-08-21): set / wake-me / list / cancel ----------
-@pytest.mark.parametrize("q", [
-    "obudź mnie o 7:00",
-    "Obudź mnie jutro o 6:30",
-    "przypomnij mi o 15:00 o spotkaniu",
-    "ustaw budzik na 8:00",
-])
-def test_alarm_set_fires_add_reminder(q):
-    assert _matches("add_reminder", q)
-
-
-@pytest.mark.parametrize("q", [
-    "jakie alarmy",
-    "jakie mam alarmy",
-    "jakie budziki",
-    "jakie mam przypomnienia",
-])
-def test_alarm_list_fires_list_reminders(q):
-    assert _matches("list_reminders", q)
-
-
-@pytest.mark.parametrize("q", [
-    "skasuj alarm",
-    "skasuj alarm o 7:00",
-    "usuń budzik",
-    "odwołaj przypomnienie o 15:00",
-    "wyłącz alarm",
-    "anuluj budzik",
-    "usuń przypomnienie o herbacie",
-    "usuń wszystkie przypomnienia",
-    "skasuj wszystkie alarmy",
-])
-def test_alarm_cancel_fires_reminder_delete(q):
-    assert _matches("reminder_delete", q)
-
-
-def test_cancel_all_reminders_is_told_from_cancel_one():
-    from blazend.domains.ai_orchestrator.adapters.rpi5.assistant.command_index import IntentMatcher
-    matcher = IntentMatcher(yaml.safe_load(INTENTS.read_text(encoding="utf-8"))["intents"])
-    for q, lang in [("usuń wszystkie przypomnienia", "pl"), ("delete all reminders", "en"),
-                    ("cancel all of the alarms", "en")]:
-        name, params = matcher.match(q, lang)
-        assert name == "reminder_delete" and params.get("all"), q
-    for q, lang in [("usuń przypomnienie o herbacie", "pl"), ("delete the reminder about tea", "en")]:
-        name, params = matcher.match(q, lang)
-        assert name == "reminder_delete" and not params.get("all"), q
-        assert params["text"].strip() in {"o herbacie", "about tea"}
-
-
-def _routed(q: str, lang: str) -> tuple[str, dict[str, str]]:
-    from blazend.domains.ai_orchestrator.adapters.rpi5.assistant.command_index import IntentMatcher
-    hit = IntentMatcher(yaml.safe_load(INTENTS.read_text(encoding="utf-8"))["intents"]).match(q, lang)
-    assert hit is not None, q
-    return hit
-
-
-@pytest.mark.parametrize(("q", "lang", "every"), [
-    ("usuń moje przypomnienia", "pl", False),
-    ("skasuj moje alarmy", "pl", False),
-    ("usuń wszystkie moje przypomnienia", "pl", True),
-    ("skasuj wszystkie moje alarmy", "pl", True),
-    ("delete my reminders", "en", False),
-    ("cancel all my alarms", "en", True),
-    ("delete all of my reminders", "en", True),
-])
-def test_cancelling_my_reminders_does_not_list_them(q, lang, every):
-    name, params = _routed(q, lang)
-    assert name == "reminder_delete" and bool(params.get("all")) is every
-
-
-@pytest.mark.parametrize(("q", "lang"), [
-    ("przypomnij mi za 10 minut odwołaj alarm", "pl"),
-    ("przypomnij mi, odwołaj alarm o ósmej", "pl"),
-    ("Przypomnij: odwołaj alarm o ósmej", "pl"),
-    ("przypomnij mi jutro o 8 skasuj moje alarmy", "pl"),
-    ("remind me at 8 to cancel the alarm", "en"),
-    ("remind me, cancel my alarms at 8", "en"),
-])
-def test_a_reminder_to_cancel_something_cancels_nothing(q, lang):
-    assert _routed(q, lang)[0] == "add_reminder"
-
-
-@pytest.mark.parametrize(("q", "lang"), [
-    ("moje przypomnienia", "pl"),
-    ("Dżesika, moje alarmy", "pl"),
-    ("jakie są moje przypomnienia", "pl"),
-    ("pokaż mi wszystkie moje przypomnienia", "pl"),
-    ("Przeczytaj moje przypomnienia.", "pl"),
-    ("my reminders", "en"),
-    ("what are my alarms", "en"),
-    ("read me all of my reminders", "en"),
-    # Of one day; blazend-nlu reads it from the whole sentence.
-    ("jakie mam przypomnienia na jutro", "pl"),
-    ("co mam zaplanowane na piątek", "pl"),
-    ("what reminders do I have for tomorrow", "en"),
-    ("jakie mam przypomnienia na jutro rano", "pl"),
-    ("co mam na dziś wieczorem", "pl"),
-    ("what reminders do I have tomorrow evening", "en"),
-    ("what reminders do I have this afternoon", "en"),
-    ("what alarms do I have tonight", "en"),
-])
-def test_asking_for_my_reminders_lists_them(q, lang):
-    assert _routed(q, lang)[0] == "list_reminders"
-
-
-@pytest.mark.parametrize("q", ["wake me up at 7am", "cancel the alarm", "delete reminder at 3pm"])
-def test_english_alarm_commands(q):
-    assert (_matches("add_reminder", q, "en") or _matches("reminder_delete", q, "en"))
-
-
-def test_alarm_cancel_does_not_hijack_others():
-    assert not _matches("reminder_delete", "obudź się")           # wake_up intent
-    assert not _matches("reminder_delete", "wyłącz radio")        # radio_stop
-    assert not _matches("reminder_delete", "usuń ostatnią notatkę")  # memory_delete_last
-    assert not _matches("add_reminder", "obudź się")
-
-
-# -- voice_learn: the wake-name prefix is OPTIONAL and matches the form ASR
-# actually writes ("Dżesika"/"Jessica") — a mandatory "(jess|jessico)" prefix
-# made "naucz się mojego głosu" dead in practice (2026-08-27).
-@pytest.mark.parametrize("q", [
-    "naucz się mojego głosu",
-    "Dżesika, naucz się mojego głosu.",
-    "dżesika naucz się mojego głosu",
-    "Jessica, naucz się mojego głosu",
-    "jessico, naucz sie mojego glosu",
-])
-def test_voice_learn_fires_with_and_without_wake_name(q):
-    assert _matches("voice_learn", q)
-
-
-@pytest.mark.parametrize("q", ["learn my voice", "Jessica, learn my voice"])
-def test_voice_learn_english(q):
-    assert _matches("voice_learn", q, "en")
-
-
-def test_voice_learn_ignores_ambient_speech():
-    assert not _matches("voice_learn", "nauczyłem się wczoraj nowego wiersza")
-    assert not _matches("voice_learn", "ona uczy się głosek z dzieckiem")
-
-
-@pytest.mark.parametrize("q", [
-    "co o mnie wiesz",
-    "Dżesika, co wiesz o mnie?",
-])
-def test_privacy_intent_fires_without_prefix_too(q):
-    assert _matches("privacy_what_do_you_know", q)
-
-
-@pytest.mark.parametrize(("q", "lang", "kind"), [
-    ("ustaw alarm za dziesięć minut", "pl", "alarm"),
-    ("nastaw budzik na siódmą", "pl", "budzik"),
-    ("dodaj spotkanie jutro o 9", "pl", "spotkanie"),
-    ("przypomnij mi za godzinę o praniu", "pl", None),
-    ("set an alarm in ten minutes", "en", "alarm"),
-    ("add a meeting tomorrow at 9", "en", "meeting"),
-    ("remind me in an hour about the laundry", "en", None),
-])
-def test_add_reminder_names_what_is_added(q, lang, kind):
-    name, params = _routed(q, lang)
-    assert name == "add_reminder" and params.get("kind") == kind
-
-
-def _first_groups(name: str, text: str, lang: str = "pl") -> dict[str, str | None]:
-    """The groups of the first trigger that matches — what blazend-nlu sends."""
-    for p in _triggers(name, lang):
-        if m := p.search(text):
-            return m.groupdict()
-    raise AssertionError(f"no {name} trigger matches {text!r}")
-
-
-def test_a_train_is_not_rain():
-    for q in ("the train in London was late", "training in Berlin tomorrow"):
-        assert not _matches("rain_forecast", q, "en"), q
-
-
-def test_falling_down_at_home_is_not_rain():
-    for q in ("w domu wczoraj padłem ze zmęczenia", "w pracy padam z nóg", "w Gdańsku padł rekord"):
-        assert not _matches("rain_forecast", q), q
-
-
-@pytest.mark.parametrize(("q", "lang", "place", "when"), [
-    ("czy w Nowym Sączu będzie padać", "pl", "Nowym Sączu", None),
-    ("czy w Gdańsku pada", "pl", "Gdańsku", None),
-    ("czy w Gdańsku będzie dzisiaj padać", "pl", "Gdańsku", None),
-    ("czy jutro w Gdańsku będzie padać", "pl", "Gdańsku", "jutro"),
-    ("czy w Gdańsku będzie jutro padać", "pl", "Gdańsku", "jutro"),
-    ("czy w Gdańsku będzie padać jutro", "pl", "Gdańsku", "jutro"),
-    ("czy w Gdańsku będzie padało pojutrze", "pl", "Gdańsku", "pojutrze"),
-    ("czy w Zielonej Górze pojutrze będzie padać", "pl", "Zielonej Górze", "pojutrze"),
-    ("czy będzie padać w Gdańsku jutro", "pl", "Gdańsku", "jutro"),
-    ("czy będzie padać jutro w Gdańsku", "pl", "Gdańsku", "jutro"),
-    ("czy będzie padać w Gdańsku", "pl", "Gdańsku", None),
-    ("will it rain in Gdansk tomorrow", "en", "Gdansk", "tomorrow"),
-    ("will it rain the day after tomorrow in New York", "en", "New York", "the day after tomorrow"),
-    ("will it rain in Gdansk", "en", "Gdansk", None),
-])
-def test_rain_place_wherever_it_stands(q, lang, place, when):
-    got = _first_groups("rain_forecast", q, lang)
-    assert got.get("place") == place and got.get("when") == when, (q, got)
-
-
-_WEEKDAY_QUESTIONS = [
-    # rain, the day alone
+_DAY_AND_PLACE = [
+    # rain: the day alone, "tomorrow" before and after the verb
+    ("czy jutro będzie padać", "pl", "rain_forecast", None, "jutro"),
+    ("czy będzie padać jutro", "pl", "rain_forecast", None, "jutro"),
+    ("jutro deszcz", "pl", "rain_forecast", None, "jutro"),
+    ("czy pojutrze będzie padać", "pl", "rain_forecast", None, "pojutrze"),
+    ("czy będzie padać pojutrze", "pl", "rain_forecast", None, "pojutrze"),
+    ("pojutrze deszcz", "pl", "rain_forecast", None, "pojutrze"),
+    ("prognoza opadów na pojutrze", "pl", "rain_forecast", None, "pojutrze"),
+    ("will it rain the day after tomorrow", "en", "rain_forecast", None, "the day after tomorrow"),
+    ("will it rain tomorrow", "en", "rain_forecast", None, "tomorrow"),
+    # rain: the place wherever it stands
+    ("czy w Nowym Sączu będzie padać", "pl", "rain_forecast", "Nowym Sączu", None),
+    ("czy w Gdańsku pada", "pl", "rain_forecast", "Gdańsku", None),
+    ("czy w Gdańsku będzie dzisiaj padać", "pl", "rain_forecast", "Gdańsku", None),
+    ("czy jutro w Gdańsku będzie padać", "pl", "rain_forecast", "Gdańsku", "jutro"),
+    ("czy w Gdańsku będzie jutro padać", "pl", "rain_forecast", "Gdańsku", "jutro"),
+    ("czy w Gdańsku będzie padać jutro", "pl", "rain_forecast", "Gdańsku", "jutro"),
+    ("czy w Gdańsku będzie padało pojutrze", "pl", "rain_forecast", "Gdańsku", "pojutrze"),
+    ("czy w Zielonej Górze pojutrze będzie padać", "pl", "rain_forecast", "Zielonej Górze", "pojutrze"),
+    ("czy będzie padać w Gdańsku jutro", "pl", "rain_forecast", "Gdańsku", "jutro"),
+    ("czy będzie padać jutro w Gdańsku", "pl", "rain_forecast", "Gdańsku", "jutro"),
+    ("czy będzie padać w Gdańsku", "pl", "rain_forecast", "Gdańsku", None),
+    ("will it rain in Gdansk tomorrow", "en", "rain_forecast", "Gdansk", "tomorrow"),
+    ("will it rain the day after tomorrow in New York", "en", "rain_forecast", "New York", "the day after tomorrow"),
+    ("will it rain in Gdansk", "en", "rain_forecast", "Gdansk", None),
+    ("czy będzie padać pojutrze w Gdańsku", "pl", "rain_forecast", "Gdańsku", "pojutrze"),
+    ("czy pojutrze będzie padać w Gdańsku", "pl", "rain_forecast", "Gdańsku", "pojutrze"),
+    ("will it rain in London", "en", "rain_forecast", "London", None),
+    # weather: the day and the place; today has no day
+    ("jaka będzie pogoda jutro", "pl", "weather_query", None, "jutro"),
+    ("Jaka jutro pogoda?", "pl", "weather_query", None, "jutro"),
+    ("czy będzie jutro mróz", "pl", "weather_query", None, "jutro"),
+    ("czy jutro będzie zimno", "pl", "weather_query", None, "jutro"),
+    ("czy będzie ciepło jutro", "pl", "weather_query", None, "jutro"),
+    ("ile stopni będzie jutro", "pl", "weather_query", None, "jutro"),
+    ("ile będzie jutro stopni", "pl", "weather_query", None, "jutro"),
+    ("ile jutro będzie stopni", "pl", "weather_query", None, "jutro"),
+    ("jak będzie jutro na dworze", "pl", "weather_query", None, "jutro"),
+    ("jak jest jutro na zewnątrz", "pl", "weather_query", None, "jutro"),
+    ("jaka będzie aura jutro", "pl", "weather_query", None, "jutro"),
+    ("jaka będzie pogoda pojutrze", "pl", "weather_query", None, "pojutrze"),
+    ("jaka pogoda jutro w Gdańsku", "pl", "weather_query", "Gdańsku", "jutro"),
+    ("Jaka jutro pogoda w Gdańsku?", "pl", "weather_query", "Gdańsku", "jutro"),
+    ("jaka pogoda w Gdańsku jutro", "pl", "weather_query", "Gdańsku", "jutro"),
+    ("pogoda w Nowym Sączu na jutro", "pl", "weather_query", "Nowym Sączu", "jutro"),
+    ("jaka będzie jutro w Gdańsku pogoda", "pl", "weather_query", "Gdańsku", "jutro"),
+    ("ile stopni będzie jutro w Gdańsku", "pl", "weather_query", "Gdańsku", "jutro"),
+    ("czy będzie jutro mróz w Gdańsku", "pl", "weather_query", "Gdańsku", "jutro"),
+    ("pogoda w Gdańsku pojutrze", "pl", "weather_query", "Gdańsku", "pojutrze"),
+    ("what's the weather tomorrow", "en", "weather_query", None, "tomorrow"),
+    ("what's tomorrow's weather", "en", "weather_query", None, "tomorrow"),
+    ("how cold will it be tomorrow", "en", "weather_query", None, "tomorrow"),
+    ("will it be cold tomorrow?", "en", "weather_query", None, "tomorrow"),
+    ("how many degrees tomorrow", "en", "weather_query", None, "tomorrow"),
+    ("will it snow tomorrow", "en", "weather_query", None, "tomorrow"),
+    ("what's the weather the day after tomorrow", "en", "weather_query", None, "the day after tomorrow"),
+    ("what's the weather tomorrow in London", "en", "weather_query", "London", "tomorrow"),
+    ("what's the weather in London tomorrow?", "en", "weather_query", "London", "tomorrow"),
+    ("tomorrow's weather in London", "en", "weather_query", "London", "tomorrow"),
+    ("how cold will it be in London tomorrow", "en", "weather_query", "London", "tomorrow"),
+    ("weather in London the day after tomorrow", "en", "weather_query", "London", "the day after tomorrow"),
+    ("jaka pogoda w Gdańsku", "pl", "weather_query", "Gdańsku", None),
+    ("ile jest stopni", "pl", "weather_query", None, None),
+    ("what's the weather in London", "en", "weather_query", "London", None),
+    ("how cold is it", "en", "weather_query", None, None),
+    ("prognoza na jutro w Gdańsku", "pl", "weather_query", "Gdańsku", "jutro"),
+    ("jaka prognoza na pojutrze", "pl", "weather_query", None, "pojutrze"),
+    # a weekday — rain, the day alone
     ("czy w sobotę będzie padać", "pl", "rain_forecast", None, "sobotę"),
     ("Czy będzie padać w piątek?", "pl", "rain_forecast", None, "piątek"),
     ("czy będzie w sobotę padało", "pl", "rain_forecast", None, "sobotę"),
@@ -760,10 +393,10 @@ _WEEKDAY_QUESTIONS = [
 ]
 
 
-@pytest.mark.parametrize(("q", "lang", "intent", "place", "when"), _WEEKDAY_QUESTIONS)
-def test_a_weekday_is_carried_with_and_without_a_place(q, lang, intent, place, when):
-    name, slots = _first(q, lang)
-    assert (name, slots.get("place"), slots.get("when")) == (intent, place, when)
+@pytest.mark.parametrize(("q", "lang", "intent", "place", "when"), _DAY_AND_PLACE)
+def test_weather_and_rain_carry_the_day_and_the_place(q, lang, intent, place, when):
+    slots = {k: v for k, v in (("place", place), ("when", when)) if v}
+    assert _route(q, lang) == (intent, slots)
 
 
 def test_a_time_next_to_the_weekday_is_no_city():
@@ -771,28 +404,87 @@ def test_a_time_next_to_the_weekday_is_no_city():
     for q in ("czy w sobotę w nocy będzie padać", "czy będzie padać w sobotę w nocy",
               "czy będzie padać w nocy w sobotę", "czy będzie padać w sobotę i w niedzielę",
               "jaka pogoda w sobotę i w niedzielę"):
-        slots = _first(q, "pl")[1]
+        slots = _route(q, "pl")[1]
         assert slots["when"] in ("sobotę", "niedzielę") and not names_a_place(slots.get("place")), (q, slots)
-    slots = _first("jaka pogoda jutro bo w sobotę jadę", "pl")[1]
+    slots = _route("jaka pogoda jutro bo w sobotę jadę", "pl")[1]
     assert slots["when"] == "jutro" and not names_a_place(slots.get("place")), slots
 
 
-@pytest.mark.parametrize(("q", "lang"), [
-    ("w sobotę jedziemy do babci", "pl"), ("w piątek w pracy był wypadek", "pl"),
-    ("w sobotę w Gdańsku jest koncert", "pl"), ("co robimy w sobotę", "pl"), ("czy w sobotę jest mecz", "pl"),
-    ("ile w sobotę będzie osób", "pl"), ("w niedzielę będziemy na dworze", "pl"),
-    ("co w sobotę robimy na dworze", "pl"), ("jak w sobotę będzie ciepło to pojedziemy", "pl"),
-    ("w listopadzie w sobotę byliśmy w Warszawie", "pl"), ("sobota", "pl"), ("w środę na zewnątrz stał rower", "pl"),
-    ("on Friday we met", "en"), ("see you in London on Friday", "en"), ("what are we doing on Saturday", "en"),
-    ("on Friday we take the train", "en"), ("is it Friday", "en"), ("Sunday", "en"),
+# -- reminders -----------------------------------------------------------------
+@pytest.mark.parametrize(("q", "lang", "every"), [
+    ("usuń wszystkie przypomnienia", "pl", True),
+    ("skasuj wszystkie alarmy", "pl", True),
+    ("delete all reminders", "en", True),
+    ("cancel all of the alarms", "en", True),
+    ("usuń przypomnienie o herbacie", "pl", False),
+    ("delete the reminder about tea", "en", False),
+    # "my" reminders are cancelled, not listed
+    ("usuń moje przypomnienia", "pl", False),
+    ("skasuj moje alarmy", "pl", False),
+    ("usuń wszystkie moje przypomnienia", "pl", True),
+    ("skasuj wszystkie moje alarmy", "pl", True),
+    ("delete my reminders", "en", False),
+    ("cancel all my alarms", "en", True),
+    ("delete all of my reminders", "en", True),
 ])
-def test_a_weekday_alone_is_no_weather_question(q, lang):
-    assert not _matches("weather_query", q, lang), q
-    assert not _matches("rain_forecast", q, lang), q
+def test_cancel_all_reminders_is_told_from_cancel_one(q, lang, every):
+    name, params = _route(q, lang)
+    assert name == "reminder_delete" and bool(params.get("all")) is every
+
+
+@pytest.mark.parametrize(("q", "lang"), [
+    ("przypomnij mi za 10 minut odwołaj alarm", "pl"),
+    ("przypomnij mi, odwołaj alarm o ósmej", "pl"),
+    ("Przypomnij: odwołaj alarm o ósmej", "pl"),
+    ("przypomnij mi jutro o 8 skasuj moje alarmy", "pl"),
+    ("remind me at 8 to cancel the alarm", "en"),
+    ("remind me, cancel my alarms at 8", "en"),
+])
+def test_a_reminder_to_cancel_something_cancels_nothing(q, lang):
+    assert _route(q, lang)[0] == "add_reminder"
+
+
+@pytest.mark.parametrize(("q", "lang"), [
+    ("moje przypomnienia", "pl"),
+    ("Dżesika, moje alarmy", "pl"),
+    ("jakie są moje przypomnienia", "pl"),
+    ("pokaż mi wszystkie moje przypomnienia", "pl"),
+    ("Przeczytaj moje przypomnienia.", "pl"),
+    ("my reminders", "en"),
+    ("what are my alarms", "en"),
+    ("read me all of my reminders", "en"),
+    # Of one day; blazend-nlu reads it from the whole sentence.
+    ("jakie mam przypomnienia na jutro", "pl"),
+    ("co mam zaplanowane na piątek", "pl"),
+    ("what reminders do I have for tomorrow", "en"),
+    ("jakie mam przypomnienia na jutro rano", "pl"),
+    ("co mam na dziś wieczorem", "pl"),
+    ("what reminders do I have tomorrow evening", "en"),
+    ("what reminders do I have this afternoon", "en"),
+    ("what alarms do I have tonight", "en"),
+])
+def test_asking_for_my_reminders_lists_them(q, lang):
+    assert _route(q, lang)[0] == "list_reminders"
+
+
+@pytest.mark.parametrize(("q", "lang", "kind"), [
+    ("ustaw alarm za dziesięć minut", "pl", "alarm"),
+    ("nastaw budzik na siódmą", "pl", "budzik"),
+    ("dodaj spotkanie jutro o 9", "pl", "spotkanie"),
+    ("przypomnij mi za godzinę o praniu", "pl", None),
+    ("set an alarm in ten minutes", "en", "alarm"),
+    ("add a meeting tomorrow at 9", "en", "meeting"),
+    ("remind me in an hour about the laundry", "en", None),
+])
+def test_add_reminder_names_what_is_added(q, lang, kind):
+    name, params = _route(q, lang)
+    assert name == "add_reminder" and params.get("kind") == kind
 
 
 # The words after the command reach the time parser whole (blazend-nlu, 2026-12-25).
 @pytest.mark.parametrize(("q", "lang", "intent", "text"), [
+    ("usuń przypomnienie o herbacie", "pl", "reminder_delete", "o herbacie"),
+    ("delete the reminder about tea", "en", "reminder_delete", "about tea"),
     ("przypomnij mi 31 grudnia o dziewiątej o lekach", "pl", "add_reminder", "31 grudnia o dziewiątej o lekach"),
     ("ustaw budzik na pierwszego stycznia na ósmą", "pl", "add_reminder", "na pierwszego stycznia na ósmą"),
     ("przypomnij mi 3.02 o 8 o lekach", "pl", "add_reminder", "3.02 o 8 o lekach"),
@@ -833,6 +525,6 @@ def test_a_weekday_alone_is_no_weather_question(q, lang):
      "next week on Friday at 9 about the pills"),
     ("remind me on the 1st at 9 to pay the rent", "en", "add_reminder", "on the 1st at 9 to pay the rent"),
 ])
-def test_calendar_dates_reach_the_reminder_commands(q, lang, intent, text):
-    name, params = _routed(q, lang)
+def test_the_words_after_the_command_reach_the_reminder_commands(q, lang, intent, text):
+    name, params = _route(q, lang)
     assert (name, params["text"].strip()) == (intent, text)
