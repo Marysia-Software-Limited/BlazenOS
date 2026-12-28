@@ -40,20 +40,20 @@ def test_strip_wake():
 
 
 # --- time parsing ----------------------------------------------------------
-def test_timeparse_relative():
-    assert parse_when("za 10 minut", NOW) == NOW + timedelta(minutes=10)
-    assert parse_when("in 2 hours", NOW) == NOW + timedelta(hours=2)
-    assert parse_when("za godzinę", NOW) == NOW + timedelta(hours=1)
-    assert parse_when("za 5 sekund", NOW) == NOW + timedelta(seconds=5)
-
-
-def test_timeparse_clock_and_tomorrow():
-    assert parse_when("o 15:30", NOW) == NOW.replace(hour=15, minute=30)
+@pytest.mark.parametrize(("text", "due"), [
+    ("za 10 minut", NOW + timedelta(minutes=10)),
+    ("in 2 hours", NOW + timedelta(hours=2)),
+    ("za godzinę", NOW + timedelta(hours=1)),
+    ("za 5 sekund", NOW + timedelta(seconds=5)),
+    ("o 15:30", NOW.replace(hour=15, minute=30)),
     # 09:00 is in the past relative to 14:00 → rolls to tomorrow.
-    assert parse_when("o 9", NOW) == NOW.replace(hour=9, minute=0) + timedelta(days=1)
-    assert parse_when("jutro o 8:00", NOW) == NOW.replace(hour=8, minute=0) + timedelta(days=1)
-    assert parse_when("at 3pm", NOW) == NOW.replace(hour=15, minute=0)
-    assert parse_when("kompletny bełkot", NOW) is None
+    ("o 9", NOW.replace(hour=9) + timedelta(days=1)),
+    ("jutro o 8:00", NOW.replace(hour=8) + timedelta(days=1)),
+    ("at 3pm", NOW.replace(hour=15)),
+    ("kompletny bełkot", None),
+])
+def test_timeparse(text, due):
+    assert parse_when(text, NOW) == due
 
 
 # --- memory store ----------------------------------------------------------
@@ -127,32 +127,62 @@ def test_asleep_brushoff_speaks_only_for_command_like_utterances(tmp_path):
 def test_engine_remember_and_recall(tmp_path):
     a = _assistant(tmp_path)
     a.awake = True
-    r = a.route("zapamiętaj, że hasło do wifi to lato2026", now=NOW)
-    assert r.action == "note" and "lato2026" in r.text
+    a.route("zapamiętaj, że hasło do wifi to lato2026", now=NOW)
     rec = a.route("co pamiętasz?", now=NOW)
     assert rec.action == "recall" and "lato2026" in rec.text
 
 
-def test_engine_reminder_fires(tmp_path):
+@pytest.mark.parametrize(("said", "title", "stored", "spoken"), [
+    # a title is spoken back, not the long body
+    ("zapamiętaj: plan na weekend. Chcę pojechać w góry i odpocząć",
+     "plan na weekend", "góry", "plan na weekend"),
+    ("zapamiętaj: czy kupić mleko? tak, dwa litry", "czy kupić mleko", "dwa litry", ""),
+    ("zapamiętaj, że hasło do wifi to lato2026", "", "lato2026", "lato2026"),
+    ("zapamiętaj że hasło do wifi to lato2026", "", "lato2026", "lato2026"),
+], ids=["title", "title-with-question-mark", "untitled-comma", "untitled"])
+def test_remember_splits_title_and_content(tmp_path, said, title, stored, spoken):
     a = _assistant(tmp_path)
     a.awake = True
-    r = a.route("przypomnij mi żeby wyjąć pranie za 5 sekund", now=NOW)
+    r = a.route(said, now=NOW)
+    assert r.action == "note" and r.data["title"] == title
+    assert stored in r.data["text"] and spoken in r.text
+    assert not title or title not in r.data["text"]
+
+
+@pytest.mark.parametrize("said", [
+    "przypomnij mi żeby wyjąć pranie za 5 sekund",
+    "przypomnij mi za 5 sekund, że pranie",
+])
+def test_engine_reminder_fires(tmp_path, said):
+    a = _assistant(tmp_path)
+    a.awake = True
+    r = a.route(said, now=NOW)
     assert r.action == "reminder" and "pranie" in r.text
     assert a.due_reminders(NOW) == []
     fired = a.due_reminders(NOW + timedelta(seconds=6))
     assert len(fired) == 1 and "pranie" in fired[0].text
+    assert fired[0].text.startswith("Przypominam") and "⏰" not in fired[0].text
 
 
-def test_engine_news_rss_fallback_without_key(tmp_path):
-    # No Gemini key → the keyless RSS fallback still gives a brief.
-    a = _assistant(tmp_path, news_xml=(
-        "<rss><channel><title>F</title>"
-        "<item><title>Nagłówek pierwszy</title></item></channel></rss>"
-    ))
+def test_engine_news_without_gemini_reads_rss_never_the_chat_llm(tmp_path):
+    # No Gemini key → the keyless RSS fallback still gives a brief; the local
+    # LLM / OpenAI chat layer must NOT answer news.
+    a = Assistant(
+        memory=MemoryStore(tmp_path / "m.json"),
+        gemini=GeminiClient(api_key=""),
+        llm=LocalLlm(backend=_FakeLlm("local")),
+        openai=_openai("openai"),
+        news=NewsClient(transport=lambda _url: (
+            "<rss><channel><title>F</title>"
+            "<item><title>Świeży nagłówek</title></item></channel></rss>"
+        )),
+    )
     a.awake = True
     r = a.route("co w wiadomościach?", now=NOW)
     assert r.action == "news" and r.data.get("source") == "rss"
-    assert "Nagłówek pierwszy" in r.text
+    assert "Świeży nagłówek" in r.text
+    assert r.data.get("engine") not in ("local", "openai")
+    assert "local" not in r.text and "openai" not in r.text
 
 
 def test_engine_news_grounded_with_key(tmp_path):
@@ -199,53 +229,32 @@ def test_engine_news_short_error_when_all_unavailable(tmp_path):
     assert r.action == "error" and len(r.text) < 80  # short, spoken-friendly
 
 
-def _radio_assistant(tmp_path, monkeypatch):
-    monkeypatch.setenv("BLAZEN_CONFIG_ROOT", str(REPO / "configs"))
-    a = Assistant(memory=MemoryStore(tmp_path / "m.json"), gemini=GeminiClient(api_key=""))
+def _local_assistant(tmp_path, *, weather=None):
+    """An awake assistant whose chat model must stay out of the answer."""
+    a = Assistant(
+        memory=MemoryStore(tmp_path / "m.json"), gemini=GeminiClient(api_key=""),
+        llm=LocalLlm(backend=_FakeLlm("SHOULD NOT BE CALLED")), weather=weather,
+    )
     a.awake = True
     return a
 
 
-def test_engine_radio_play_trojka_pl(tmp_path, monkeypatch):
-    a = _radio_assistant(tmp_path, monkeypatch)
-    r = a.route("włącz Trójkę", now=NOW)
-    assert r.action == "radio_play" and r.data["id"] == "trojka"
-    assert r.data["url"].startswith("http") and "Trójk" in r.text
-
-
-def test_engine_radio_play_radio_krakow_pl(tmp_path, monkeypatch):
-    a = _radio_assistant(tmp_path, monkeypatch)
-    r = a.route("puść Radio Kraków", now=NOW)
-    assert r.action == "radio_play" and r.data["id"] == "radio-krakow"
-
-
-def test_engine_radio_offer_when_unspecified_pl(tmp_path, monkeypatch):
-    a = _radio_assistant(tmp_path, monkeypatch)
-    r = a.route("włącz radio", now=NOW)
-    assert r.action == "radio_offer" and "Trójka" in r.text and "?" in r.text
-
-
-def test_engine_radio_stop_pl(tmp_path, monkeypatch):
-    a = _radio_assistant(tmp_path, monkeypatch)
-    r = a.route("wyłącz radio", now=NOW)
-    assert r.action == "radio_stop"
-
-
-def test_engine_radio_play_en(tmp_path, monkeypatch):
-    a = _radio_assistant(tmp_path, monkeypatch)
-    r = a.route("play the radio, channel three", now=NOW)
-    assert r.action == "radio_play" and r.data["id"] == "trojka" and r.language == "en"
-
-
-def test_engine_radio_does_not_reach_llm(tmp_path, monkeypatch):
+@pytest.mark.parametrize(("said", "action", "lang", "station", "spoken"), [
+    ("włącz Trójkę", "radio_play", "pl", "trojka", "Trójk"),
+    ("puść Radio Kraków", "radio_play", "pl", "radio-krakow", ""),
+    ("play the radio, channel three", "radio_play", "en", "trojka", ""),
+    ("włącz radio", "radio_offer", "pl", None, "Trójka"),   # no station named → asks
+    ("wyłącz radio", "radio_stop", "pl", None, ""),
+])
+def test_engine_radio(tmp_path, monkeypatch, said, action, lang, station, spoken):
     monkeypatch.setenv("BLAZEN_CONFIG_ROOT", str(REPO / "configs"))
-    a = Assistant(
-        memory=MemoryStore(tmp_path / "m.json"), gemini=GeminiClient(api_key=""),
-        llm=LocalLlm(backend=_FakeLlm("SHOULD NOT BE CALLED")),
-    )
-    a.awake = True
-    r = a.route("włącz Trójkę", now=NOW)
-    assert r.action == "radio_play" and "SHOULD NOT" not in r.text
+    r = _local_assistant(tmp_path).route(said, now=NOW)
+    assert (r.action, r.language) == (action, lang)
+    assert spoken in r.text and "SHOULD NOT" not in r.text
+    if action == "radio_play":
+        assert r.data["id"] == station and r.data["url"].startswith("http")
+    if action == "radio_offer":
+        assert "?" in r.text
 
 
 def _weather_client(*, temp=18.0, feels=17.0, code=3, wind=12.0, geo=None):
@@ -261,36 +270,40 @@ def _weather_client(*, temp=18.0, feels=17.0, code=3, wind=12.0, geo=None):
     return WeatherClient(transport=transport)
 
 
-def test_engine_weather_defaults_to_krakow_pl(tmp_path):
-    a = Assistant(
-        memory=MemoryStore(tmp_path / "m.json"), gemini=GeminiClient(api_key=""),
-        weather=_weather_client(temp=18.4, code=3),
-    )
-    a.awake = True
-    r = a.route("jaka jest pogoda", now=NOW)  # no city → default Kraków
-    assert r.action == "weather" and r.language == "pl"
-    assert "Kraków" in r.text and "18" in r.text and "pochmurno" in r.text and "°C" in r.text
+_LONDON = [{"name": "London", "latitude": 51.5, "longitude": -0.12}]
 
 
-def test_engine_weather_named_city_geocoded_en(tmp_path):
-    a = Assistant(
-        memory=MemoryStore(tmp_path / "m.json"), gemini=GeminiClient(api_key=""),
-        weather=_weather_client(temp=9.0, code=61,
-                                geo=[{"name": "London", "latitude": 51.5, "longitude": -0.12}]),
-    )
-    a.awake = True
-    r = a.route("what's the weather in London", now=NOW)
-    assert r.action == "weather" and r.language == "en"
-    assert "London" in r.text and "rain" in r.text.lower()
-
-
-@pytest.mark.parametrize(("text", "said"), [
-    ("jaka pogoda jutro", "Kraków, jutro: szansa opadów 40%, lekki deszcz, od 2 do 7°C."),
-    ("jaka pogoda w Gdańsku jutro", "Gdańsk, jutro: szansa opadów 40%, lekki deszcz, od 2 do 7°C."),
-    ("what's the weather in Gdansk tomorrow",
-     "Gdańsk, tomorrow: chance of rain 40%, light rain, 2 to 7°C."),
+@pytest.mark.parametrize(("said", "lang", "client", "spoken"), [
+    # no city → default Kraków
+    ("jaka jest pogoda", "pl", {"temp": 18.4, "code": 3}, ["Kraków", "18", "pochmurno", "°C"]),
+    ("pogoda", "pl", {"temp": 5.0, "code": 0}, ["Kraków", "5"]),
+    ("what's the weather in London", "en", {"temp": 9.0, "code": 61, "geo": _LONDON},
+     ["London", "rain"]),
 ])
-def test_engine_weather_tomorrow(tmp_path, text, said):
+def test_engine_weather_now(tmp_path, said, lang, client, spoken):
+    # Weather must be answered by the weather client, never the chat model.
+    r = _local_assistant(tmp_path, weather=_weather_client(**client)).route(said, now=NOW)
+    assert r.action == "weather" and r.language == lang
+    assert all(s in r.text for s in spoken) and "SHOULD NOT" not in r.text
+
+
+@pytest.mark.parametrize(("text", "action", "said"), [   # NOW is a Friday
+    ("jaka pogoda jutro", "weather", "Kraków, jutro: szansa opadów 10%, bezchmurnie, od 8 do 9°C."),
+    ("jaka pogoda w Gdańsku jutro", "weather",
+     "Gdańsk, jutro: szansa opadów 10%, bezchmurnie, od 8 do 9°C."),
+    ("what's the weather in Gdansk tomorrow", "weather",
+     "Gdańsk, tomorrow: chance of rain 10%, clear sky, 8 to 9°C."),
+    ("jaka pogoda w niedzielę", "weather",
+     "Kraków, w niedzielę: szansa opadów 40%, lekki deszcz, od 2 do 7°C."),
+    ("jaka pogoda w Gdańsku w niedzielę", "weather",
+     "Gdańsk, w niedzielę: szansa opadów 40%, lekki deszcz, od 2 do 7°C."),
+    ("jaka pogoda w niedzielę w Gdańsku", "weather",
+     "Gdańsk, w niedzielę: szansa opadów 40%, lekki deszcz, od 2 do 7°C."),
+    ("what's the weather in Gdansk on Sunday", "weather",
+     "Gdańsk, on Sunday: chance of rain 40%, light rain, 2 to 7°C."),
+    ("jaka pogoda we wtorek", "error", "Nie mam prognozy pogody na wtorek."),
+])
+def test_engine_weather_on_a_day(tmp_path, text, action, said):
     from blazend.domains.ai_orchestrator.adapters.rpi5.assistant.weather import WeatherClient
 
     def transport(url):
@@ -299,62 +312,11 @@ def test_engine_weather_tomorrow(tmp_path, text, said):
             assert any(f"name={n}&" in url for n in ("Gda%C5%84sku", "Gda%C5%84sk", "Gdansk")), url
             return {"results": [{"name": "Gdańsk", "latitude": 54.35, "longitude": 18.65}]}
         return {"current": {"temperature_2m": 15.0, "weather_code": 3},
-                "daily": {"precipitation_probability_max": [70, 40], "weather_code": [3, 61],
-                          "temperature_2m_max": [24.0, 7.4], "temperature_2m_min": [15.0, 2.0]}}
-
-    a = Assistant(
-        memory=MemoryStore(tmp_path / "m.json"), gemini=GeminiClient(api_key=""),
-        weather=WeatherClient(transport=transport),
-    )
-    a.awake = True
-    r = a.route(text, now=NOW)
-    assert r.action == "weather" and r.text == said
-
-
-@pytest.mark.parametrize(("text", "said"), [   # NOW is a Friday
-    ("jaka pogoda w niedzielę", "Kraków, w niedzielę: szansa opadów 40%, lekki deszcz, od 2 do 7°C."),
-    ("jaka pogoda w Gdańsku w niedzielę", "Gdańsk, w niedzielę: szansa opadów 40%, lekki deszcz, od 2 do 7°C."),
-    ("jaka pogoda w niedzielę w Gdańsku", "Gdańsk, w niedzielę: szansa opadów 40%, lekki deszcz, od 2 do 7°C."),
-    ("what's the weather in Gdansk on Sunday",
-     "Gdańsk, on Sunday: chance of rain 40%, light rain, 2 to 7°C."),
-    ("jaka pogoda we wtorek", "Nie mam prognozy pogody na wtorek."),
-])
-def test_engine_weather_on_a_weekday(tmp_path, text, said):
-    from blazend.domains.ai_orchestrator.adapters.rpi5.assistant.weather import WeatherClient
-
-    def transport(url):
-        if "geocoding-api" in url:
-            assert any(f"name={n}&" in url for n in ("Gda%C5%84sku", "Gda%C5%84sk", "Gdansk")), url
-            return {"results": [{"name": "Gdańsk", "latitude": 54.35, "longitude": 18.65}]}
-        return {"current": {"temperature_2m": 15.0, "weather_code": 3},
                 "daily": {"precipitation_probability_max": [70, 10, 40], "weather_code": [3, 0, 61],
                           "temperature_2m_max": [24.0, 9.0, 7.4], "temperature_2m_min": [15.0, 8.0, 2.0]}}
 
-    a = Assistant(
-        memory=MemoryStore(tmp_path / "m.json"), gemini=GeminiClient(api_key=""),
-        weather=WeatherClient(transport=transport),
-    )
-    a.awake = True
-    assert a.route(text, now=NOW).text == said
-
-
-def test_engine_weather_does_not_reach_llm(tmp_path):
-    # Weather must be answered by the weather client, never the chat model.
-    a = Assistant(
-        memory=MemoryStore(tmp_path / "m.json"), gemini=GeminiClient(api_key=""),
-        llm=LocalLlm(backend=_FakeLlm("SHOULD NOT BE CALLED")),
-        weather=_weather_client(temp=5.0, code=0),
-    )
-    a.awake = True
-    r = a.route("pogoda", now=NOW)
-    assert r.action == "weather" and "SHOULD NOT" not in r.text
-
-
-def test_engine_chat_with_key(tmp_path):
-    a = _assistant(tmp_path, gemini_reply="Mam się dobrze, dziękuję!")
-    a.awake = True
-    r = a.route("sprawdź jak się masz?", now=NOW)
-    assert r.action == "chat" and "dziękuję" in r.text
+    r = _local_assistant(tmp_path, weather=WeatherClient(transport=transport)).route(text, now=NOW)
+    assert (r.action, r.text) == (action, said)
 
 
 # --- local LLM (first) + OpenAI (second layer) -----------------------------
@@ -376,62 +338,48 @@ def _openai(reply):
     return OpenAiClient(api_key="test-key", transport=transport)
 
 
-def test_engine_chat_prefers_local_llm(tmp_path):
+@pytest.mark.parametrize(("llm", "openai", "gemini", "engine", "text"), [
+    ("Mam się świetnie.", "z OpenAI", None, "local", "Mam się świetnie."),
+    (None, "Cześć z OpenAI.", None, "openai", "Cześć z OpenAI."),
+    (None, None, "Mam się dobrze, dziękuję!", None, "Mam się dobrze, dziękuję!"),
+], ids=["local-first", "openai-second", "gemini-key-only"])
+def test_engine_chat_ladder(tmp_path, llm, openai, gemini, engine, text):
     a = Assistant(
         memory=MemoryStore(tmp_path / "m.json"),
-        gemini=GeminiClient(api_key=""),
-        llm=LocalLlm(backend=_FakeLlm("Mam się świetnie.")),
-        openai=_openai("z OpenAI"),
+        gemini=GeminiClient(api_key="test-key" if gemini else "",
+                            transport=_fake_transport(gemini or "")),
+        llm=LocalLlm(backend=_FakeLlm(llm)) if llm else None,
+        openai=_openai(openai) if openai else None,
     )
     a.awake = True
     r = a.route("sprawdź jak się masz?", now=NOW)
-    assert r.action == "chat" and r.data.get("engine") == "local"
-    assert "świetnie" in r.text
+    assert r.action == "chat" and r.text == text
+    assert engine is None or r.data.get("engine") == engine
 
 
-def test_engine_time_query_pl(tmp_path):
-    a = Assistant(memory=MemoryStore(tmp_path / "m.json"), gemini=GeminiClient(api_key=""))
+def test_engine_chat_canned_when_nothing(tmp_path):
+    a = _assistant(tmp_path)  # no key, no llm, no openai
     a.awake = True
-    r = a.route("która godzina", now=NOW)  # NOW = 14:00
-    assert r.action == "time" and r.language == "pl"
+    r = a.route("sprawdź jak się masz?", now=NOW)
+    assert r.action == "chat" and r.data.get("needs_key")
+
+
+@pytest.mark.parametrize(("said", "minute", "action", "lang", "spoken"), [   # NOW = 2026-06-12 14:00
     # Polish time-words, not digits: 14:00 → "czternasta". See assistant/plnum.py.
-    assert "czternasta" in r.text.lower() and "godzina" in r.text.lower()
-
-
-def test_engine_time_query_en(tmp_path):
-    a = Assistant(memory=MemoryStore(tmp_path / "m.json"), gemini=GeminiClient(api_key=""))
-    a.awake = True
-    r = a.route("what time is it", now=NOW)
-    assert r.action == "time" and r.language == "en"
-    assert "2:00 PM" in r.text and "time" in r.text.lower()
-
-
-def test_engine_date_query_pl(tmp_path):
-    a = Assistant(memory=MemoryStore(tmp_path / "m.json"), gemini=GeminiClient(api_key=""))
-    a.awake = True
-    r = a.route("jaki dziś dzień", now=NOW)  # NOW = 2026-06-12
-    assert r.action == "date" and r.language == "pl"
-    assert "czerwca" in r.text and "2026" in r.text and "12" in r.text
-
-
-def test_engine_date_query_en(tmp_path):
-    a = Assistant(memory=MemoryStore(tmp_path / "m.json"), gemini=GeminiClient(api_key=""))
-    a.awake = True
-    r = a.route("what's the date", now=NOW)
-    assert r.action == "date" and r.language == "en"
-    assert "June" in r.text and "12" in r.text and "2026" in r.text
-
-
-def test_engine_time_query_does_not_reach_llm(tmp_path):
+    ("która godzina", 0, "time", "pl", ["godzina", "czternasta"]),
+    ("która jest godzina?", 0, "time", "pl", ["godzina", "czternasta"]),
+    ("która godzina", 5, "time", "pl", ["czternasta zero pięć"]),
+    ("która godzina", 40, "time", "pl", ["czternasta czterdzieści"]),
+    ("która godzina", 37, "time", "pl", ["czternasta trzydzieści siedem"]),
+    ("what time is it", 0, "time", "en", ["time", "2:00 pm"]),
+    ("jaki dziś dzień", 0, "date", "pl", ["12", "czerwca", "2026"]),
+    ("what's the date", 0, "date", "en", ["june", "12", "2026"]),
+])
+def test_engine_clock_answers_locally(tmp_path, said, minute, action, lang, spoken):
     # The clock must be answered locally — never punted to the model.
-    a = Assistant(
-        memory=MemoryStore(tmp_path / "m.json"),
-        gemini=GeminiClient(api_key=""),
-        llm=LocalLlm(backend=_FakeLlm("SHOULD NOT BE CALLED")),
-    )
-    a.awake = True
-    r = a.route("która jest godzina?", now=NOW)
-    assert r.action == "time" and "SHOULD NOT" not in r.text
+    r = _local_assistant(tmp_path).route(said, now=NOW.replace(minute=minute))
+    assert (r.action, r.language) == (action, lang)
+    assert all(s in r.text.lower() for s in spoken) and "SHOULD NOT" not in r.text
 
 
 class _FakeStreamLlm(_FakeLlm):
@@ -477,46 +425,6 @@ def test_engine_non_chat_path_ignores_streaming_hooks(tmp_path):
                 on_sentence=lambda s, lang: spoken.append(s))
     assert r.action == "note" and spoken == []
     assert not r.data.get("streamed")
-
-
-def test_engine_chat_falls_back_to_openai(tmp_path):
-    a = Assistant(
-        memory=MemoryStore(tmp_path / "m.json"),
-        gemini=GeminiClient(api_key=""),
-        llm=None,
-        openai=_openai("Cześć z OpenAI."),
-    )
-    a.awake = True
-    r = a.route("sprawdź opowiedz dowcip", now=NOW)
-    assert r.action == "chat" and r.data.get("engine") == "openai"
-    assert "OpenAI" in r.text
-
-
-def test_engine_chat_canned_when_nothing(tmp_path):
-    a = _assistant(tmp_path)  # no key, no llm, no openai
-    a.awake = True
-    r = a.route("sprawdź jak się masz?", now=NOW)
-    assert r.action == "chat" and r.data.get("needs_key")
-
-
-def test_engine_news_never_uses_chat_llm(tmp_path):
-    # News must NOT be answered by the local LLM / OpenAI chat layer — only
-    # Gemini grounding or the RSS fallback.
-    a = Assistant(
-        memory=MemoryStore(tmp_path / "m.json"),
-        gemini=GeminiClient(api_key=""),
-        llm=LocalLlm(backend=_FakeLlm("local")),
-        openai=_openai("openai"),
-        news=NewsClient(transport=lambda _url: (
-            "<rss><channel><title>F</title>"
-            "<item><title>Świeży nagłówek</title></item></channel></rss>"
-        )),
-    )
-    a.awake = True
-    r = a.route("co w wiadomościach?", now=NOW)
-    assert r.action == "news" and r.data.get("source") == "rss"
-    assert r.data.get("engine") not in ("local", "openai")
-    assert "local" not in r.text and "openai" not in r.text
 
 
 # --- user's name (S2) ------------------------------------------------------
@@ -586,23 +494,6 @@ class _FakeEmbedder:
         return [weekend, wifi, 0.1]
 
 
-def test_remember_titled_note_splits_title_and_content(tmp_path):
-    a = _assistant(tmp_path)
-    a.awake = True
-    r = a.route("zapamiętaj: plan na weekend. Chcę pojechać w góry i odpocząć", now=NOW)
-    assert r.action == "note"
-    assert r.data["title"] == "plan na weekend"
-    assert "góry" in r.data["text"] and "weekend" not in r.data["text"]
-    assert "plan na weekend" in r.text  # speaks the title back, not the long body
-
-
-def test_remember_untitled_note_back_compat(tmp_path):
-    a = _assistant(tmp_path)
-    a.awake = True
-    r = a.route("zapamiętaj że hasło do wifi to lato2026", now=NOW)
-    assert r.action == "note" and r.data["title"] == "" and "lato2026" in r.data["text"]
-
-
 def test_chat_injects_relevant_note_into_system_prompt(tmp_path):
     fake = _FakeLlm("ok")
     a = Assistant(
@@ -620,14 +511,6 @@ def test_chat_injects_relevant_note_into_system_prompt(tmp_path):
     assert "lato2026" not in system  # the irrelevant note was filtered by score
 
 
-def test_remember_title_with_question_mark_separator(tmp_path):
-    a = _assistant(tmp_path)
-    a.awake = True
-    r = a.route("zapamiętaj: czy kupić mleko? tak, dwa litry", now=NOW)
-    assert r.action == "note"
-    assert r.data["title"] == "czy kupić mleko" and "dwa litry" in r.data["text"]
-
-
 def test_chat_no_note_context_when_embedder_absent(tmp_path):
     # No embedder → lexical fallback, nothing injected into the system prompt.
     fake = _FakeLlm("ok")
@@ -638,8 +521,9 @@ def test_chat_no_note_context_when_embedder_absent(tmp_path):
     )
     a.awake = True
     a.route("zapamiętaj: plan na weekend. góry", now=NOW)
-    a.route("co planuję?", now=NOW)
-    system = (fake.last_system or "").lower()
+    a.route("sprawdź co planuję?", now=NOW)
+    assert fake.last_system is not None  # the model was asked
+    system = fake.last_system.lower()
     assert "notatki użytkownika" not in system and "saved notes" not in system
 
 
@@ -713,27 +597,17 @@ def test_engine_reminder_task_text_is_clean(tmp_path):
     assert "," not in r.text.split(":")[1]  # task half has no orphan commas
 
 
-def test_engine_alarm_vocabulary(tmp_path):
+@pytest.mark.parametrize(("said", "category", "stored", "spoken"), [
+    ("ustaw alarm za 10 minut", "alarm", "", "budzik"),
+    ("set an alarm in 10 minutes", "alarm", "", ""),
+    ("dodaj wydarzenie spotkanie z Anną o 15:00", "event", "spotkanie z Anną", ""),
+])
+def test_engine_reminder_category(tmp_path, said, category, stored, spoken):
     a = _assistant(tmp_path)
     a.awake = True
-    r = a.route("ustaw alarm za 10 minut", now=NOW)
-    assert r.action == "reminder" and r.data["category"] == "alarm"
-    assert "udzik" in r.text or "larm" in r.text  # "budzik"/"alarm" wording
-
-
-def test_engine_event_vocabulary(tmp_path):
-    a = _assistant(tmp_path)
-    a.awake = True
-    r = a.route("dodaj wydarzenie spotkanie z Anną o 15:00", now=NOW)
-    assert r.action == "reminder" and r.data["category"] == "event"
-    assert "spotkanie z Anną" in r.data["text"]
-
-
-def test_engine_alarm_vocabulary_en(tmp_path):
-    a = _assistant(tmp_path)
-    a.awake = True
-    r = a.route("set an alarm in 10 minutes", now=NOW)
-    assert r.action == "reminder" and r.data["category"] == "alarm"
+    r = a.route(said, now=NOW)
+    assert r.action == "reminder" and r.data["category"] == category
+    assert stored in r.data["text"] and spoken in r.text.lower()
 
 
 def test_engine_recall_reminders_broadened(tmp_path):
@@ -742,16 +616,6 @@ def test_engine_recall_reminders_broadened(tmp_path):
     a.route("ustaw alarm za 10 minut", now=NOW)
     r = a.route("co mam zaplanowane", now=NOW)
     assert r.action == "recall" and "budzik" in r.text  # the broadened phrase lists it
-
-
-def test_engine_due_reminder_spoken_without_emoji(tmp_path):
-    a = _assistant(tmp_path)
-    a.awake = True
-    a.route("przypomnij mi za 5 sekund, że pranie", now=NOW)
-    fired = a.due_reminders(NOW + timedelta(seconds=6))
-    assert len(fired) == 1
-    assert "⏰" not in fired[0].text and "pranie" in fired[0].text
-    assert fired[0].text.startswith("Przypominam")
 
 
 # --- voice notes (S3) ------------------------------------------------------
@@ -769,19 +633,14 @@ def test_engine_voice_note_record_intent(tmp_path):
     assert a.route("record a voice note", now=NOW).action == "voice_note_record"
 
 
-def test_engine_voice_note_play_empty(tmp_path):
-    a = _assistant(tmp_path)
-    a.awake = True
-    r = a.route("odtwórz notatki", now=NOW)
-    assert r.action == "voice_note_play" and r.data["paths"] == []
-
-
-def test_engine_voice_note_play_lists_stored(tmp_path):
+@pytest.mark.parametrize(("said", "stored"), [("odtwórz notatki", 0), ("play my voice notes", 1)])
+def test_engine_voice_note_play_lists_what_is_stored(tmp_path, said, stored):
     mem = MemoryStore(tmp_path / "m.json")
-    mem.add_voice_note(tmp_path / "a.wav", now=NOW, duration_s=2.0)
+    for i in range(stored):
+        mem.add_voice_note(tmp_path / f"{i}.wav", now=NOW, duration_s=2.0)
     a = Assistant(memory=mem, gemini=GeminiClient(api_key=""), always_awake=True)
-    r = a.route("play my voice notes", now=NOW)
-    assert r.action == "voice_note_play" and len(r.data["paths"]) == 1
+    r = a.route(said, now=NOW)
+    assert r.action == "voice_note_play" and len(r.data["paths"]) == stored
 
 
 def test_engages_probe_is_pure_and_matches_route_gating(tmp_path):
@@ -840,33 +699,19 @@ def _with_memories(a: Assistant) -> Assistant:
     return a
 
 
-def test_local_backend_receives_the_memory_block(tmp_path):
+@pytest.mark.parametrize(("backend_name", "knob", "sees_memories"), [
+    ("bielik-1.5b", {}, True),
+    ("gpt-5.5", {}, False),   # the default: a cloud model gets no memories
+    ("gpt-5.5", {"notes_share_with_cloud": True}, True),
+], ids=["local", "cloud-denied-by-default", "cloud-opted-in"])
+def test_who_receives_the_memory_block(tmp_path, backend_name, knob, sees_memories):
     backend = _CapBackend()
     a = _with_memories(Assistant(
         memory=MemoryStore(tmp_path / "m.json"), gemini=GeminiClient(api_key=""),
-        router=_OneBackendRouter("bielik-1.5b", backend)))
+        router=_OneBackendRouter(backend_name, backend), **knob))
     a._chat("jak działa filtr?", "pl")
-    assert backend.seen is not None and "sekretna notatka" in backend.seen
-
-
-def test_cloud_backend_is_denied_the_memory_block_by_default(tmp_path):
-    backend = _CapBackend()
-    a = _with_memories(Assistant(
-        memory=MemoryStore(tmp_path / "m.json"), gemini=GeminiClient(api_key=""),
-        router=_OneBackendRouter("gpt-5.5", backend)))
-    a._chat("jak działa filtr?", "pl")
-    assert backend.seen is not None and "sekretna notatka" not in backend.seen
+    assert backend.seen is not None and ("sekretna notatka" in backend.seen) is sees_memories
     assert "Dżesika" in backend.seen or "Jessica" in backend.seen  # persona intact
-
-
-def test_share_with_cloud_knob_opts_in(tmp_path):
-    backend = _CapBackend()
-    a = _with_memories(Assistant(
-        memory=MemoryStore(tmp_path / "m.json"), gemini=GeminiClient(api_key=""),
-        router=_OneBackendRouter("gpt-5.5", backend),
-        notes_share_with_cloud=True))
-    a._chat("jak działa filtr?", "pl")
-    assert backend.seen is not None and "sekretna notatka" in backend.seen
 
 
 def test_gemini_chat_fallback_is_denied_memories_by_default(tmp_path):
