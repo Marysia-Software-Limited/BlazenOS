@@ -10,10 +10,6 @@ CFG = Path(__file__).resolve().parents[3] / "configs" / "voice-policy.yaml"
 VALID_CONFIRM = {"never", "single", "loud", "double_loud", "timed_window"}
 
 
-def test_loads():
-    yaml.safe_load(CFG.read_text())
-
-
 def test_every_allow_has_known_confirm():
     data = yaml.safe_load(CFG.read_text())
     for k, v in data.get("allow_voice_mutation", {}).items():

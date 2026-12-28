@@ -1,6 +1,8 @@
 """Tier 0 — the incremental sentence slicer for streaming TTS."""
 from __future__ import annotations
 
+import pytest
+
 from blazend.domains.ai_orchestrator.adapters.rpi5.assistant.sentences import SentenceSlicer
 
 
@@ -21,60 +23,36 @@ def test_emits_sentence_only_once_terminal_plus_space_seen():
     assert s.flush() == ["Jak"]
 
 
-def test_splits_multiple_sentences_in_one_chunk():
-    out = _feed_all(["To jest pierwsze. To drugie! A trzecie?"])
-    assert out == ["To jest pierwsze.", "To drugie!", "A trzecie?"]
-
-
-def test_splits_across_token_boundaries():
+@pytest.mark.parametrize(("chunks", "sentences"), [
+    pytest.param(["To jest pierwsze. To drugie! A trzecie?"],
+                 ["To jest pierwsze.", "To drugie!", "A trzecie?"], id="three-in-one-chunk"),
     # Tokens arrive one fragment at a time, as from an LLM stream.
-    out = _feed_all(["Dwa", " plus", " dwa", " to", " cztery", ".", " Koniec", "."])
-    assert out == ["Dwa plus dwa to cztery.", "Koniec."]
-
-
-def test_polish_abbreviations_do_not_split():
-    out = _feed_all(["Kup mleko, chleb, jajka itd. ", "Reszta potem."])
-    assert out == ["Kup mleko, chleb, jajka itd. Reszta potem."]
-
-
-def test_np_abbreviation_mid_sentence():
-    out = _feed_all(["Owoce, np. jabłka i gruszki, są zdrowe. ", "To wszystko."])
-    assert out == ["Owoce, np. jabłka i gruszki, są zdrowe.", "To wszystko."]
-
-
-def test_decimal_point_does_not_split():
-    out = _feed_all(["Pi to około 3.14 w przybliżeniu. ", "Tak."])
-    assert out == ["Pi to około 3.14 w przybliżeniu.", "Tak."]
-
-
-def test_single_letter_initial_does_not_split():
-    out = _feed_all(["Spotkałem J. Kowalskiego wczoraj. ", "Miło."])
-    assert out == ["Spotkałem J. Kowalskiego wczoraj.", "Miło."]
-
-
-def test_ellipsis_is_one_boundary():
-    out = _feed_all(["No więc... ", "Tak myślę."])
-    assert out == ["No więc...", "Tak myślę."]
-
-
-def test_numbered_list_ordinal_stays_with_its_item():
+    pytest.param(["Dwa", " plus", " dwa", " to", " cztery", ".", " Koniec", "."],
+                 ["Dwa plus dwa to cztery.", "Koniec."], id="across-token-boundaries"),
+    pytest.param(["Kup mleko, chleb, jajka itd. ", "Reszta potem."],
+                 ["Kup mleko, chleb, jajka itd. Reszta potem."], id="abbreviation-itd"),
+    pytest.param(["Owoce, np. jabłka i gruszki, są zdrowe. ", "To wszystko."],
+                 ["Owoce, np. jabłka i gruszki, są zdrowe.", "To wszystko."],
+                 id="abbreviation-np-mid-sentence"),
+    pytest.param(["Pi to około 3.14 w przybliżeniu. ", "Tak."],
+                 ["Pi to około 3.14 w przybliżeniu.", "Tak."], id="decimal-point"),
+    pytest.param(["Spotkałem J. Kowalskiego wczoraj. ", "Miło."],
+                 ["Spotkałem J. Kowalskiego wczoraj.", "Miło."], id="single-letter-initial"),
+    pytest.param(["No więc... ", "Tak myślę."], ["No więc...", "Tak myślę."],
+                 id="ellipsis-is-one-boundary"),
     # "1." / "2." are list markers, not standalone sentences.
-    out = _feed_all([
-        "1. Koty są niezależne. ",
-        "2. Lubią spać. ",
-        "3. Mruczą.",
-    ])
-    assert out == ["1. Koty są niezależne.", "2. Lubią spać.", "3. Mruczą."]
-
-
-def test_four_digit_year_still_ends_a_sentence():
-    out = _feed_all(["To było w 2024. ", "Potem przyszedł rok 2025."])
-    assert out == ["To było w 2024.", "Potem przyszedł rok 2025."]
-
-
-def test_english_sentences_split_too():
-    out = _feed_all(["Hello there. ", "How are you?"])
-    assert out == ["Hello there.", "How are you?"]
+    pytest.param(["1. Koty są niezależne. ", "2. Lubią spać. ", "3. Mruczą."],
+                 ["1. Koty są niezależne.", "2. Lubią spać.", "3. Mruczą."],
+                 id="list-ordinal-stays-with-its-item"),
+    pytest.param(["To było w 2024. ", "Potem przyszedł rok 2025."],
+                 ["To było w 2024.", "Potem przyszedł rok 2025."],
+                 id="four-digit-year-ends-a-sentence"),
+    pytest.param(["Hello there. ", "How are you?"], ["Hello there.", "How are you?"],
+                 id="english"),
+    pytest.param([""], [], id="empty-input"),
+])
+def test_slices(chunks, sentences):
+    assert _feed_all(chunks) == sentences
 
 
 def test_flush_returns_unterminated_tail():
@@ -82,9 +60,3 @@ def test_flush_returns_unterminated_tail():
     assert s.feed("Reply with no terminator") == []
     assert s.flush() == ["Reply with no terminator"]
     assert s.flush() == []  # buffer drained
-
-
-def test_empty_input_is_noop():
-    s = SentenceSlicer()
-    assert s.feed("") == []
-    assert s.flush() == []

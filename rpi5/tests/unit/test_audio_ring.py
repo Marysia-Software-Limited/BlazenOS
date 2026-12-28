@@ -7,6 +7,7 @@ Exercises the Python writer/reader pair; the byte layout must match the Rust
 from __future__ import annotations
 
 import numpy as np
+import pytest
 
 from blazend.domains.voice_input.adapters.rpi5.audio import (
     HEADER_BYTES,
@@ -33,38 +34,21 @@ def test_header_and_roundtrip(tmp_path):
         assert list(r.read_range(0, 4)) == [1, 2, 3, 4]
 
 
-def test_wraparound_keeps_newest_frames():
-    import tempfile
-    from pathlib import Path
-
-    with tempfile.TemporaryDirectory() as d:
-        path = Path(d) / "ring.shm"
-        with RingWriter(path, capacity_frames=4) as w:
-            w.push(np.array([10, 20, 30, 40], dtype=np.int16))  # fills
-            w.push(np.array([50, 60], dtype=np.int16))  # overwrites slots 0,1
-            assert w.write_pos == 6
-        with RingReader(path) as r:
-            # frames [2,6) = the four most recent, in order
-            assert list(r.read_range(2, 6)) == [30, 40, 50, 60]
-
-
-def test_read_clamped_to_capacity(tmp_path):
+@pytest.mark.parametrize(
+    ("pushes", "begin", "end", "frames"),
+    [
+        # [2,6) = the four most recent, in order, after slots 0,1 were overwritten
+        pytest.param([[10, 20, 30, 40], [50, 60]], 2, 6, [30, 40, 50, 60], id="wraparound"),
+        # asks 10, only 4 survive
+        pytest.param([list(range(10))], 0, 10, [6, 7, 8, 9], id="clamped-to-capacity"),
+        pytest.param([], 0, 0, [], id="empty"),
+    ],
+)
+def test_read_range_of_a_four_frame_ring(tmp_path, pushes, begin, end, frames):
     path = tmp_path / "ring.shm"
     with RingWriter(path, capacity_frames=4) as w:
-        w.push(np.arange(10, dtype=np.int16))  # 0..9, wraps
+        for push in pushes:
+            w.push(np.array(push, dtype=np.int16))
+        assert w.write_pos == sum(map(len, pushes))
     with RingReader(path) as r:
-        out = r.read_range(0, 10)  # asks 10, only 4 survive
-        assert len(out) == 4
-        assert list(out) == [6, 7, 8, 9]
-
-
-def test_empty_read():
-    import tempfile
-    from pathlib import Path
-
-    with tempfile.TemporaryDirectory() as d:
-        path = Path(d) / "ring.shm"
-        with RingWriter(path, capacity_frames=4):
-            pass
-        with RingReader(path) as r:
-            assert len(r.read_range(0, 0)) == 0
+        assert list(r.read_range(begin, end)) == frames
