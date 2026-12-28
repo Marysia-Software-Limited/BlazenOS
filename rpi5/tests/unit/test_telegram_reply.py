@@ -44,6 +44,9 @@ _NEW_PHRASES = [
     "telegram.reply.empty",
     "telegram.reply.too_long",
     "telegram.reply.disabled",
+    "telegram.send.no_contact",
+    "telegram.send.no_contacts",
+    "telegram.send.gone",
 ]
 
 
@@ -256,6 +259,7 @@ def test_sweep_never_raises_on_a_missing_directory(tmp_path):
 
 _INTENTS = {"intents": [
     {"name": "telegram_reply", "action": "tool_call", "tool": "telegram.send_reply"},
+    {"name": "telegram_send", "action": "tool_call", "tool": "telegram.send_message"},
     {"name": "apply_change", "action": "confirm_loud"},
     {"name": "cancel_change", "action": "cancel_pending"},
     {"name": "reboot", "action": "mutate",
@@ -367,7 +371,7 @@ def test_telegram_reply_unstaged_is_failed_at_once(tmp_path, monkeypatch):
     calls: list = []
     d._wait_outcome = _recorder("sent", calls)
     monkeypatch.setattr(telegram_reply_module, "send_request",
-                        lambda runtime, text: "")
+                        lambda runtime, text, to="last": "")
     d.dispatch("telegram_reply", {"text": "będę za godzinę"}, "pl")
     r = d.dispatch("apply_change", {}, "pl")
     assert r.action == "denied"
@@ -560,3 +564,149 @@ def test_send_request_without_to_keeps_the_last_default(tmp_path):
     payload = json.loads((tmp_path / "telegram-out" / f"{req_id}.json")
                          .read_text(encoding="utf-8"))
     assert payload == {"to": "last", "text": "hi"}
+
+
+# ----- dispatcher: telegram.send_message to a named contact -----------------
+
+
+def test_telegram_send_ask_then_confirm_reaches_named_contact(tmp_path):
+    d, _ = _dispatcher(tmp_path)
+    _write_contacts(tmp_path, _CONTACTS)
+    calls: list = []
+    d._wait_outcome = _recorder("sent", calls)
+    ask = d.dispatch("telegram_send", {"who": "Ani", "text": "kup mleko"}, "pl")
+    assert ask.action == "pending" and ask.data["intent"] == "telegram_send"
+    assert "Anna" in ask.speak and "kup mleko" in ask.speak
+    assert d.awaits_confirmation
+    assert _out_files(tmp_path) == []
+    done = d.dispatch("apply_change", {}, "pl")
+    assert done.action == "confirmed" and done.data["outcome"] == "sent"
+    assert len(_out_files(tmp_path)) == 1
+    payload = json.loads(_out_files(tmp_path)[0].read_text(encoding="utf-8"))
+    assert payload == {"to": "Anna", "text": "kup mleko"}
+
+
+def test_telegram_send_cancelled_writes_no_file(tmp_path):
+    d, _ = _dispatcher(tmp_path)
+    _write_contacts(tmp_path, _CONTACTS)
+    d._wait_outcome = _recorder("sent", [])
+    ask = d.dispatch("telegram_send", {"who": "Olka", "text": "kup mleko"}, "pl")
+    assert ask.action == "pending"
+    cancelled = d.dispatch("cancel_change", {}, "pl")
+    assert cancelled.action == "cancelled"
+    assert not d.awaits_confirmation
+    assert _out_files(tmp_path) == []
+
+
+def test_telegram_send_pending_times_out(tmp_path):
+    d, clock = _dispatcher(tmp_path)
+    _write_contacts(tmp_path, _CONTACTS)
+    calls: list = []
+    d._wait_outcome = _recorder("sent", calls)
+    d.dispatch("telegram_send", {"who": "Ani", "text": "kup mleko"}, "pl")
+    clock.t += d._confirm_timeout_s + 1        # the confirmation came too late
+    r = d.dispatch("apply_change", {}, "pl")
+    assert r.action == "noop" and r.speak == msg("confirm.nothing", "pl")
+    assert calls == [] and _out_files(tmp_path) == []
+
+
+def test_telegram_send_unknown_name_denied_and_lists_contacts(tmp_path):
+    d, _ = _dispatcher(tmp_path)
+    _write_contacts(tmp_path, _CONTACTS)
+    r = d.dispatch("telegram_send", {"who": "Ela", "text": "kup mleko"}, "pl")
+    assert r.action == "denied" and r.data["intent"] == "telegram_send"
+    assert "Anna" in r.speak and "Olek" in r.speak
+    assert not d.awaits_confirmation
+    assert d.dispatch("apply_change", {}, "pl").speak == msg("confirm.nothing", "pl")
+    assert _out_files(tmp_path) == []
+
+
+def test_telegram_send_unknown_name_lists_at_most_five(tmp_path):
+    d, _ = _dispatcher(tmp_path)
+    _write_contacts(tmp_path, {"contacts": [
+        {"name": f"K{i}", "aliases": []} for i in range(7)]})
+    r = d.dispatch("telegram_send", {"who": "Ela", "text": "kup mleko"}, "pl")
+    assert r.action == "denied"
+    names = r.speak
+    for i in range(5):
+        assert f"K{i}" in names
+    assert "K5" not in names and "K6" not in names
+
+
+def test_telegram_send_without_contacts_file(tmp_path):
+    d, _ = _dispatcher(tmp_path)
+    r = d.dispatch("telegram_send", {"who": "Ani", "text": "kup mleko"}, "pl")
+    assert r.action == "denied"
+    assert r.speak == msg("telegram.send.no_contacts", "pl")
+    assert not d.awaits_confirmation and _out_files(tmp_path) == []
+
+
+def test_telegram_send_ambiguous_alias_denied(tmp_path):
+    d, _ = _dispatcher(tmp_path)
+    _write_contacts(tmp_path, {"contacts": [
+        *_CONTACTS["contacts"],
+        {"name": "Anna Kowalska", "aliases": ["Ani"]}]})
+    r = d.dispatch("telegram_send", {"who": "Ani", "text": "kup mleko"}, "pl")
+    assert r.action == "denied"
+    assert "Anna" in r.speak
+    assert not d.awaits_confirmation and _out_files(tmp_path) == []
+
+
+def test_telegram_send_empty_text_denied(tmp_path):
+    d, _ = _dispatcher(tmp_path)
+    _write_contacts(tmp_path, _CONTACTS)
+    r = d.dispatch("telegram_send", {"who": "Ani", "text": "  "}, "pl")
+    assert r.action == "denied" and r.speak == msg("telegram.reply.empty", "pl")
+    assert not d.awaits_confirmation
+
+
+def test_telegram_send_too_long_text_denied(tmp_path):
+    d, _ = _dispatcher(tmp_path)
+    _write_contacts(tmp_path, _CONTACTS)
+    r = d.dispatch("telegram_send",
+                   {"who": "Ani", "text": "x" * (TEXT_MAX + 1)}, "pl")
+    assert r.action == "denied" and r.speak == msg("telegram.reply.too_long", "pl")
+    assert not d.awaits_confirmation
+
+
+def test_telegram_send_replaces_pending_reply_and_the_other_way(tmp_path):
+    d, _ = _dispatcher(tmp_path)
+    _write_contacts(tmp_path, _CONTACTS)
+    _write_last(tmp_path, {"name": "Ala"})
+    calls: list = []
+    d._wait_outcome = _recorder("sent", calls)
+    d.dispatch("telegram_reply", {"text": "pierwszy"}, "pl")
+    later = d.dispatch("telegram_send", {"who": "Ani", "text": "drugi"}, "pl")
+    assert later.action == "pending"
+    done = d.dispatch("apply_change", {}, "pl")
+    assert done.action == "confirmed"
+    assert len(_out_files(tmp_path)) == 1
+    payload = json.loads(_out_files(tmp_path)[0].read_text(encoding="utf-8"))
+    assert payload == {"to": "Anna", "text": "drugi"}
+
+    # a fresh spool: the first phase left its request file behind, and the
+    # sweep only removes done files, not requests.
+    for stale in (tmp_path / "telegram-out").glob("*.json"):
+        stale.unlink()
+    d2, _ = _dispatcher(tmp_path)
+    d2._wait_outcome = _recorder("sent", [])
+    d2.dispatch("telegram_send", {"who": "Olka", "text": "trzeci"}, "pl")
+    later2 = d2.dispatch("telegram_reply", {"text": "czwarty"}, "pl")
+    assert later2.action == "pending"
+    done2 = d2.dispatch("apply_change", {}, "pl")
+    assert done2.action == "confirmed"
+    assert len(_out_files(tmp_path)) == 1
+    payload2 = json.loads(_out_files(tmp_path)[0].read_text(encoding="utf-8"))
+    assert payload2 == {"to": "last", "text": "czwarty"}
+
+
+def test_telegram_send_contact_gone_between_question_and_confirmation(tmp_path):
+    d, _ = _dispatcher(tmp_path)
+    _write_contacts(tmp_path, _CONTACTS)
+    calls: list = []
+    d._wait_outcome = _recorder("no_contact", calls)
+    d.dispatch("telegram_send", {"who": "Ani", "text": "kup mleko"}, "pl")
+    r = d.dispatch("apply_change", {}, "pl")
+    assert r.action == "denied" and r.data["outcome"] == "no_contact"
+    assert r.speak == msg("telegram.send.gone", "pl")
+    assert len(calls) == 1

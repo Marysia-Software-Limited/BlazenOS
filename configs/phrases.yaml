@@ -1123,6 +1123,15 @@ messages:
   telegram.reply.disabled:
     pl: "Odpowiedzi na Telegramie są wyłączone."
     en: "Telegram replies are switched off."
+  telegram.send.no_contact:
+    pl: "Nie znam takiej osoby. Znam: {names}."
+    en: "I do not know that contact. I know: {names}."
+  telegram.send.no_contacts:
+    pl: "Nie mam żadnych kontaktów na Telegramie."
+    en: "I have no Telegram contacts."
+  telegram.send.gone:
+    pl: "Nie ma już takiego kontaktu."
+    en: "That contact is gone."
 
 # ---------------------------------------------------------------------------
 # tables: enumerated lookups (key → per-language value). Used where a language

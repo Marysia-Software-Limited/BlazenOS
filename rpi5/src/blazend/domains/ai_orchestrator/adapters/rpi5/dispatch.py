@@ -57,6 +57,8 @@ _DEFAULTS: dict[str, Any] = {
 # still dip lower (it restores itself).
 _VOLUME_FLOOR = 10
 _CONFIRMS_NEEDED = {"never": 0, "single": 1, "loud": 1, "double_loud": 2}
+# How many contact names the "I do not know that contact" answer lists.
+_CONTACTS_LISTED_MAX = 5
 
 # Spoken language tokens (PL + EN trigger captures) → ISO code. Only pl/en are
 # supported (Polish-first, English co-equal — docs/13-LANGUAGES.md); the extra
@@ -276,8 +278,9 @@ class IntentDispatcher:
             return DispatchResult(msg("confirm.again", lang), lang, "pending")
         if self._pending.get("kind") == "telegram_reply":
             text, plang = self._pending["text"], self._pending["language"]
+            to = self._pending.get("to", "last")
             self._pending = None
-            return self._send_telegram_reply(text, plang)
+            return self._send_telegram_reply(text, plang, to)
         key, value, plang = self._pending["key"], self._pending["value"], self._pending["language"]
         self._pending = None
         return self._apply(key, value, plang, confirmed=True)
@@ -301,11 +304,39 @@ class IntentDispatcher:
         return DispatchResult(msg("telegram.reply.ask", lang, name=name, text=text),
                               lang, "pending", data={"intent": "telegram_reply"})
 
-    def _send_telegram_reply(self, text: str, lang: str) -> DispatchResult:
+    def _telegram_send(self, params: dict[str, Any], lang: str) -> DispatchResult:
+        """Hold a message to a named contact for its spoken confirmation.
+
+        Same ask-and-confirm shape as ``_telegram_reply``, but the recipient
+        comes from ``who``; an unknown or ambiguous name is denied at once and
+        leaves any pending dictation untouched.
+        """
+        text = telegram_reply.clean_text(str(params.get("text", "")))
+        if not text:
+            return DispatchResult(msg("telegram.reply.empty", lang), lang, "denied")
+        if len(text) > telegram_reply.TEXT_MAX:
+            return DispatchResult(msg("telegram.reply.too_long", lang), lang, "denied")
+        name = telegram_reply.contact_for(self._runtime_dir(), str(params.get("who", "")))
+        if name is None:
+            names = telegram_reply.contact_names(self._runtime_dir())
+            if not names:
+                return DispatchResult(msg("telegram.send.no_contacts", lang), lang,
+                                      "denied", data={"intent": "telegram_send"})
+            return DispatchResult(
+                msg("telegram.send.no_contact", lang,
+                    names=", ".join(names[:_CONTACTS_LISTED_MAX])),
+                lang, "denied", data={"intent": "telegram_send"})
+        self._pending = {"kind": "telegram_reply", "text": text, "to": name,
+                         "remaining": 1, "language": lang, "at": self._clock()}
+        return DispatchResult(msg("telegram.reply.ask", lang, name=name, text=text),
+                              lang, "pending", data={"intent": "telegram_send"})
+
+    def _send_telegram_reply(self, text: str, lang: str,
+                             to: str = "last") -> DispatchResult:
         """Stage the pending text once and speak what came back. Never retries."""
         runtime = self._runtime_dir()
         telegram_reply.sweep(runtime)
-        request_id = telegram_reply.send_request(runtime, text)
+        request_id = telegram_reply.send_request(runtime, text, to=to)
         if not request_id:
             # Nothing was staged, so nothing can come back: say it did not
             # go instead of waiting for a done file that cannot arrive.
@@ -315,7 +346,8 @@ class IntentDispatcher:
         outcome = self._wait_outcome(runtime, request_id)
         phrase = {"sent": "telegram.reply.sent", "unknown": "telegram.reply.unknown",
                   "disabled": "telegram.reply.disabled",
-                  "nobody": "telegram.reply.nobody"}.get(outcome, "telegram.reply.failed")
+                  "nobody": "telegram.reply.nobody",
+                  "no_contact": "telegram.send.gone"}.get(outcome, "telegram.reply.failed")
         action = "confirmed" if outcome == "sent" else "denied"
         return DispatchResult(msg(phrase, lang), lang, action,
                               data={"intent": "telegram_reply", "outcome": outcome})
@@ -430,6 +462,8 @@ class IntentDispatcher:
         now = now or datetime.now()
         if tool == "telegram.send_reply":
             return self._telegram_reply(params, lang)
+        if tool == "telegram.send_message":
+            return self._telegram_send(params, lang)
         if tool in _TOOL_INTENTS:
             res = self._tools().run(tool, params, lang)
             return DispatchResult(res.text, lang, "tool", data={"tool": tool, "ok": res.ok, **res.payload})
