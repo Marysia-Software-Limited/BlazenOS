@@ -6,6 +6,8 @@ import logging
 import os
 from pathlib import Path
 
+import pytest
+
 from blazend.domains.systems.adapters.rpi5.telegram import (
     Bridge,
     TelegramApi,
@@ -722,3 +724,167 @@ def test_a_normal_contact_beside_a_dropped_one_still_works_by_name(
     assert json.loads((tmp_path / "r1.done.json").read_text())["ok"] is True
     assert [c for c in http.calls if c[0] == "sendMessage"][0][1]["chat_id"] \
         == 111
+
+
+def _read_bridge(spoken, reply_enabled=False):
+    return Bridge(TelegramApi("tok", _FakeHttp()), [111],
+                  on_text=lambda s, t: spoken.append((s, t)),
+                  on_voice=lambda s, o: None,
+                  reply_enabled=reply_enabled)
+
+
+def test_read_back_last_speaks_only_the_newest(tmp_path):
+    spoken = []
+    b = _read_bridge(spoken)
+    b.handle(_update(text="one"))
+    b.handle(_update(text="two"))
+    n = len(spoken)
+    _spool(tmp_path, "r1", {"what": "last"})
+    b.drain_read(tmp_path)
+    assert spoken[n:] == [("Beret", "two")]
+    assert json.loads((tmp_path / "r1.done.json").read_text()) == {
+        "ok": True, "count": 1}
+    assert not (tmp_path / "r1.json").exists()
+
+
+def test_read_back_all_speaks_everything_oldest_first(tmp_path):
+    spoken = []
+    b = _read_bridge(spoken)
+    for text in ("one", "two", "three"):
+        b.handle(_update(text=text))
+    n = len(spoken)
+    _spool(tmp_path, "r1", {"what": "all"})
+    b.drain_read(tmp_path)
+    assert spoken[n:] == [("Beret", "one"), ("Beret", "two"),
+                          ("Beret", "three")]
+    assert json.loads((tmp_path / "r1.done.json").read_text()) == {
+        "ok": True, "count": 3}
+    assert not (tmp_path / "r1.json").exists()
+
+
+def test_read_back_with_nothing_remembered_counts_zero(tmp_path):
+    spoken = []
+    b = _read_bridge(spoken)
+    _spool(tmp_path, "r1", {"what": "all"})
+    b.drain_read(tmp_path)
+    assert spoken == []
+    assert json.loads((tmp_path / "r1.done.json").read_text()) == {
+        "ok": True, "count": 0}
+
+
+def test_read_back_keeps_only_the_last_20(tmp_path):
+    spoken = []
+    b = _read_bridge(spoken)
+    for i in range(1, 26):
+        b.handle(_update(text=f"msg{i}"))
+    _spool(tmp_path, "r1", {"what": "all"})
+    b.drain_read(tmp_path)
+    replayed = spoken[25:]
+    assert len(replayed) == 20
+    assert replayed[0] == ("Beret", "msg6")
+
+
+def test_read_back_forgets_strangers_and_voice_notes(tmp_path):
+    spoken = []
+    b = _read_bridge(spoken)
+    b.handle(_update(text="kept"))
+    b.handle(_update(chat=999, text="stranger"))
+    b.handle(_update(voice={"file_id": "F1", "duration": 60}))
+    _spool(tmp_path, "r1", {"what": "all"})
+    b.drain_read(tmp_path)
+    assert spoken == [("Beret", "kept"), ("Beret", "kept")]
+
+
+@pytest.mark.parametrize("body", [
+    json.dumps({"what": "everything"}),
+    json.dumps([1, 2]),
+    "not json at all",
+])
+def test_read_back_unreadable_requests_are_recorded(tmp_path, body):
+    spoken = []
+    b = _read_bridge(spoken)
+    b.handle(_update(text="one"))
+    (tmp_path / "r1.json").write_text(body, encoding="utf-8")
+    b.drain_read(tmp_path)
+    assert spoken == [("Beret", "one")]
+    assert json.loads((tmp_path / "r1.done.json").read_text()) == {
+        "ok": False, "why": "unreadable"}
+    assert not (tmp_path / "r1.json").exists()
+    assert not (tmp_path / "r1.json.taken").exists()
+
+
+def test_read_back_a_raising_speaker_is_recorded(tmp_path):
+    spoken = []
+    boom = []
+
+    def on_text(s, t):
+        spoken.append((s, t))
+        if boom:
+            raise RuntimeError("speaker broke")
+
+    b = Bridge(TelegramApi("tok", _FakeHttp()), [111],
+               on_text=on_text, on_voice=lambda s, o: None)
+    b.handle(_update(text="one"))
+    boom.append(True)
+    _spool(tmp_path, "r1", {"what": "all"})
+    b.drain_read(tmp_path)  # must not raise
+    assert json.loads((tmp_path / "r1.done.json").read_text()) == {
+        "ok": False, "why": "speak_failed"}
+    assert not (tmp_path / "r1.json").exists()
+
+
+@pytest.mark.parametrize("reply_enabled", [False, True])
+def test_read_back_works_with_or_without_reply(reply_enabled, tmp_path):
+    spoken = []
+    b = _read_bridge(spoken, reply_enabled=reply_enabled)
+    b.handle(_update(text="one"))
+    _spool(tmp_path, "r1", {"what": "last"})
+    b.drain_read(tmp_path)
+    assert spoken[-1] == ("Beret", "one")
+    assert json.loads((tmp_path / "r1.done.json").read_text()) == {
+        "ok": True, "count": 1}
+
+
+def test_read_back_log_holds_id_and_number_only(tmp_path, caplog):
+    spoken = []
+    b = _read_bridge(spoken)
+    b.handle(_update(text="taina wiadomość"))
+    _spool(tmp_path, "r1", {"what": "last"})
+    caplog.set_level(logging.INFO)
+    b.drain_read(tmp_path)
+    assert "telegram read r1: 1" in caplog.text
+    assert "Beret" not in caplog.text
+    assert "taina" not in caplog.text
+
+
+def test_read_back_sweeps_a_stale_claim(tmp_path):
+    spoken = []
+    b = _read_bridge(spoken)
+    b.handle(_update(text="one"))
+    stale = tmp_path / "x.json.taken"
+    stale.write_text(json.dumps({"what": "all"}), encoding="utf-8")
+    os.utime(stale, (0, 0))
+    b.drain_read(tmp_path)
+    assert not stale.exists()
+    assert [t for _, t in spoken] == ["one"]
+
+
+def test_read_back_makes_no_api_call(tmp_path):
+    http = _FakeHttp()
+    spoken = []
+    b = Bridge(TelegramApi("tok", http), [111],
+               on_text=lambda s, t: spoken.append((s, t)),
+               on_voice=lambda s, o: None)
+    b.handle(_update(text="one"))
+    n = len(http.calls)
+    _spool(tmp_path, "r1", {"what": "all"})
+    b.drain_read(tmp_path)
+    assert len(http.calls) == n
+
+
+def test_read_back_with_a_missing_spool_does_not_raise(tmp_path):
+    spoken = []
+    b = _read_bridge(spoken)
+    b.handle(_update(text="one"))
+    b.drain_read(tmp_path / "no-such-spool")
+    assert [t for _, t in spoken] == ["one"]

@@ -27,10 +27,16 @@ in the spool as ``<id>.done.json``.
 Real Telegram *calls* are MTProto territory (a bot cannot make them) — this
 bridge deliberately starts with messages; ``intercom.yaml``'s peer seam is
 where a future call-capable transport plugs in.
+
+The last 20 allow-listed TEXT messages are remembered in memory only, so
+"read the recent Telegram messages again" can speak them back — the newest
+one, or all of them, oldest first — from a ``{"what": "last" | "all"}``
+request in the spool; a restart forgets them.
 """
 
 from __future__ import annotations
 
+import collections
 import json
 import logging
 import time
@@ -66,6 +72,12 @@ _CONTACTS_FILE_FAILED = "telegram: contacts write failed — spool_error"
 # The recipient word for "whoever spoke last"; also the one contact name a
 # recipient id would steal, so such a contact is dropped at start.
 _LAST = "last"
+# How many recent allow-listed TEXT messages the read-back can replay: the
+# bridge keeps them in memory only, so a restart forgets them.
+_RECENT_MAX = 20
+# The reason word for a request that is not readable JSON whose "what" is
+# "last" or "all" (the outbox answers its bad requests with the same word).
+_UNREADABLE = "unreadable"
 
 
 class TelegramError(RuntimeError):
@@ -232,6 +244,11 @@ class Bridge:
         # only, so a restart simply means "nobody to answer" until the
         # next inbound message.
         self._last_sender: tuple[int, str] | None = None
+        # (sender name, text) of the last allow-listed TEXT messages, in
+        # arrival order, for the read-back; memory only — a restart forgets
+        # them, and nothing is ever written to disk for them.
+        self._recent: collections.deque[tuple[str, str]] = \
+            collections.deque(maxlen=_RECENT_MAX)
         if last_file is not None:
             self._forget_last_file()
         # Addressable contacts (name, aliases, chat id) for outbox replies
@@ -329,6 +346,7 @@ class Bridge:
             self._remember_last(msg.sender)
         if msg.kind == "text":
             self._on_text(msg.sender, msg.text[:_TEXT_MAX])
+            self._recent.append((msg.sender, msg.text[:_TEXT_MAX]))
             self._api.send_message(msg.chat_id, "✓ przeczytane na głos u Jessiki")
             return "spoken"
         if msg.kind == "voice":
@@ -398,6 +416,78 @@ class Bridge:
             except OSError:
                 log.warning("telegram reply %s: spool_error", req_id)
 
+    def drain_read(self, spool: Path,
+                   now: Callable[[], float] = time.time) -> None:
+        """Speak remembered messages again from the spool, once each.
+
+        Every ``<id>.json`` request (``{"what": "last" | "all"}``) is first
+        CLAIMED — renamed to ``<id>.json.taken``, a name the ``*.json`` glob
+        does not match — so the read-back happens at most once. ``last``
+        speaks the newest remembered message, ``all`` speaks every
+        remembered one, oldest first, through ``on_text`` — the same path an
+        incoming message uses. Nothing is sent to Telegram: reading back is
+        not sending, so this works with ``reply.enabled`` false too. The
+        outcome lands as ``<id>.done.json`` — ``{"ok": true, "count": n}``
+        (0 when nothing is remembered), or ``why`` ``unreadable`` /
+        ``speak_failed``. The log line carries the request id and a number
+        or the reason word only — never a name, never a text.
+
+        A claimed file older than ``_TAKEN_STALE_S`` is swept at the start
+        of the next round, without speaking. ``now`` is injectable so tests
+        never wait for real time. A failing file operation never ends the
+        bridge: the log carries the request id with the word
+        ``spool_error`` and the loop goes on.
+        """
+        try:
+            reqs = sorted(spool.glob("*.json"))
+        except OSError:
+            log.warning("telegram: spool listing failed — spool_error")
+            return
+        self._sweep_stale_taken(spool, now())
+        for req in reqs:
+            if req.name.endswith(_DONE_SUFFIX):
+                continue
+            req_id = req.stem
+            taken = spool / f"{req_id}{_TAKEN_SUFFIX}"
+            try:
+                req.rename(taken)
+            except OSError:
+                log.warning("telegram read %s: spool_error", req_id)
+                continue
+            try:
+                ok, detail = self._read_request(taken)
+                log.info("telegram read %s: %s", req_id, detail)
+                payload: dict[str, Any] = (
+                    {"ok": True, "count": detail} if ok
+                    else {"ok": False, "why": detail})
+                self._write_done(spool, req_id, taken, payload)
+            except OSError:
+                log.warning("telegram read %s: spool_error", req_id)
+
+    def _read_request(self, taken: Path) -> tuple[bool, int | str]:
+        """Speak one claimed read-back request; return (ok, count) when ok,
+        (False, reason-word) otherwise. ``on_text`` does the speaking, so a
+        failure there is the bridge's own and logged as a word only."""
+        try:
+            request = json.loads(taken.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            request = None
+        if not isinstance(request, dict):
+            return False, _UNREADABLE
+        what = request.get("what")
+        if what not in (_LAST, "all"):
+            return False, _UNREADABLE
+        # Snapshot first: another thread may append while we speak.
+        items = list(self._recent)
+        if what == _LAST:
+            items = items[-1:]
+        try:
+            for sender, text in items:
+                self._on_text(sender, text)
+        except Exception:
+            return False, "speak_failed"
+        return True, len(items)
+
     def _sweep_stale_taken(self, spool: Path, stamp: float) -> None:
         """Remove claimed files of dead rounds — never send them again."""
         try:
@@ -421,7 +511,7 @@ class Bridge:
         if not isinstance(request, dict):
             # Unreadable, or valid JSON that is not an object: there is no
             # "to"/"text" to answer from either way.
-            return False, "unreadable"
+            return False, _UNREADABLE
         chat_id, why = self._reply_recipient(request.get("to"))
         text = str(request.get("text") or "")
         if chat_id is None:
@@ -462,11 +552,17 @@ class Bridge:
 
     def _finish_reply(self, spool: Path, req_id: str, taken: Path,
                       ok: bool, why: str) -> None:
-        done = spool / f"{req_id}{_DONE_SUFFIX}"
-        tmp = spool / f"{done.name}{_TMP_SUFFIX}"
         payload: dict[str, Any] = {"ok": ok}
         if not ok:
             payload["why"] = why
+        self._write_done(spool, req_id, taken, payload)
+
+    def _write_done(self, spool: Path, req_id: str, taken: Path,
+                    payload: dict[str, Any]) -> None:
+        """Write the outcome file ``.tmp`` then renamed, and drop the
+        claim; a reader never sees half a file."""
+        done = spool / f"{req_id}{_DONE_SUFFIX}"
+        tmp = spool / f"{done.name}{_TMP_SUFFIX}"
         tmp.write_text(json.dumps(payload, ensure_ascii=False),
                        encoding="utf-8")
         tmp.rename(done)
