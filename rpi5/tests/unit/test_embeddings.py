@@ -56,27 +56,42 @@ def test_embedder_applies_e5_query_passage_prefixes():
     assert backend.seen == ["query: jak się masz", "passage: notatka"]
 
 
-def test_embedder_unavailable_without_model_files(tmp_path, monkeypatch):
-    monkeypatch.setenv("BLAZEN_MODELS_DIR", str(tmp_path))
-    emb = Embedder(
-        config=_cfg(
-            {
-                "active_model": "m",
-                "models": {"m": {"files": [{"file": "model.onnx"}, {"file": "tokenizer.json"}]}},
-            }
-        )
-    )
-    assert emb.available is False  # files absent → engine degrades to lexical recall
+def _unit_vec_with_cosine(c: float) -> list[float]:
+    """A 2-D unit vector whose cosine to [1, 0] is exactly ``c``."""
+    return [c, math.sqrt(max(0.0, 1.0 - c * c))]
 
 
-def test_memory_semantic_search_ranks_by_cosine(tmp_path):
+@pytest.mark.parametrize(
+    ("cosines", "kwargs", "expected"),
+    [
+        pytest.param([], {}, [], id="empty-store"),
+        pytest.param([1.0, 0.0], {"limit": 2, "min_score": 0.5}, [0], id="only-aligned-note"),
+        pytest.param([1.0] * 5, {"limit": 2, "min_score": 0.0}, [0, 1], id="limit"),
+        # e5-like compressed band: a clear winner amid near-ties outside the margin.
+        pytest.param(
+            [0.90, 0.83, 0.82],
+            {"limit": 4, "min_score": 0.80, "rel_margin": 0.06},
+            [0],
+            id="margin-isolates-winner",
+        ),
+        # Every match is mediocre (top 0.79 < floor 0.80) → inject nothing.
+        pytest.param(
+            [0.79, 0.76],
+            {"limit": 4, "min_score": 0.80, "rel_margin": 0.06},
+            [],
+            id="floor-drops-all",
+        ),
+    ],
+)
+def test_semantic_search_filters_notes(tmp_path, cosines, kwargs, expected):
     mem = MemoryStore(tmp_path / "m.json")
-    a = mem.add_note("góry i weekend", now=NOW, title="weekend")
-    b = mem.add_note("hasło do wifi", now=NOW)
-    mem.set_note_embedding(a.id, [1.0, 0.0, 0.0], model="m")
-    mem.set_note_embedding(b.id, [0.0, 1.0, 0.0], model="m")
-    hits = mem.search_notes_semantic([1.0, 0.0, 0.0], limit=2, min_score=0.5)
-    assert [h.id for h in hits] == [a.id]  # only the aligned note clears the floor
+    ids = []
+    for i, cos in enumerate(cosines):
+        n = mem.add_note(f"note {i}", now=NOW)
+        ids.append(n.id)
+        mem.set_note_embedding(n.id, _unit_vec_with_cosine(cos), model="m")
+    hits = mem.search_notes_semantic(_unit_vec_with_cosine(1.0), **kwargs)
+    assert [h.id for h in hits] == [ids[i] for i in expected]
 
 
 def test_memory_embeddings_persist_and_invalidate_on_model_change(tmp_path):
@@ -89,20 +104,6 @@ def test_memory_embeddings_persist_and_invalidate_on_model_change(tmp_path):
     assert len(MemoryStore(p).notes_missing_embeddings(model="other")) == 1  # model change → stale
 
 
-def test_semantic_search_empty_store_returns_nothing(tmp_path):
-    mem = MemoryStore(tmp_path / "m.json")
-    assert mem.search_notes_semantic([1.0, 0.0, 0.0]) == []
-
-
-def test_semantic_search_honors_limit(tmp_path):
-    mem = MemoryStore(tmp_path / "m.json")
-    for i in range(5):
-        n = mem.add_note(f"note {i}", now=NOW)
-        mem.set_note_embedding(n.id, [1.0, 0.0, 0.0], model="m")
-    hits = mem.search_notes_semantic([1.0, 0.0, 0.0], limit=2, min_score=0.0)
-    assert len(hits) == 2
-
-
 def test_semantic_search_skips_orphan_vectors(tmp_path):
     # A vector whose note was removed must not crash or surface a ghost hit.
     mem = MemoryStore(tmp_path / "m.json")
@@ -113,51 +114,13 @@ def test_semantic_search_skips_orphan_vectors(tmp_path):
     assert [h.id for h in hits] == [n.id]
 
 
-def test_recall_matches_title_and_text(tmp_path):
-    mem = MemoryStore(tmp_path / "m.json")
-    n = mem.add_note("treść o górach", now=NOW, title="weekend")
+def test_titled_note_round_trips_and_recall_matches_title_and_text(tmp_path):
+    p = tmp_path / "m.json"
+    n = MemoryStore(p).add_note("treść o górach", now=NOW, title="weekend")
+    mem = MemoryStore(p)  # reopened from disk
+    assert [(m.title, m.text) for m in mem.notes()] == [("weekend", "treść o górach")]
     assert [m.id for m in mem.recall("weekend")] == [n.id]  # matched on title
     assert [m.id for m in mem.recall("górach")] == [n.id]  # matched on body
-
-
-def test_titled_note_round_trips_on_disk(tmp_path):
-    p = tmp_path / "m.json"
-    MemoryStore(p).add_note("treść notatki", now=NOW, title="tytuł")
-    reloaded = MemoryStore(p).notes()[0]
-    assert reloaded.title == "tytuł" and reloaded.text == "treść notatki"
-
-
-def _unit_vec_with_cosine(c: float) -> list[float]:
-    """A 2-D unit vector whose cosine to [1, 0] is exactly ``c``."""
-    return [c, math.sqrt(max(0.0, 1.0 - c * c))]
-
-
-def test_semantic_search_relative_margin_isolates_winner(tmp_path):
-    # e5-like compressed band: a clear winner (0.90) amid near-ties (0.83, 0.82).
-    mem = MemoryStore(tmp_path / "m.json")
-    ids = {}
-    for name, cos in [("a", 0.90), ("b", 0.83), ("c", 0.82)]:
-        n = mem.add_note(name, now=NOW)
-        ids[name] = n.id
-        mem.set_note_embedding(n.id, _unit_vec_with_cosine(cos), model="m")
-    hits = mem.search_notes_semantic(
-        _unit_vec_with_cosine(1.0), limit=4, min_score=0.80, rel_margin=0.06
-    )
-    assert [h.id for h in hits] == [ids["a"]]  # near-ties fall outside the margin
-
-
-def test_semantic_search_floor_drops_all_when_nothing_relevant(tmp_path):
-    # Every match is mediocre (top 0.79 < floor 0.80) → inject nothing.
-    mem = MemoryStore(tmp_path / "m.json")
-    for name, cos in [("x", 0.79), ("y", 0.76)]:
-        n = mem.add_note(name, now=NOW)
-        mem.set_note_embedding(n.id, _unit_vec_with_cosine(cos), model="m")
-    assert (
-        mem.search_notes_semantic(
-            _unit_vec_with_cosine(1.0), limit=4, min_score=0.80, rel_margin=0.06
-        )
-        == []
-    )
 
 
 # ---------------------------------------------------------------------------
@@ -272,7 +235,7 @@ def test_ensure_backend_raises_without_configured_model():
         emb.embed(["x"])
 
 
-def test_ensure_backend_raises_when_files_missing(tmp_path, monkeypatch):
+def test_missing_model_files_mean_unavailable_and_an_error_on_use(tmp_path, monkeypatch):
     monkeypatch.setenv("BLAZEN_MODELS_DIR", str(tmp_path))  # files absent
     emb = Embedder(
         config=_cfg(
@@ -282,6 +245,7 @@ def test_ensure_backend_raises_when_files_missing(tmp_path, monkeypatch):
             }
         )
     )
+    assert emb.available is False  # files absent → engine degrades to lexical recall
     with pytest.raises(EmbedderError, match="not found"):
         emb.embed(["x"])
 
