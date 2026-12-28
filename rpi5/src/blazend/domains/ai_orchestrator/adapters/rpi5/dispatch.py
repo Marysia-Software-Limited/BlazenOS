@@ -306,7 +306,13 @@ class IntentDispatcher:
         runtime = self._runtime_dir()
         telegram_reply.sweep(runtime)
         request_id = telegram_reply.send_request(runtime, text)
-        outcome = self._wait_outcome(runtime, request_id, timeout_s=5.0)
+        if not request_id:
+            # Nothing was staged, so nothing can come back: say it did not
+            # go instead of waiting for a done file that cannot arrive.
+            return DispatchResult(msg("telegram.reply.failed", lang), lang, "denied",
+                                  data={"intent": "telegram_reply",
+                                        "outcome": "not_staged"})
+        outcome = self._wait_outcome(runtime, request_id)
         phrase = {"sent": "telegram.reply.sent", "unknown": "telegram.reply.unknown",
                   "disabled": "telegram.reply.disabled",
                   "nobody": "telegram.reply.nobody"}.get(outcome, "telegram.reply.failed")

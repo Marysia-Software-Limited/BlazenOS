@@ -70,19 +70,31 @@ def last_name(runtime: Path) -> str | None:
 
 _FILLERS = ("że ", "that ")
 
+# "odpisz mu" / "reply to him" with nothing after captures the pronoun as
+# the whole text; such a text is nothing to send, so it counts as empty.
+_PRONOUNS = frozenset({"mu", "jej", "im", "him", "her", "them"})
+# Trailing end punctuation a dictated pronoun may carry.
+_END_CHARS = ".!?…"
+
 
 def clean_text(text: str) -> str:
-    """The dictated text without wrapping whitespace and one filler word.
+    """The dictated text without wrapping whitespace, one filler word, or
+    a bare pronoun.
 
     A dictation often starts with "że " / "that "; one leading filler is
-    removed. Length is the caller's business: compare ``len(result)``
+    removed. A text that is only a pronoun ("mu", "Her.", "IM") counts as
+    empty. Length is the caller's business: compare ``len(result)``
     against ``TEXT_MAX`` to tell "empty" from "too_long".
     """
     cleaned = text.strip()
     low = cleaned.lower()
     for filler in _FILLERS:
         if low.startswith(filler):
-            return cleaned[len(filler):]
+            cleaned = cleaned[len(filler):]
+            low = cleaned.lower()
+            break
+    if low.rstrip(_END_CHARS) in _PRONOUNS:
+        return ""
     return cleaned
 
 
@@ -117,7 +129,7 @@ def _read_json(path: Path) -> Any:
         return None
 
 
-def wait_outcome(runtime: Path, request_id: str, timeout_s: float = 8.0,
+def wait_outcome(runtime: Path, request_id: str, timeout_s: float = 5.0,
                  sleep: Callable[[float], None] = time.sleep,
                  now: Callable[[], float] = time.monotonic) -> str:
     """Poll for the bridge's done file and return the outcome word.

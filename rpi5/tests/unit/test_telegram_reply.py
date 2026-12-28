@@ -12,6 +12,9 @@ from pathlib import Path
 import pytest
 import yaml
 
+from blazend.domains.ai_orchestrator.adapters.rpi5.assistant import (
+    telegram_reply as telegram_reply_module,
+)
 from blazend.domains.ai_orchestrator.adapters.rpi5.assistant.telegram_reply import (
     NAME_MAX,
     TEXT_MAX,
@@ -125,6 +128,19 @@ def test_clean_text_keeps_the_rest_untouched():
 def test_clean_text_allows_up_to_the_cap():
     text = "x" * TEXT_MAX
     assert clean_text(f" {text} ") == text
+
+
+@pytest.mark.parametrize("text", [
+    "mu", "Mu", "MU.", "mu!", "jej", "Jej", "JEJ.", "im", "Im.", "IM?",
+    "him", "Him", "HIM.", "her", "Her", "HER!", "them", "Them.", "THEM…",
+])
+def test_clean_text_pronoun_only_is_empty(text):
+    # "odpisz mu" captures the pronoun as the whole text; that is nothing.
+    assert clean_text(text) == ""
+
+
+def test_clean_text_keeps_a_pronoun_that_starts_a_real_reply():
+    assert clean_text("mu mama") == "mu mama"
 
 
 # ----- send_request ----------------------------------------------------------
@@ -261,7 +277,7 @@ def _dispatcher(tmp_path: Path) -> tuple[IntentDispatcher, _FakeClock]:
 
 def _recorder(outcome: str, calls: list) -> object:
     """A wait_outcome stand-in: records its call, answers the outcome word."""
-    def wait(runtime: Path, request_id: str, timeout_s: float = 8.0) -> str:
+    def wait(runtime: Path, request_id: str, timeout_s: float = 5.0) -> str:
         calls.append((runtime, request_id, timeout_s))
         return outcome
     return wait
@@ -331,6 +347,31 @@ def test_telegram_reply_empty_text(tmp_path):
     r = d.dispatch("telegram_reply", {"text": "   "}, "pl")
     assert r.action == "denied" and r.speak == msg("telegram.reply.empty", "pl")
     assert not d.awaits_confirmation and _out_files(tmp_path) == []
+
+
+def test_telegram_reply_pronoun_only_asks_nothing(tmp_path):
+    d, _ = _dispatcher(tmp_path)
+    _write_last(tmp_path, {"name": "Ala"})
+    r = d.dispatch("telegram_reply", {"text": "mu."}, "pl")
+    assert r.action == "denied" and r.speak == msg("telegram.reply.empty", "pl")
+    assert not d.awaits_confirmation and _out_files(tmp_path) == []
+
+
+def test_telegram_reply_unstaged_is_failed_at_once(tmp_path, monkeypatch):
+    # send_request could not stage the file: nothing went out, so she says
+    # it did not go — no waiting for a done file that cannot come.
+    d, _ = _dispatcher(tmp_path)
+    _write_last(tmp_path, {"name": "Ala"})
+    calls: list = []
+    d._wait_outcome = _recorder("sent", calls)
+    monkeypatch.setattr(telegram_reply_module, "send_request",
+                        lambda runtime, text: "")
+    d.dispatch("telegram_reply", {"text": "będę za godzinę"}, "pl")
+    r = d.dispatch("apply_change", {}, "pl")
+    assert r.action == "denied"
+    assert r.speak == msg("telegram.reply.failed", "pl")
+    assert r.data["outcome"] == "not_staged"
+    assert calls == []
 
 
 def test_telegram_reply_too_long_text(tmp_path):
