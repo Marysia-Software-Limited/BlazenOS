@@ -501,6 +501,48 @@ def test_a_local_model_that_quotes_puts_no_heard_wording_into_the_nightly_batch(
     assert HONEST in prompt
 
 
+def _short_quotes(*quotes: str) -> Any:
+    """A local model that puts these short quotes of heard speech into its topics and its
+    proposals, each inside a sentence of its own words."""
+
+    def chat(user: str, system: str) -> str:  # noqa: ARG001
+        if "niespelnione" in system:
+            return json.dumps({"niespelnione": []})
+        return json.dumps(
+            {
+                "tematy": [*(f"rozmowa: {q}" for q in quotes), HONEST],
+                "propozycje": [f"pomoc gdy mowa: {q}" for q in quotes],
+            },
+            ensure_ascii=False,
+        )
+
+    return chat
+
+
+@pytest.mark.xfail(
+    strict=True,
+    reason=(
+        "heard wording reaches the nightly batch: a run of 4 words through both"
+        " ('do notariusza w sprawie') and a run of 3 words through both"
+        " ('garażu to 9931')"
+    ),
+)
+@pytest.mark.parametrize(
+    "quote",
+    ["do notariusza w sprawie", "garażu to 9931"],
+    ids=["four words", "three words ending in a heard number"],
+)
+def test_a_short_quote_of_heard_speech_does_not_reach_the_nightly_batch(tmp_path, quote):
+    learn = tmp_path / "learning"
+    learn.mkdir()
+    prompt = _nightly_prompt(
+        tmp_path, learn, [], transcripts=SEGMENTS, whole=True, local_chat=_short_quotes(quote)
+    )
+    words = " ".join(x.lower() for x in re.findall(r"\w+", prompt))
+    assert " ".join(x.lower() for x in re.findall(r"\w+", quote)) not in words
+    assert HONEST in prompt
+
+
 def test_conversation_rows_from_before_the_flag_count_as_private(tmp_path):
     conv = tmp_path / "learning" / "conversations"
     conv.mkdir(parents=True)
