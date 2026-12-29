@@ -8,6 +8,7 @@ neither does the nightly Claude batch. All data here is synthetic.
 
 from __future__ import annotations
 
+import inspect
 import json
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -48,6 +49,25 @@ NOW = datetime(2026, 12, 24, 12, 0)
 SECRETS = ("furtk", "4711", "skrytk", "sejf")
 PRIVATE_Q = "sprawdź dlaczego furtka ma skrytkę"
 PRIVATE_A = "Bo kod do furtki to 4711."
+
+# Words only ever heard in the room (owner's voice), never typed or answered.
+HEARD = ("garaż", "9931", "notariusz", "spadk")
+
+
+def _heard(text: str, minute: int) -> dict[str, Any]:
+    """One heard segment in the owner's voice."""
+    return {
+        "ts": f"2026-12-24T10:{minute:02d}:00+00:00",
+        "text": text,
+        "speaker_sim": 0.9,
+        "dur": 2.0,
+    }
+
+
+SEGMENTS = [
+    _heard("Dżesika, kod do garażu to 9931", 0),
+    _heard("jutro jadę do notariusza w sprawie spadku", 5),
+]
 
 
 class _Model:
@@ -330,6 +350,8 @@ def _nightly_prompt(
     learn: Path,
     verdicts: list[ReviewResult],
     remote: dict[str, list[dict[str, Any]]] | None = None,
+    transcripts: list[dict[str, Any]] | None = None,
+    whole: bool = False,
 ) -> str:
     sent: list[str] = []
 
@@ -347,7 +369,7 @@ def _nightly_prompt(
         day="2026-12-24",
         since=None,
         remote=remote or {},
-        transcripts=[],
+        transcripts=transcripts or [],
         verdicts=verdicts,
         report={},
         ccfg=dr.ClaudeCfg(enabled=True),
@@ -361,6 +383,8 @@ def _nightly_prompt(
             claude=_Claude(dr.ClaudeCfg(enabled=True), b),
         ),
     )
+    if whole:
+        return sent[0].lower()
     return sent[0].split("## Historia dnia")[1].lower()
 
 
@@ -418,6 +442,29 @@ def test_notes_dictated_as_commands_do_not_reach_the_nightly_batch(tmp_path):
     prompt = _nightly_prompt(tmp_path, learn, verdicts, {"jessica-ts": [rows[0]]})
     assert "trójkę" in prompt and "zagraj jazz" in prompt
     assert not [s for s in SECRETS if s in prompt]
+
+
+def test_heard_segments_alone_do_not_reach_the_nightly_batch(tmp_path):
+    learn = tmp_path / "learning"
+    learn.mkdir()
+    prompt = _nightly_prompt(tmp_path, learn, [], transcripts=SEGMENTS, whole=True)
+    assert not [w for w in HEARD if w in prompt]
+
+
+def test_a_chat_turn_reaches_the_nightly_batch_and_the_heard_segments_do_not(tmp_path):
+    cloud, local = _Model("Bo rozprasza światło."), _Model(PRIVATE_A)
+    a = _with_note(_engine(tmp_path, cloud, local, embedder=_Embedder()))
+    # An explicit query command opens the conversation; a bare question with no
+    # history before it is a learning-loop candidate, not a chat turn.
+    said = "zapytaj dlaczego niebo jest niebieskie"
+    log_conversation(said, a.route(said, now=NOW), {}, root=tmp_path, now=NOW)
+    prompt = _nightly_prompt(tmp_path, tmp_path / "learning", [], transcripts=SEGMENTS, whole=True)
+    assert "rozprasza" in prompt
+    assert not [w for w in HEARD if w in prompt]
+
+
+def test_the_history_for_the_batch_is_read_without_heard_transcripts():
+    assert list(inspect.signature(dr.load_history).parameters) == ["learn", "since", "remote"]
 
 
 def test_conversation_rows_from_before_the_flag_count_as_private(tmp_path):
