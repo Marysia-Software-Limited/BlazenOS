@@ -905,6 +905,14 @@ runs a package CLI with blazen's wiring. Generic key reference: llm-gate's
     0}`). Turning either on changes what leaves the house: update rule 2 in
     `CLAUDE.md` / `AGENTS.md` and `docs/product/08-PRIVACY-AND-CLOUD.md` first.
     See `domains/llm-gate/docs/CONFIGURATION.md`;
+  - `gateway.batch: {enabled: false, purposes: [night], models: [],
+    max_requests: 2, max_tokens: 16000, max_input_bytes: 262144, keep_days: 30}`
+    (llm-gate, 2026-12-29) — **off.** The Message Batches door
+    (`POST /v1/messages/batches`): a caller with the owner's token sends a
+    half-price batch through the gate, every text declared shareable by the
+    caller; the gate books it in the spend ledger. The gate cannot check heard
+    text — the caller's filter stays responsible. The nightly review does not
+    use it yet. See `domains/llm-gate/docs/CONFIGURATION.md`;
   - `gateway.anthropic: {models: {}, max_tokens_cap: 32768}` (T04) — the
     Anthropic Messages door, `POST /v1/messages` and `/v1/messages/count_tokens`
     (an estimate), for Claude Code and other Anthropic clients

@@ -26,3 +26,17 @@ append_only:
   - "rpi5/tests/unit/**"
   - "rpi5/tests/component/**"
   - "rpi5/tests/scenarios/**"
+# A task may change these, but nobody except the owner accepts the change: it is
+# never taken into the night branch and never applied (llm-gate: status
+# `owner_review`, exit code 7). They decide what leaves the device.
+owner_review:
+  - "rpi5/src/blazend/domains/ai_orchestrator/adapters/rpi5/learning/day_review.py"   # builds the history and the digest that Claude reads
+  - "rpi5/src/blazend/domains/ai_orchestrator/adapters/rpi5/learning/self_improve.py"
+  - "rpi5/src/blazend/domains/ai_orchestrator/adapters/rpi5/learning/workshop.py"     # picks what a night task may be told
+  - "rpi5/src/blazend/domains/ai_orchestrator/adapters/rpi5/assistant/context_wiring.py"
+  - "rpi5/src/blazend/domains/ai_orchestrator/adapters/rpi5/brain/__main__.py"        # marks a conversation turn private
+  - "configs/llm.yaml"
+  - "configs/learning.yaml"
+  - "configs/rag.yaml"
+  - "configs/telegram.yaml"
+  - "configs/telegram-call.yaml"

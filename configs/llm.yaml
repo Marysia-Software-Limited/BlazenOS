@@ -184,6 +184,19 @@ gateway:
     # and .ts.net need no entry.
     allow_hosts: []
 
+  # The Message Batches door (llm-gate, 2026-12-29): a caller with the owner's
+  # token sends a half-price batch through the gate, which books it in the
+  # ledger. Off. The nightly review still calls Anthropic itself; moving it
+  # here is the owner's decision.
+  batch:
+    enabled: false
+    purposes: [night]           # each needs budget.daily_caps.<name>
+    models: []                  # real Claude model ids with a price; empty = none
+    max_requests: 2
+    max_tokens: 16000           # per request
+    max_input_bytes: 262144     # all requests of a batch together
+    keep_days: 30               # how long a key is known (state file, no text)
+
   usage_log:                    # metadata-only record of requests (no text); off
     enabled: false
     keep_days: 90
