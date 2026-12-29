@@ -103,6 +103,8 @@ HOUSE_RULES = (
     "- Keep Polish and English in parity: every trigger, phrase and example you add or "
     "change exists in both `pl` and `en`; Polish comes first.\n"
     "- Do not touch the paths listed in .llm-gate/protected.yaml.\n"
+    "- Never widen what leaves the device: heard transcripts, notes, memory and other "
+    "private sources do not enter any text that is sent to a cloud model.\n"
     "- Make the smallest change that does the job. If the text above is not a change to "
     "this repository's code or configuration, change nothing."
 )

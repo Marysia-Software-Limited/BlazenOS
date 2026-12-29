@@ -20,3 +20,5 @@ real external service is not forced: stop, change nothing, and say what blocks.
 | 007 | "zostaw wiadomość" records a voice memo, not the news | — |
 | 008 | EN "search my notes for wifi" searches, it does not list | — |
 | 009 | An English alarm sentence is answered in English | — |
+| 010 | The night workshop says which check failed | — |
+| 011 | Heard speech stays out of the history that Claude reviews | — |
