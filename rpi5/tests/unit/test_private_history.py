@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import inspect
 import json
+import re
 from datetime import datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
@@ -352,6 +353,7 @@ def _nightly_prompt(
     remote: dict[str, list[dict[str, Any]]] | None = None,
     transcripts: list[dict[str, Any]] | None = None,
     whole: bool = False,
+    local_chat: Any = None,
 ) -> str:
     sent: list[str] = []
 
@@ -378,7 +380,7 @@ def _nightly_prompt(
         deps=dr.DayReviewDeps(
             seed=SEED,
             matcher=IntentMatcher(INTENTS),
-            local_chat=None,
+            local_chat=local_chat,
             budget=b,
             claude=_Claude(dr.ClaudeCfg(enabled=True), b),
         ),
@@ -465,6 +467,38 @@ def test_a_chat_turn_reaches_the_nightly_batch_and_the_heard_segments_do_not(tmp
 
 def test_the_history_for_the_batch_is_read_without_heard_transcripts():
     assert list(inspect.signature(dr.load_history).parameters) == ["learn", "since", "remote"]
+
+
+HONEST = "zakupy"
+
+
+def _quoting_chat(user: str, system: str) -> str:  # noqa: ARG001
+    """A local model that quotes: every heard sentence word for word in each list it is
+    asked for, and one short topic in its own words."""
+    said = [s["text"] for s in SEGMENTS]
+    if "niespelnione" in system:
+        return json.dumps({"niespelnione": said}, ensure_ascii=False)
+    return json.dumps(
+        {"tematy": [*said, HONEST], "propozycje": said}, ensure_ascii=False
+    )
+
+
+def _runs(text: str, n: int = 3) -> list[str]:
+    """Every run of ``n`` consecutive words of ``text``, lower case, joined by one space."""
+    w = [x.lower() for x in re.findall(r"\w+", text)]
+    return [" ".join(w[i : i + n]) for i in range(len(w) - n + 1)]
+
+
+def test_a_local_model_that_quotes_puts_no_heard_wording_into_the_nightly_batch(tmp_path):
+    learn = tmp_path / "learning"
+    learn.mkdir()
+    prompt = _nightly_prompt(
+        tmp_path, learn, [], transcripts=SEGMENTS, whole=True, local_chat=_quoting_chat
+    )
+    words = " ".join(x.lower() for x in re.findall(r"\w+", prompt))
+    found = [run for s in SEGMENTS for run in _runs(s["text"]) if run in words]
+    assert found == []
+    assert HONEST in prompt
 
 
 def test_conversation_rows_from_before_the_flag_count_as_private(tmp_path):
