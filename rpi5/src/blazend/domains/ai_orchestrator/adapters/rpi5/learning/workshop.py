@@ -263,6 +263,14 @@ class Done:
         return lines[-1][:200] if lines else ""
 
 
+def gate_tail(out: str, err: str = "") -> list[str]:
+    """What a red gate said, shortly: its FAILED and ERROR lines (at most 5, in order),
+    else its last 3 lines that are not empty; each cut to 200 characters."""
+    lines = [x.strip() for x in f"{out}\n{err}".splitlines() if x.strip()]
+    named = [x for x in lines if x.startswith(("FAILED ", "ERROR "))]
+    return [x[:200] for x in (named[:5] or lines[-3:])]
+
+
 class Runner(Protocol):
     def __call__(
         self,
@@ -444,6 +452,7 @@ class Result:
     cut: dict[str, Any] | None = None
     branch: str = ""
     gate: str = ""  # pass / fail / timeout
+    gate_tail: list[str] = field(default_factory=list)  # of a gate that did not pass
     card: dict[str, Any] | None = None  # the replay verdict against tonight's card
     notes: list[str] = field(default_factory=list)
 
@@ -752,6 +761,7 @@ class Workshop:
         )
         res.gate = "pass" if r.code == 0 else "timeout" if r.code == 124 else "fail"
         if res.gate != "pass":
+            res.gate_tail = gate_tail(r.out, r.err)
             return f"make test-fast: {res.gate}"
         card = self._replay(tree)
         if not (tonight or {}).get("replay") or not card.get("replay"):
@@ -1024,6 +1034,7 @@ def section(r: Result) -> list[str]:
         lines.append("- sprawdziany: " + ", ".join(f"{c['name']}: {c['status']}" for c in r.checks))
     if r.gate:
         lines.append(f"- make test-fast: {r.gate}")
+        lines += [f"  {x}" for x in r.gate_tail]
     if r.card:
         reasons = f" ({'; '.join(r.card['reasons'])})" if r.card["reasons"] else ""
         lines.append(f"- karta wyników gałęzi: {r.card['verdict']}{reasons}")

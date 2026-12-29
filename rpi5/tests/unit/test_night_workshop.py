@@ -26,6 +26,7 @@ from blazend.domains.ai_orchestrator.adapters.rpi5.learning.workshop import (
     cannot_apply,
     check_units,
     deeper,
+    gate_tail,
     is_code_change,
     pick_tasks,
     run_process,
@@ -385,6 +386,51 @@ def test_a_red_gate_keeps_the_branch(tmp_path, code, gate):
     res = rig.night()
     assert (res.outcome, res.gate, res.card) == ("kept", gate, None)
     assert rig.untouched() and _git(rig.repo, "rev-parse", f"night/{DAY}")
+
+
+LONG = "FAILED tests/test_a.py::test_x - " + "x" * 300
+
+
+@pytest.mark.parametrize(
+    ("out", "err", "tail"),
+    [
+        (
+            "collected 3\nFAILED tests/a.py::test_one - boom\n\nFAILED tests/b.py::test_two\n1 passed",
+            "",
+            ["FAILED tests/a.py::test_one - boom", "FAILED tests/b.py::test_two"],
+        ),
+        (
+            "one\n\ntwo\nthree\n",
+            "make: *** [test-fast] Error 2\n",
+            ["two", "three", "make: *** [test-fast] Error 2"],
+        ),
+        ("", "ERROR tests/c.py - ImportError\n", ["ERROR tests/c.py - ImportError"]),
+        (LONG, "", [LONG[:200]]),
+        (
+            "\n".join(f"FAILED t::test_{i}" for i in range(7)),
+            "",
+            [f"FAILED t::test_{i}" for i in range(5)],
+        ),
+        ("", "", []),
+    ],
+)
+def test_the_tail_of_a_red_gate(out, err, tail):
+    assert gate_tail(out, err) == tail
+
+
+def test_a_red_gate_says_which_check_failed(tmp_path):
+    rig = Rig(tmp_path, apply=True)
+    rig.gate = Done(2, out="FAILED tests/a.py::test_one - boom\n", err="make: *** Error 2\n")
+    res = rig.night()
+    assert (res.gate, res.gate_tail) == ("fail", ["FAILED tests/a.py::test_one - boom"])
+    said = workshop.section(res)  # a list of lines
+    at = said.index("- make test-fast: fail")
+    assert said[at + 1] == "  FAILED tests/a.py::test_one - boom"
+
+
+def test_a_green_gate_has_no_tail(tmp_path):
+    res = Rig(tmp_path).night()
+    assert (res.gate, res.gate_tail) == ("pass", [])
 
 
 @pytest.mark.parametrize("card", [_card(ok=False), None, {"replay": None}])
