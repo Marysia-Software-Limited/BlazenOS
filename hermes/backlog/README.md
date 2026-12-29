@@ -22,3 +22,4 @@ real external service is not forced: stop, change nothing, and say what blocks.
 | 009 | An English alarm sentence is answered in English | — |
 | 010 | The night workshop says which check failed | — |
 | 011 | Heard speech stays out of the history that Claude reviews | — |
+| 012 | The digest carries no heard wording to the cloud | 011 |
