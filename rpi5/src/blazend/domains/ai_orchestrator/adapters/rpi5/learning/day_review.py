@@ -186,22 +186,34 @@ _ANSWERED_S = 20.0
 _WORDS = re.compile(r"\w+", re.UNICODE)
 
 
-def _ngrams(text: str, n: int = 5) -> set[tuple[str, ...]]:
+# A digest entry that repeats this many consecutive heard words is a quote.
+_QUOTE_WORDS = 3
+
+
+def _ngrams(text: str, n: int = _QUOTE_WORDS) -> set[tuple[str, ...]]:
     w = [x.lower() for x in _WORDS.findall(text)]
     return {tuple(w[i:i + n]) for i in range(len(w) - n + 1)}
 
 
+def _numbers(text: str) -> set[str]:
+    """The words of ``text`` that hold a digit: a code, a sum, a phone number."""
+    return {x for x in _WORDS.findall(text) if any(c.isdigit() for c in x)}
+
+
 def scrub(items: Sequence[Any], sources: Sequence[str], *, cap: int = 8,
           max_len: int = 100) -> list[str]:
-    """Digest entries → short, unquoted; anything that repeats 5+ consecutive
-    words of a heard transcript is dropped (no household quotes leave)."""
+    """Digest entries → short, unquoted; anything that repeats 3+ consecutive
+    words of a heard transcript, or a number that was heard, is dropped (no
+    household quotes leave; 2026-12-29: was 5 words, and numbers passed)."""
     grams: set[tuple[str, ...]] = set()
+    numbers: set[str] = set()
     for s in sources:
         grams |= _ngrams(s)
+        numbers |= _numbers(s)
     out: list[str] = []
     for it in items:
         t = re.sub(r"[\"„”'«»]", "", str(it)).strip()[:max_len]
-        if not t or (_ngrams(t) & grams):
+        if not t or (_ngrams(t) & grams) or (_numbers(t) & numbers):
             continue
         if t.lower() not in {o.lower() for o in out}:
             out.append(t)

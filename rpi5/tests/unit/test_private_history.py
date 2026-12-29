@@ -519,14 +519,6 @@ def _short_quotes(*quotes: str) -> Any:
     return chat
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "heard wording reaches the nightly batch: a run of 4 words through both"
-        " ('do notariusza w sprawie') and a run of 3 words through both"
-        " ('garażu to 9931')"
-    ),
-)
 @pytest.mark.parametrize(
     "quote",
     ["do notariusza w sprawie", "garażu to 9931"],
