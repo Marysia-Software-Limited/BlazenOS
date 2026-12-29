@@ -535,6 +535,40 @@ def test_a_short_quote_of_heard_speech_does_not_reach_the_nightly_batch(tmp_path
     assert HONEST in prompt
 
 
+def _unmet_quotes(entry: str) -> Any:
+    """A local model that names this entry as a request that was not met, and one topic in
+    its own words."""
+
+    def chat(user: str, system: str) -> str:  # noqa: ARG001
+        if "niespelnione" in system:
+            return json.dumps({"niespelnione": [entry]}, ensure_ascii=False)
+        return json.dumps({"tematy": [HONEST], "propozycje": []}, ensure_ascii=False)
+
+    return chat
+
+
+@pytest.mark.parametrize(
+    ("entry", "heard"),
+    [
+        ("prośba: kod do garażu to", "kod do garażu to"),
+        ("prośba: garażu to 9931", "garażu to 9931"),
+        ("prośba: garażu, to: 9931", "9931"),
+    ],
+    ids=["four words", "three words ending in a heard number", "split by punctuation"],
+)
+def test_a_short_quote_in_the_unmet_requests_does_not_reach_the_nightly_batch(
+    tmp_path, entry, heard
+):
+    learn = tmp_path / "learning"
+    learn.mkdir()
+    prompt = _nightly_prompt(
+        tmp_path, learn, [], transcripts=SEGMENTS, whole=True, local_chat=_unmet_quotes(entry)
+    )
+    words = " ".join(x.lower() for x in re.findall(r"\w+", prompt))
+    assert " ".join(x.lower() for x in re.findall(r"\w+", heard)) not in words
+    assert HONEST in prompt
+
+
 def test_conversation_rows_from_before_the_flag_count_as_private(tmp_path):
     conv = tmp_path / "learning" / "conversations"
     conv.mkdir(parents=True)
